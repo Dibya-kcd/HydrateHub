@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Bill, PaymentRecord, Product, Trip } from '../../../types';
 import { makeSalesmanMatcher } from '../../../utils/salesmanMatch';
+import { isReversalRow, reversedPaymentIds } from '../../../utils/paymentReversal';
 
 interface UseSalesmanMetricsArgs {
   trips: Trip[];
@@ -165,9 +166,27 @@ export function useSalesmanMetrics({
     return bills.filter((b) => (b.tripId === activeTrip.id) || activeTrip.billIds.includes(b.id));
   }, [bills, activeTrip]);
 
+  // Money received on this trip's bills. Advance / credit adjustments are internal moves, not new money, and a
+  // reversed receipt is cancelled, so neither counts. A bill with no payment row at all (legacy) falls back to amountPaid.
   const tripTotalCollected = useMemo(() => {
-    return tripBills.reduce((sum, b) => sum + (Number(b.amountPaid) || 0), 0);
-  }, [tripBills]);
+    const all = payments || [];
+    const reversed = reversedPaymentIds(all);
+    const ids = new Set(tripBills.map((b) => b.id));
+    const hasRow = new Set<number>();
+    let fromRows = 0;
+    for (const p of all) {
+      if (p.billId == null || !ids.has(p.billId)) continue;
+      hasRow.add(Number(p.billId));
+      if (isReversalRow(p) || reversed.has(String(p.id))) continue;
+      if (p.isRefund || p.isAdvance || p.entryKind === 'advance_adjustment') continue;
+      const amt = Number(p.amount) || 0;
+      if (amt > 0) fromRows += amt;
+    }
+    const legacy = tripBills
+      .filter((b) => !hasRow.has(Number(b.id)))
+      .reduce((sum, b) => sum + (Number(b.amountPaid) || 0), 0);
+    return fromRows + legacy;
+  }, [tripBills, payments]);
 
   const tripTotalBilled = useMemo(() => {
     return tripBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
@@ -229,16 +248,13 @@ export function useSalesmanMetrics({
     return Object.values(activeTrip.loaded).reduce((sum, qty) => sum + (Number(qty) || 0), 0);
   }, [activeTrip]);
 
+  // Payments this salesman collected himself. A payment the office recorded on one of his bills is not cash in his hand.
   const myPayments = useMemo(() => {
     if (currentUser?.role === 'salesman') {
-      return (payments || []).filter((p) => {
-        if (matchesMe({ salesmanId: p.salesmanId, salesman: p.recordedBy })) return true;
-        if (p.billId && myBills.some((b) => b.id === p.billId)) return true;
-        return false;
-      });
+      return (payments || []).filter((p) => matchesMe({ salesmanId: p.salesmanId, salesman: p.recordedBy }));
     }
     return payments || [];
-  }, [payments, currentUser, userSalesmanId, userSalesmanName, myBills]);
+  }, [payments, currentUser, matchesMe]);
 
   const todayPayments = useMemo(() => {
     return myPayments.filter((p) => (p.paymentDate || p.createdAt || '').slice(0, 10) === todayStr);
@@ -247,18 +263,22 @@ export function useSalesmanMetrics({
   const { todayCash, todayUpi } = useMemo(() => {
     let cash = 0;
     let upi = 0;
-    const coveredBillIds = new Set<number>();
+    // Any bill that has a payment row (by anyone, any day) is counted from its rows; only a legacy bill with no row uses amountPaid.
+    const billsWithRows = new Set<number>();
+    for (const p of payments || []) if (p.billId != null) billsWithRows.add(Number(p.billId));
+    const reversed = reversedPaymentIds(payments || []);
 
     todayPayments.forEach((p) => {
-      if (p.billId) coveredBillIds.add(p.billId);
+      if (isReversalRow(p) || reversed.has(String(p.id))) return; // a cancelled receipt and its reversal cancel out
+      if (p.entryKind === 'advance_adjustment') return; // internal move of advance money, not collected today
       const amt = Number(p.amount) || 0;
       if (p.mode === 'cash') cash += amt;
       else if (p.mode === 'upi') upi += amt;
-      else cash += amt;
+      // cheque / bank / other are neither cash in hand nor UPI
     });
 
     todayBills.forEach((b) => {
-      if (b.amountPaid > 0 && !coveredBillIds.has(b.id)) {
+      if (b.amountPaid > 0 && !billsWithRows.has(Number(b.id))) {
         const mode = b.paymentMode || 'cash';
         const amt = Number(b.amountPaid) || 0;
         if (mode === 'upi') upi += amt;
@@ -267,7 +287,7 @@ export function useSalesmanMetrics({
     });
 
     return { todayCash: Math.max(0, cash), todayUpi: Math.max(0, upi) };
-  }, [todayPayments, todayBills]);
+  }, [todayPayments, todayBills, payments]);
 
   return {
     userSalesmanId,

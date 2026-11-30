@@ -4,7 +4,7 @@ import { Bill, PaymentRecord, Product, Trip, TripShortageInput, TripShortageReas
 import { useLedger } from '../../context/LedgerContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { billBelongsToTrip } from '../../utils/billing';
-import { billBalance } from '../../utils/salesReturns';
+import { computeTripMoney } from '../../utils/tripCashExpectation';
 import { describeOverReturn, findOverReturns } from '../../utils/tripReturns';
 import { compareProductsInSequence } from '../../utils/sizeColor';
 import {
@@ -69,7 +69,7 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
   onSaveReturn,
   onEditTrip,
 }) => {
-  const { trips } = useLedger();
+  const { trips, salesmen } = useLedger();
   const isPhone = useIsMobile(767);
   const { postedTripExpense } = useCloseTrip();
   const closed = trip.status === 'closed';
@@ -177,59 +177,10 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
   );
 
   /* ------------------------------ money ------------------------------ */
-  const money = useMemo(() => {
-    const mine = bills.filter((b) => b.status !== 'cancelled' && billBelongsToTrip(trip, b));
-    const ids = new Set(mine.map((b) => b.id));
-    let gross = 0;
-    let collected = 0;
-    let credit = 0;
-    for (const b of mine) {
-      gross += Number(b.total) || 0;
-      collected += Number(b.amountPaid) || 0;
-      credit += Math.max(0, billBalance(b));
-    }
-    // Cash on the trip's bills: individual receipts collected on/before the trip date (not later office collections or advance adjustments).
-    const tripCutoff = String(trip.date || '').slice(0, 10);
-    const receipts = payments.filter((p) => {
-      if (p.billId == null || !ids.has(p.billId) || p.isAdvance || p.isRefund) return false;
-      if ((Number(p.amount) || 0) <= 0) return false;
-      if (p.entryKind === 'advance_adjustment' || (p.referenceNote || '').startsWith('Advance / credit adjusted')) {
-        return false;
-      }
-      const pDate = String(p.paymentDate || p.createdAt || '').slice(0, 10);
-      if (tripCutoff && pDate && pDate > tripCutoff) return false;
-      return true;
-    });
-    const cashOnBills = receipts.length
-      ? receipts.filter((p) => p.mode === 'cash').reduce((s, p) => s + (Number(p.amount) || 0), 0)
-      : mine.filter((b) => b.paymentMode === 'cash').reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
-    const nonCash = Math.max(0, collected - cashOnBills);
-
-    // Old dues: cash this salesman collected on the trip date that is not on this trip's bills. If he ran two trips
-    // that day it is counted on the first one only, so it can never be asked for twice.
-    const sameDay = trips
-      .filter(
-        (t) =>
-          (t.date || '').slice(0, 10) === (trip.date || '').slice(0, 10) &&
-          ((trip.salesmanId && t.salesmanId === trip.salesmanId) || (!trip.salesmanId && t.salesman === trip.salesman)),
-      )
-      .sort((a, b) => Number(a.id) - Number(b.id));
-    const isFirstOfDay = !sameDay.length || Number(sameDay[0].id) === Number(trip.id);
-    const oldDue = isFirstOfDay
-      ? payments
-          .filter(
-            (p) =>
-              p.mode === 'cash' &&
-              (p.paymentDate || '').slice(0, 10) === (trip.date || '').slice(0, 10) &&
-              !(p.billId != null && ids.has(p.billId)) &&
-              ((trip.salesmanId && p.salesmanId === trip.salesmanId) ||
-                (!p.salesmanId && !!trip.salesman && p.recordedBy === trip.salesman)),
-          )
-          .reduce((s, p) => s + (Number(p.amount) || 0), 0)
-      : 0;
-    const adjust = gross - credit - nonCash - cashOnBills; // returns / discounts etc. that are neither cash nor credit
-    return { gross, credit, nonCash, oldDue, adjust, expectedCash: cashOnBills + oldDue };
-  }, [bills, payments, trip, trips]);
+  const money = useMemo(
+    () => computeTripMoney({ trip, trips, bills, payments, salesmen }),
+    [bills, payments, trip, trips, salesmen],
+  );
 
   const [expenseText, setExpenseText] = useState(() =>
     closed ? String(postedTripExpense(trip.id) || '') : savedDraft?.expense ?? '',

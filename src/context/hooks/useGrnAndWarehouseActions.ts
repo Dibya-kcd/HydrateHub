@@ -998,11 +998,18 @@ export function useGrnAndWarehouseActions({
         0,
       );
       const sellable = Math.max(0, warehouseStock(st.fromWarehouseId, st.productId));
-      const available = Math.min(totalPhysical, sellable || totalPhysical);
+      // Never fall back to physical stock when the books say nothing is sellable (sold-out stock must not move).
+      const available = Math.min(totalPhysical, sellable);
       if (available < qty) {
-        notify(
-          `Cannot transfer ${qty} cases — only ${available} available at source. Negative stock is not allowed.`,
-        );
+        if (sellable >= qty && totalPhysical < qty) {
+          notify(
+            `Cannot transfer ${qty} cases — only ${totalPhysical} have a batch record at the source (books show ${sellable}). Add the rest through Inward first.`,
+          );
+        } else {
+          notify(
+            `Cannot transfer ${qty} cases — only ${available} available at source. Negative stock is not allowed.`,
+          );
+        }
         return false;
       }
       if (sourceCandidates.length === 0 && sellable < qty) {

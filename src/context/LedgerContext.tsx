@@ -81,6 +81,7 @@ import {
   stampChangedTrips,
 } from "./ledgerHelpers";
 import type { LedgerContextType, PullFromCloudOptions } from "./ledgerTypes";
+import { notify as appToast } from "../utils/toast";
 
 export type {
   BillEditPreview,
@@ -280,6 +281,11 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const notify = useCallback((message: string) => {
     setNotice(message);
+    // Nothing rendered `notice`, so every refusal from the ledger actions was invisible. Show it in the app toast.
+    appToast(
+      message,
+      /cannot|can't|not allowed|insufficient|refus|failed|invalid|only \d|must |enter |ignored/i.test(message) ? 'error' : 'info',
+    );
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => setNotice(null), 4500);
   }, []);

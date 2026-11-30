@@ -44,6 +44,8 @@ interface InventoryTransfersTabProps {
   showTransferPicker: boolean;
   setShowTransferPicker: React.Dispatch<React.SetStateAction<boolean>>;
   warehouseStock: (whId: string, productId: number) => number;
+  /** Stock that can really be moved: the lower of book stock and the batch quantity at the source (what addStockTransfer enforces). Falls back to warehouseStock. */
+  transferableStock?: (whId: string, productId: number) => number;
   addStockTransfer: (t: Omit<StockTransfer, 'id' | 'createdAt'>) => boolean | void;
   showToast: (msg: string) => void;
   showPhoneToast: (msg: string) => void;
@@ -69,6 +71,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
   showTransferPicker,
   setShowTransferPicker,
   warehouseStock,
+  transferableStock,
   addStockTransfer,
   showToast,
   showPhoneToast,
@@ -76,7 +79,13 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
   const fromId = xferFromId || warehouses[0]?.id || '';
   const toId = xferToId || warehouses[1]?.id || warehouses[0]?.id || '';
   const availableFor = (productId: number) =>
-    fromId ? Math.max(0, warehouseStock(fromId, productId)) : 0;
+    fromId ? Math.max(0, (transferableStock || warehouseStock)(fromId, productId)) : 0;
+  // Book stock that has no batch record at the source: shown on the line so "Available" is never a surprise.
+  const unbatchedFor = (productId: number) =>
+    fromId && transferableStock
+      ? Math.max(0, Math.max(0, warehouseStock(fromId, productId)) - availableFor(productId))
+      : 0;
+  const sameGodown = !!fromId && !!toId && fromId === toId;
 
   const addProductLine = (productId: number) => {
     if (!productId) return;
@@ -149,7 +158,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
           timeLabel: `Today ${nowStr}`,
           count: okCount,
         });
-        showPhoneToast(`${movedTotal} cs moved from ${fromName} to ${toName}.`);
+        showPhoneToast(`${movedTotal} cs moved from ${fromName} to ${toName}.${failCount ? ` ${failCount} line${failCount === 1 ? '' : 's'} could not be moved.` : ''}`);
       } else {
         showToast(
           `Transferred ${okCount} product line${okCount === 1 ? '' : 's'}${failCount ? ` (${failCount} failed)` : ''}.`,
@@ -288,6 +297,11 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
                         <div className={`text-xs font-medium mt-0.5 ${avail <= 0 || over ? 'text-rose-600' : 'text-slate-500'}`}>
                           Available in {fromWhName}: {avail} cs
                         </div>
+                        {unbatchedFor(line.productId) > 0 && (
+                          <div className="text-[11.5px] text-amber-700 mt-0.5">
+                            {unbatchedFor(line.productId)} cs more are in the books but have no batch record, so they cannot be moved. Add them through Inward first.
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -359,12 +373,19 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
 
         <button
           type="button"
-          disabled={xferBusy || xferLines.length === 0 || !fromId || !toId || totalMovingCases <= 0}
+          disabled={xferBusy || xferLines.length === 0 || !fromId || !toId || totalMovingCases <= 0 || sameGodown}
           onClick={executeTransfer}
           className="hh-inv-btn-primary w-full"
         >
           Transfer stock
         </button>
+        {(sameGodown || (xferLines.length > 0 && totalMovingCases <= 0)) && (
+          <p className="text-[12px] text-rose-600 font-medium px-1 -mt-1" role="alert">
+            {sameGodown
+              ? 'From and To are the same godown. Choose two different godowns.'
+              : 'Enter a quantity above 0 for at least one product.'}
+          </p>
+        )}
 
         {stockTransfers.length > 0 && (
           <div className="space-y-2 pt-2">
@@ -528,6 +549,8 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
                     Available {avail}
                     {!fromId && ' (select From)'}
                     {over && avail > 0 && ` · max ${avail}`}
+                    {unbatchedFor(line.productId) > 0 &&
+                      ` · ${unbatchedFor(line.productId)} more in books have no batch record (add via Inward)`}
                   </div>
                 </div>
                 <input
@@ -608,12 +631,17 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
 
         <button
           type="button"
-          disabled={xferBusy || xferLines.length === 0 || !fromId || !toId}
+          disabled={xferBusy || xferLines.length === 0 || !fromId || !toId || sameGodown}
           onClick={executeTransfer}
           className="w-full py-3 rounded-xl bg-[var(--primary)] text-white font-bold text-sm cursor-pointer hover:bg-[var(--primary-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Transfer stock
         </button>
+        {sameGodown && (
+          <p className="text-xs text-rose-600 font-medium" role="alert">
+            From and To are the same godown. Choose two different godowns.
+          </p>
+        )}
       </div>
 
       {/* Recent transfers */}

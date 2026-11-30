@@ -193,6 +193,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialSubTab = 'r
     }
   }, [pendingCanonicalAction, grns, clearPendingCanonicalAction]);
 
+  // What a transfer can really move: book stock capped by the batch quantity at that godown (same rule addStockTransfer enforces).
+  const transferableStock = (whId: string, productId: number) => {
+    const book = Math.max(0, warehouseStock(whId, productId));
+    const physical = inventoryBatches
+      .filter((b) => b.productId === productId && b.warehouseId === whId)
+      .reduce((sum, b) => sum + Math.max(0, Number(b.quantity) || 0), 0);
+    return Math.max(0, Math.min(book, physical));
+  };
+
   const showToast = (msg: string) => {
     if (isPhone) {
       showPhoneToast(msg);
@@ -548,6 +557,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialSubTab = 'r
           showTransferPicker={showTransferPicker}
           setShowTransferPicker={setShowTransferPicker}
           warehouseStock={warehouseStock}
+          transferableStock={transferableStock}
           addStockTransfer={addStockTransfer}
           showToast={showToast}
           showPhoneToast={showPhoneToast}
