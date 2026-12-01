@@ -1,18 +1,20 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
 import { Check } from 'lucide-react';
 import { GRN, Warehouse } from '../../../types';
 import { money } from '../../../utils/billing';
 import type { OversoldItem } from '../../../utils/oversoldDiagnostic';
 import { ConfirmDeleteModal } from '../../common/ConfirmDeleteModal';
+import { ErrorBoundary } from '../../common/ErrorBoundary';
+import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 import { TransferLine } from './InventoryTransfersTab';
 
-const BulkInwardModal = lazy(() =>
+const BulkInwardModal = lazyWithRetry(() =>
   import('../BulkInwardModal').then((m) => ({ default: m.BulkInwardModal })),
 );
-const InwardConsignmentModal = lazy(() =>
+const InwardConsignmentModal = lazyWithRetry(() =>
   import('../InwardConsignmentModal').then((m) => ({ default: m.InwardConsignmentModal })),
 );
-const OversoldInspectorModal = lazy(() =>
+const OversoldInspectorModal = lazyWithRetry(() =>
   import('../OversoldInspectorModal').then((m) => ({ default: m.OversoldInspectorModal })),
 );
 
@@ -161,54 +163,70 @@ export const InventoryModals: React.FC<InventoryModalsProps> = ({
 
       {/* Inward Consignment Modal */}
       {isInwardModalOpen && (
-        <Suspense fallback={null}>
-          <InwardConsignmentModal
-            isOpen={isInwardModalOpen}
-            onClose={() => {
-              setIsInwardModalOpen(false);
-              setSelectedProductForInward(undefined);
-              setSelectedGrnToEdit(null);
-            }}
-            preselectedWarehouseId={selectedWarehouse !== 'all' ? selectedWarehouse : undefined}
-            preselectedProductId={selectedProductForInward}
-            initialGrnToEdit={selectedGrnToEdit}
-            onOpenBulkImport={() => {
-              setIsInwardModalOpen(false);
-              setIsBulkModalOpen(true);
-            }}
-            onSaved={(info) => {
-              if (info.grnId) setLastNewGrnId(info.grnId);
-              setActiveTab('consignments');
-              if (isPhone) {
-                showPhoneToast(
-                  info.isEdit
-                    ? `Purchase updated. Stock ${info.cases} cs in ${info.warehouseName}.`
-                    : `Purchase saved. Stock +${info.cases} cs in ${info.warehouseName}.`
-                );
-              }
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={selectedGrnToEdit?.id || selectedProductForInward || 'new'}
+          fallbackTitle="Could not open Purchase Form"
+          onReset={() => {
+            setIsInwardModalOpen(false);
+            setSelectedProductForInward(undefined);
+            setSelectedGrnToEdit(null);
+          }}
+        >
+          <Suspense fallback={null}>
+            <InwardConsignmentModal
+              isOpen={isInwardModalOpen}
+              onClose={() => {
+                setIsInwardModalOpen(false);
+                setSelectedProductForInward(undefined);
+                setSelectedGrnToEdit(null);
+              }}
+              preselectedWarehouseId={selectedWarehouse !== 'all' ? selectedWarehouse : undefined}
+              preselectedProductId={selectedProductForInward}
+              initialGrnToEdit={selectedGrnToEdit}
+              onOpenBulkImport={() => {
+                setIsInwardModalOpen(false);
+                setIsBulkModalOpen(true);
+              }}
+              onSaved={(info) => {
+                if (info.grnId) setLastNewGrnId(info.grnId);
+                setActiveTab('consignments');
+                if (isPhone) {
+                  showPhoneToast(
+                    info.isEdit
+                      ? `Purchase updated. Stock ${info.cases} cs in ${info.warehouseName}.`
+                      : `Purchase saved. Stock +${info.cases} cs in ${info.warehouseName}.`
+                  );
+                }
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Bulk Inward Modal */}
       {isBulkModalOpen && (
-        <Suspense fallback={null}>
-          <BulkInwardModal
-            isOpen={isBulkModalOpen}
-            onClose={() => setIsBulkModalOpen(false)}
-            onSuccess={(grnNumber, itemCount, extra) => {
-              if (extra?.grnId) setLastNewGrnId(extra.grnId);
-              setIsBulkModalOpen(false);
-              setActiveTab('consignments');
-              if (isPhone && extra?.totalCases !== undefined && extra?.warehouseName) {
-                showPhoneToast(`Imported ${itemCount} lines as ${grnNumber}. Stock +${extra.totalCases} cs in ${extra.warehouseName}.`);
-              } else {
-                showToast(`Recorded inward consignment ${grnNumber} with ${itemCount} items. Stock and products updated!`);
-              }
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey="bulk-inward"
+          fallbackTitle="Could not open Bulk Import"
+          onReset={() => setIsBulkModalOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <BulkInwardModal
+              isOpen={isBulkModalOpen}
+              onClose={() => setIsBulkModalOpen(false)}
+              onSuccess={(grnNumber, itemCount, extra) => {
+                if (extra?.grnId) setLastNewGrnId(extra.grnId);
+                setIsBulkModalOpen(false);
+                setActiveTab('consignments');
+                if (isPhone && extra?.totalCases !== undefined && extra?.warehouseName) {
+                  showPhoneToast(`Imported ${itemCount} lines as ${grnNumber}. Stock +${extra.totalCases} cs in ${extra.warehouseName}.`);
+                } else {
+                  showToast(`Recorded inward consignment ${grnNumber} with ${itemCount} items. Stock and products updated!`);
+                }
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Double-Confirmation Delete Consignment Modal */}
@@ -260,30 +278,36 @@ export const InventoryModals: React.FC<InventoryModalsProps> = ({
       )}
 
       {oversoldInspect.open && (
-        <Suspense fallback={null}>
-          <OversoldInspectorModal
-            items={oversoldReport}
-            initialProductId={oversoldInspect.productId}
-            initialWarehouseId={oversoldInspect.warehouseId}
-            onClose={() => setOversoldInspect({ open: false })}
-            isAdmin={currentRole === 'admin'}
-            onClearDeficits={clearOversoldDeficits}
-            onReassign={reassignBillsProductWarehouse}
-            onUndoReassign={undoLastOversoldReassign}
-            hasUndo={hasOversoldReassignUndo}
-            onStartAudit={(whId) => {
-              if (whId) setAuditWhId(whId);
-              setActiveTab('audit');
-            }}
-            onGoTransfer={(pid, fromWh, toWh) => {
-              if (fromWh) setXferFromId(fromWh);
-              if (toWh) setXferToId(toWh);
-              setXferJustDone(null);
-              setXferLines([{ key: `line_${pid}_${Date.now()}`, productId: pid, qty: 1 }]);
-              setActiveTab('transfers');
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={`${oversoldInspect.productId ?? ''}_${oversoldInspect.warehouseId ?? ''}`}
+          fallbackTitle="Could not open Oversold Inspector"
+          onReset={() => setOversoldInspect({ open: false })}
+        >
+          <Suspense fallback={null}>
+            <OversoldInspectorModal
+              items={oversoldReport}
+              initialProductId={oversoldInspect.productId}
+              initialWarehouseId={oversoldInspect.warehouseId}
+              onClose={() => setOversoldInspect({ open: false })}
+              isAdmin={currentRole === 'admin'}
+              onClearDeficits={clearOversoldDeficits}
+              onReassign={reassignBillsProductWarehouse}
+              onUndoReassign={undoLastOversoldReassign}
+              hasUndo={hasOversoldReassignUndo}
+              onStartAudit={(whId) => {
+                if (whId) setAuditWhId(whId);
+                setActiveTab('audit');
+              }}
+              onGoTransfer={(pid, fromWh, toWh) => {
+                if (fromWh) setXferFromId(fromWh);
+                if (toWh) setXferToId(toWh);
+                setXferJustDone(null);
+                setXferLines([{ key: `line_${pid}_${Date.now()}`, productId: pid, qty: 1 }]);
+                setActiveTab('transfers');
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );

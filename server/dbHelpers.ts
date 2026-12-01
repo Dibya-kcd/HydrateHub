@@ -248,6 +248,10 @@ export function formatTripForSupabase(t: any) {
     salesman: t.salesman || "",
     salesman_phone: t.salesmanPhone || t.salesman_phone || null,
     date: t.date || todayISO(),
+    closed_date:
+      status === "closed"
+        ? String(t.closedDate || t.closed_date || "").slice(0, 10) || null
+        : null,
     warehouse_id: t.warehouseId || t.warehouse_id || null,
     loaded,
     returned,

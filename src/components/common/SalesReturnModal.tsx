@@ -227,7 +227,7 @@ export const SalesReturnModal: React.FC<Props> = ({ bill: billProp, onClose, edi
               <div
                 key={r.productId}
                 className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm space-y-2.5"
-                style={sizeStripe(products.find((p) => p.id === r.productId)?.volume, r.name)}
+                style={sizeStripe(products.find((p) => p.id === r.productId)?.volume, r.name, products.find((p) => p.id === r.productId)?.pack)}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">

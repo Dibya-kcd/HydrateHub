@@ -175,7 +175,7 @@ export const TripPhoneDetailView: React.FC<TripPhoneDetailViewProps> = ({
                   className="py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2"
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <PackIcon pack={r.product?.pack} name={pName} />
+                    <PackIcon pack={r.product?.pack} name={pName} volume={r.product?.volume} />
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] font-bold leading-snug break-words" style={{ color: 'var(--text)' }}>
                         <OdiaName name={pName} nameOr={r.product?.nameOr} />

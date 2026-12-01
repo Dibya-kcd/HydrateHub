@@ -18,6 +18,7 @@ import {
 import { SettingsBusinessDesktop, SettingsBillingDesktop } from './settings/SettingsBusinessBillingDesktop';
 import { SettingsFleetDesktop, SettingsStaffDesktop } from './settings/SettingsFleetStaffDesktop';
 import { SettingsDisplayDesktop, SettingsCloudDesktop, SettingsBackupsDesktop } from './settings/SettingsSystemDesktop';
+import { SettingsOpeningDesktop, SettingsOpeningMobile } from './settings/SettingsOpeningPosition';
 import { SettingsStaffModals } from './settings/SettingsStaffModals';
 import type { BillingFormState, ProfileFormState, SettingsSection } from './settings/settingsTypes';
 
@@ -77,6 +78,19 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     initialSection ? (initialSection === 'warehouses' ? 'fleet' : initialSection) : null,
   );
   useEffect(() => {
+    try {
+      const requested = sessionStorage.getItem('hh_settings_section') as SettingsSection | null;
+      if (requested) {
+        sessionStorage.removeItem('hh_settings_section');
+        if (requested !== 'opening' || currentUser?.role === 'admin') {
+          setActiveSection(requested);
+          setMobileSection(requested);
+          return;
+        }
+      }
+    } catch {
+      /* ignore */
+    }
     if (initialSection) {
       const target = initialSection === 'warehouses' ? 'fleet' : initialSection;
       setActiveSection(target);
@@ -84,7 +98,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     } else {
       setMobileSection(null);
     }
-  }, [initialSection]);
+  }, [initialSection, currentUser?.role]);
 
   const [showMobileAddFleet, setShowMobileAddFleet] = useState(false);
   const [mobileFleetDriver, setMobileFleetDriver] = useState('');
@@ -582,6 +596,16 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
       return <BeatsSettings onBack={() => setMobileSection(null)} />;
     }
 
+    if (mobileSection === 'opening' && isOwnerAdmin) {
+      return (
+        <SettingsOpeningMobile
+          setMobileSection={setMobileSection}
+          toastMessage={toastMessage}
+          setToastMessage={setToastMessage}
+        />
+      );
+    }
+
     if (mobileSection === 'business') {
       return (
         <SettingsBusinessMobile
@@ -814,6 +838,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           {[
             { id: 'business' as const, label: t('settings.section.business') },
             { id: 'billing' as const, label: t('settings.section.billing') },
+            ...(currentUser?.role === 'admin' ? [{ id: 'opening' as const, label: 'Opening Balances' }] : []),
             { id: 'fleet' as const, label: t('settings.section.fleet') },
             ...(currentUser?.role === 'admin' ? [{ id: 'beats' as const, label: t('settings.section.beats') }] : []),
             { id: 'staff' as const, label: t('settings.section.staff') },
@@ -850,19 +875,25 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           <SettingsBillingDesktop billingForm={billingForm} setBillingForm={setBillingForm} />
         )}
 
+        {activeSection === 'opening' && currentUser?.role === 'admin' && (
+          <SettingsOpeningDesktop setToastMessage={setToastMessage} />
+        )}
+
         {/* ========================================================================= */}
         {/* SAVE SETTINGS ACTION BUTTON                  */}
         {/* ========================================================================= */}
-        <div>
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={handleSaveAll}
-            className="w-full bg-[var(--primary)] hover:bg-[var(--primary)] text-white font-semibold py-3 px-6 rounded-xl transition-all cursor-pointer text-sm shadow-xs flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {isSaving ? <span>Saving settings to database...</span> : <span>Save settings</span>}
-          </button>
-        </div>
+        {activeSection !== 'opening' && (
+          <div>
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleSaveAll}
+              className="w-full bg-[var(--primary)] hover:bg-[var(--primary)] text-white font-semibold py-3 px-6 rounded-xl transition-all cursor-pointer text-sm shadow-xs flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isSaving ? <span>Saving settings to database...</span> : <span>Save settings</span>}
+            </button>
+          </div>
+        )}
 
         {/* ========================================================================= */}
         {/* CARD 3: WAREHOUSES & VEHICLES (DATABASE BACKED)                          */}

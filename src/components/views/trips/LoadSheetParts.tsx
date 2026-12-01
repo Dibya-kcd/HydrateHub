@@ -76,7 +76,7 @@ export const LoadLineCard: React.FC<LoadLineCardProps> = ({
   godown,
 }) => {
   const name = product?.name || fallbackName;
-  const stripe = sizeTheme(product?.volume, product?.name).hex;
+  const stripe = sizeTheme(product?.volume, product?.name, product?.pack).hex;
   return (
     <div
       className={`rounded-2xl border bg-white p-3 ${problem ? 'border-rose-300 bg-rose-50/60' : 'border-black/10'}`}
@@ -84,7 +84,7 @@ export const LoadLineCard: React.FC<LoadLineCardProps> = ({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-2.5 min-w-0">
-          <PackIcon pack={product?.pack} name={name} className="mt-0.5" />
+          <PackIcon pack={product?.pack} name={name} volume={product?.volume} className="mt-0.5" />
           <div className="min-w-0">
             <div className="text-[15px] font-bold text-slate-900 leading-snug break-words">{name}</div>
             <div className="mt-1 flex items-center gap-1.5 flex-wrap">
@@ -439,7 +439,7 @@ export const AddProductsSheet: React.FC<AddProductsSheetProps> = ({
     const n = picks[p.id] || 0;
     const stock = stockOf(p.id, godownId);
     const over = n > stock;
-    const stripe = sizeTheme(p.volume, p.name).hex;
+    const stripe = sizeTheme(p.volume, p.name, p.pack).hex;
 
     return (
       <div
@@ -457,7 +457,7 @@ export const AddProductsSheet: React.FC<AddProductsSheetProps> = ({
           onClick={() => openEntryPopup(p)}
           className="min-w-0 flex-1 text-left cursor-pointer disabled:cursor-default flex items-start gap-2.5"
         >
-          <PackIcon pack={p.pack} name={p.name} className="mt-0.5" />
+          <PackIcon pack={p.pack} name={p.name} volume={p.volume} className="mt-0.5" />
           <div className="min-w-0 flex-1">
             <div className="text-[13.5px] font-bold text-slate-900 leading-snug break-words flex items-center gap-1.5 flex-wrap">
               <OdiaName name={p.name} nameOr={p.nameOr} />
@@ -681,7 +681,7 @@ export const AddProductsSheet: React.FC<AddProductsSheetProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
-                <PackIcon pack={entryProduct.pack} name={entryProduct.name} className="mt-0.5" />
+                <PackIcon pack={entryProduct.pack} name={entryProduct.name} volume={entryProduct.volume} className="mt-0.5" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <SizeChip volume={entryProduct.volume} pack={entryProduct.pack} name={entryProduct.name} />
@@ -853,9 +853,9 @@ export const ReviewSheet: React.FC<{
 
       <div className="rounded-2xl border border-black/10 bg-white divide-y divide-black/5">
         {rows.map((r) => (
-          <div key={r.key} className="flex items-center justify-between gap-3 px-3 py-2.5" style={{ borderLeft: `6px solid ${sizeTheme(r.product?.volume, r.name).hex}`, borderRadius: 4 }}>
+          <div key={r.key} className="flex items-center justify-between gap-3 px-3 py-2.5" style={{ borderLeft: `6px solid ${sizeTheme(r.product?.volume, r.name, r.product?.pack).hex}`, borderRadius: 4 }}>
             <div className="flex items-start gap-2.5 min-w-0">
-              <PackIcon size="sm" pack={r.product?.pack} name={r.name} className="mt-0.5" />
+              <PackIcon size="sm" pack={r.product?.pack} name={r.name} volume={r.product?.volume} className="mt-0.5" />
               <div className="min-w-0">
                 <div className="text-[13.5px] font-bold text-slate-900 leading-snug break-words"><OdiaName name={r.name} /></div>
                 {r.note && (

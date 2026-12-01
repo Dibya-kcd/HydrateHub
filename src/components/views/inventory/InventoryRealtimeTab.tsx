@@ -256,7 +256,7 @@ export const InventoryRealtimeTab: React.FC<InventoryRealtimeTabProps> = ({
                     className="w-full flex items-center justify-between gap-2.5 px-3.5 py-3 text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <PackIcon pack={p.pack} name={p.name} />
+                      <PackIcon pack={p.pack} name={p.name} volume={p.volume} />
                       <div className="min-w-0">
                         <div className="text-[14px] font-bold text-slate-900 leading-snug truncate">
                           {p.name}
@@ -408,7 +408,7 @@ export const InventoryRealtimeTab: React.FC<InventoryRealtimeTabProps> = ({
                     aria-expanded={expanded}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      <PackIcon pack={p.pack} name={p.name} />
+                      <PackIcon pack={p.pack} name={p.name} volume={p.volume} />
                       <span className="text-[13px] sm:text-sm font-bold text-slate-900 leading-snug break-words min-w-0">
                         {p.name}{' '}
                         <SizeChip volume={p.volume} pack={p.pack} name={p.name} />

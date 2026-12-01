@@ -34,6 +34,7 @@ import { stockCrateCost } from "../../tax/purchaseCost";
 import { GrnValidationError, grnErrors, validateGrnDraft, type GrnDraft } from "../../utils/stockLocations";
 import { reportSyncFailure, reportSyncSuccess, saveGrns, saveInventoryBatches, saveProducts } from "../../utils/storage";
 import { buildCatalogFromGrns, cloud, diffGrn, reserveDocNumber } from "../ledgerHelpers";
+import { calcBatchRemainingMap } from "../ledgerStockCalculations";
 
 export interface UseGrnAndWarehouseActionsParams {
   grns: GRN[];
@@ -969,6 +970,11 @@ export function useGrnAndWarehouseActions({
     };
 
     const current = inventoryBatches;
+    const remMap = calcBatchRemainingMap({
+      inventoryBatches: current,
+      bills,
+      productIds: [st.productId],
+    });
     let sourceCandidates: InventoryBatch[] = [];
     if (bn) {
       const match = current.find(
@@ -977,9 +983,12 @@ export function useGrnAndWarehouseActions({
           b.warehouseId === st.fromWarehouseId &&
           (b.batchNumber || "").toUpperCase() === bn,
       );
-      if (!match || (Number(match.quantity) || 0) < qty) {
+      const remQty = match ? Math.max(0, remMap[match.id] ?? 0) : 0;
+      if (!match || remQty < qty) {
         notify(
-          `Cannot transfer ${qty} cases — insufficient stock in batch ${bn || "(none)"} at source.`,
+          match
+            ? `Cannot transfer ${qty} cases — only ${remQty} unsold cases remaining in batch ${bn || "(none)"} at source.`
+            : `Cannot transfer ${qty} cases — insufficient stock in batch ${bn || "(none)"} at source.`,
         );
         return false;
       }
@@ -990,20 +999,20 @@ export function useGrnAndWarehouseActions({
           (b) =>
             b.productId === st.productId &&
             b.warehouseId === st.fromWarehouseId &&
-            (Number(b.quantity) || 0) > 0,
+            (remMap[b.id] ?? 0) > 0,
         )
         .sort(byFefo);
-      const totalPhysical = sourceCandidates.reduce(
-        (s, b) => s + (Number(b.quantity) || 0),
+      const totalRemaining = sourceCandidates.reduce(
+        (s, b) => s + Math.max(0, remMap[b.id] ?? 0),
         0,
       );
       const sellable = Math.max(0, warehouseStock(st.fromWarehouseId, st.productId));
       // Never fall back to physical stock when the books say nothing is sellable (sold-out stock must not move).
-      const available = Math.min(totalPhysical, sellable);
+      const available = Math.min(totalRemaining, sellable);
       if (available < qty) {
-        if (sellable >= qty && totalPhysical < qty) {
+        if (sellable >= qty && totalRemaining < qty) {
           notify(
-            `Cannot transfer ${qty} cases — only ${totalPhysical} have a batch record at the source (books show ${sellable}). Add the rest through Inward first.`,
+            `Cannot transfer ${qty} cases — only ${totalRemaining} unsold cases remain in recorded batches at the source (books show ${sellable}). Add the rest through Inward first.`,
           );
         } else {
           notify(
@@ -1035,6 +1044,11 @@ export function useGrnAndWarehouseActions({
     setInventoryBatches((prev) => {
       let remaining = qty;
       let next = [...prev];
+      const remNow = calcBatchRemainingMap({
+        inventoryBatches: prev,
+        bills,
+        productIds: [st.productId],
+      });
 
       const moveFromBatch = (sourceBatch: InventoryBatch, take: number) => {
         if (take <= 0) return;
@@ -1095,19 +1109,22 @@ export function useGrnAndWarehouseActions({
             b.warehouseId === st.fromWarehouseId &&
             (b.batchNumber || "").toUpperCase() === bn,
         );
-        if (sourceBatch) moveFromBatch(sourceBatch, qty);
+        if (sourceBatch) {
+          const have = Math.max(0, remNow[sourceBatch.id] ?? 0);
+          moveFromBatch(sourceBatch, Math.min(have, qty));
+        }
       } else {
         const ordered = next
           .filter(
             (b) =>
               b.productId === st.productId &&
               b.warehouseId === st.fromWarehouseId &&
-              (Number(b.quantity) || 0) > 0,
+              (remNow[b.id] ?? 0) > 0,
           )
           .sort(byFefo);
         for (const src of ordered) {
           if (remaining <= 0) break;
-          const have = Number(src.quantity) || 0;
+          const have = Math.max(0, remNow[src.id] ?? 0);
           const take = Math.min(have, remaining);
           moveFromBatch(src, take);
           remaining -= take;

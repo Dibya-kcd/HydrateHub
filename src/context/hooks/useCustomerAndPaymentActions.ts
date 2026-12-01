@@ -230,8 +230,11 @@ export function useCustomerAndPaymentActions({
       const next = prevBills.map((b) => {
         const payAmt = payByBill.get(b.id);
         if (payAmt !== undefined) {
-          const newPaid = Math.min(b.total, payAmt);
-          if (newPaid > (b.amountPaid || 0)) {
+          const newPaid = Math.min(
+            Math.max(0, Number(b.total) || 0),
+            Math.max(0, Math.round(payAmt * 100) / 100),
+          );
+          if (Math.abs(newPaid - (Number(b.amountPaid) || 0)) > 0.005) {
             changed = true;
             return { ...b, amountPaid: newPaid };
           }

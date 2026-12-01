@@ -11,6 +11,8 @@ export type SyncTopic =
   | "warehouses"
   | "inventory"
   | "expenses"
+  | "supplier_payments"
+  | "cash_entries"
   | "deletions"
   | "activity"
   | "settings"
@@ -75,8 +77,14 @@ function shouldDeliverToClient(c: SseClient, evt: SyncEventPayload): boolean {
   }
   if (c.role === "admin") return true;
 
-  // Salesman never receives owner-only expenses or audit/GRN signals
-  if (evt.topic === "expenses") return false;
+  // Salesman never receives owner-only expenses, supplier payables, cash book, or audit/GRN signals
+  if (
+    evt.topic === "expenses" ||
+    evt.topic === "supplier_payments" ||
+    evt.topic === "cash_entries"
+  ) {
+    return false;
+  }
 
   if (evt.salesmanId || (evt.salesmanIds && evt.salesmanIds.length > 0)) {
     const allowed = new Set<string>(

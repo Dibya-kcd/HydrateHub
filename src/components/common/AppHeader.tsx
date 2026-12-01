@@ -34,6 +34,8 @@ const TAB_TITLE_KEYS: Record<TabId, string> = {
   salesmen: 'settings.section.staff',
   salesman: 'nav.sell',
   activityLog: 'nav.activityLog',
+  supplierLedger: 'nav.supplierLedger',
+  cashBook: 'nav.cashBook',
   settings: 'nav.settings',
 };
 
@@ -113,7 +115,7 @@ export const AppHeader: React.FC<AppHeaderProps> = () => {
       <header
         id="app-header"
         className={`hh-header select-none${
-          tab === 'billing' || tab === 'trips' || tab === 'customers' || tab === 'payments' || tab === 'inventory' || tab === 'grn' || tab === 'audit' || tab === 'settings' || tab === 'warehouses' || tab === 'reports' || tab === 'promotions' || tab === 'supplierSchemes' || tab === 'expenses' || tab === 'crates' || tab === 'products'
+          tab === 'billing' || tab === 'trips' || tab === 'customers' || tab === 'payments' || tab === 'inventory' || tab === 'grn' || tab === 'audit' || tab === 'settings' || tab === 'warehouses' || tab === 'reports' || tab === 'promotions' || tab === 'supplierSchemes' || tab === 'expenses' || tab === 'crates' || tab === 'products' || tab === 'supplierLedger' || tab === 'cashBook'
             ? ' hh-header--hidden-phone'
             : ''
         }`}

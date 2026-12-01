@@ -111,4 +111,13 @@ export {
   pushActivityLogToSupabase,
 } from "./supabase/activityLogs";
 
+export {
+  cashEntryToDbRow,
+  dbRowToCashEntry,
+  dbRowToSupplierPayment,
+  pushCashEntriesToSupabase,
+  pushSupplierPaymentsToSupabase,
+  supplierPaymentToDbRow,
+} from "./supabase/supplierPayablesAndCash";
+
 export { COMPLETE_SQL_SCHEMA_SCRIPT } from "./supabase/schemaSql";

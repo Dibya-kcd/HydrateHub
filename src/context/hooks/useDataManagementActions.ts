@@ -11,6 +11,7 @@ import type {
   Bill,
   BillingSettings,
   CartState,
+  CashBookEntry,
   Customer,
   DemoPresetId,
   FontSize,
@@ -24,6 +25,7 @@ import type {
   Promotion,
   StockTransfer,
   SupplierCreditNote,
+  SupplierPayment,
   SupplierScheme,
   SupplierSchemeApplication,
   Trip,
@@ -69,6 +71,10 @@ export interface UseDataManagementActionsParams {
   setSupplierCreditNotes: React.Dispatch<React.SetStateAction<SupplierCreditNote[]>>;
   expenses: BusinessExpenseRecord[];
   setExpenses: React.Dispatch<React.SetStateAction<BusinessExpenseRecord[]>>;
+  supplierPayments: SupplierPayment[];
+  setSupplierPayments: React.Dispatch<React.SetStateAction<SupplierPayment[]>>;
+  cashEntries: CashBookEntry[];
+  setCashEntries: React.Dispatch<React.SetStateAction<CashBookEntry[]>>;
   allBills: Bill[];
   setBills: (u: Bill[] | ((prev: Bill[]) => Bill[])) => void;
   trips: Trip[];
@@ -118,6 +124,10 @@ export function useDataManagementActions({
   setSupplierCreditNotes,
   expenses,
   setExpenses,
+  supplierPayments,
+  setSupplierPayments,
+  cashEntries,
+  setCashEntries,
   allBills,
   setBills,
   trips,
@@ -214,7 +224,11 @@ export function useDataManagementActions({
       localStorage.removeItem("mrwater_inventory_dispositions");
       localStorage.removeItem("mrwater_expenses_v1");
       localStorage.removeItem("mrwater_biz_expenses_v1");
+      localStorage.removeItem("mrwater_cache_supplier_payments");
+      localStorage.removeItem("mrwater_cache_cash_entries");
       setExpenses([]);
+      setSupplierPayments([]);
+      setCashEntries([]);
     } catch {
       // ignore
     }
@@ -240,6 +254,8 @@ export function useDataManagementActions({
         supplierSchemeApplications,
         supplierCreditNotes,
         expenses,
+        supplierPayments,
+        cashEntries,
         bills: allBills,
         trips,
         audits,
@@ -292,6 +308,8 @@ export function useDataManagementActions({
       if (Array.isArray(data.supplierCreditNotes))
         setSupplierCreditNotes(data.supplierCreditNotes);
       if (Array.isArray(data.expenses)) setExpenses(data.expenses);
+      if (Array.isArray(data.supplierPayments)) setSupplierPayments(data.supplierPayments);
+      if (Array.isArray(data.cashEntries)) setCashEntries(data.cashEntries);
       if (Array.isArray(data.bills)) setBills(data.bills);
       if (Array.isArray(data.trips)) setTrips(data.trips);
       if (Array.isArray(data.audits)) setAudits(data.audits);

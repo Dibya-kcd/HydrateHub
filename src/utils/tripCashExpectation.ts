@@ -40,6 +40,8 @@ export function computeTripMoney(args: {
 }): TripMoney {
   const { trip, trips, bills, payments, salesmen = [] } = args;
   const tripDay = day(trip.date);
+  const closedDay = trip.status === 'closed' ? day(trip.closedDate) : '';
+  const cutoffDay = closedDay && (!tripDay || closedDay >= tripDay) ? closedDay : tripDay;
 
   const mine = bills.filter((b) => b.status !== 'cancelled' && billBelongsToTrip(trip, b));
   const ids = new Set(mine.map((b) => b.id));
@@ -55,14 +57,15 @@ export function computeTripMoney(args: {
   const reversed = reversedPaymentIds(payments);
   const isLive = (p: PaymentRecord) => !isReversalRow(p) && !reversed.has(String(p.id));
 
-  // Cash on the trip's bills: receipts dated on/before the trip date (not later office collections or advance adjustments).
+  // Cash on the trip's bills: receipts dated on/before the close date (or dispatch date if open/unspecified),
+  // excluding later office collections and advance adjustments.
   const receipts = payments.filter((p) => {
     if (p.billId == null || !ids.has(p.billId) || p.isAdvance || p.isRefund) return false;
     if (!isLive(p)) return false;
     if ((Number(p.amount) || 0) <= 0) return false;
     if (p.entryKind === 'advance_adjustment' || (p.referenceNote || '').startsWith('Advance / credit adjusted')) return false;
     const d = payDay(p);
-    if (tripDay && d && d > tripDay) return false;
+    if (cutoffDay && d && d > cutoffDay) return false;
     return true;
   });
   const billsWithAnyRow = new Set<number>();

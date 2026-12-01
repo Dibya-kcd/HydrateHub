@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { useLedger } from './context/LedgerContext';
 import { DesktopSidebar, Nav, TabletRail } from './components/common/Nav';
 import { TopBar } from './components/common/TopBar';
@@ -8,57 +8,65 @@ import { ToastHost } from './components/common/ToastHost';
 import { DialogHost } from './components/common/DialogHost';
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { UpdatePrompt } from './components/common/UpdatePrompt';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const AuthScreen = lazy(() =>
+const AuthScreen = lazyWithRetry(() =>
   import('./components/common/AuthScreen').then((m) => ({ default: m.AuthScreen })),
 );
-const DashboardView = lazy(() =>
+const DashboardView = lazyWithRetry(() =>
   import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView })),
 );
-const BillingView = lazy(() =>
+const BillingView = lazyWithRetry(() =>
   import('./components/views/BillingView').then((m) => ({ default: m.BillingView })),
 );
-const CustomersView = lazy(() =>
+const CustomersView = lazyWithRetry(() =>
   import('./components/views/CustomersView').then((m) => ({ default: m.CustomersView })),
 );
-const ProductsView = lazy(() =>
+const ProductsView = lazyWithRetry(() =>
   import('./components/views/ProductsView').then((m) => ({ default: m.ProductsView })),
 );
-const InventoryView = lazy(() =>
+const InventoryView = lazyWithRetry(() =>
   import('./components/views/InventoryView').then((m) => ({ default: m.InventoryView })),
 );
-const WarehousesView = lazy(() =>
+const WarehousesView = lazyWithRetry(() =>
   import('./components/views/WarehousesView').then((m) => ({ default: m.WarehousesView })),
 );
-const SupplierSchemesView = lazy(() =>
+const SupplierSchemesView = lazyWithRetry(() =>
   import('./components/views/SupplierSchemesView').then((m) => ({ default: m.SupplierSchemesView })),
 );
-const PaymentsView = lazy(() =>
+const PaymentsView = lazyWithRetry(() =>
   import('./components/views/PaymentsView').then((m) => ({ default: m.PaymentsView })),
 );
-const ExpensesView = lazy(() =>
+const ExpensesView = lazyWithRetry(() =>
   import('./components/views/ExpensesView').then((m) => ({ default: m.ExpensesView })),
 );
-const CratesDepositsView = lazy(() =>
+const CratesDepositsView = lazyWithRetry(() =>
   import('./components/views/CratesDepositsView').then((m) => ({ default: m.CratesDepositsView })),
 );
-const PromotionsView = lazy(() =>
+const PromotionsView = lazyWithRetry(() =>
   import('./components/views/PromotionsView').then((m) => ({ default: m.PromotionsView })),
 );
-const TripsView = lazy(() =>
+const TripsView = lazyWithRetry(() =>
   import('./components/views/TripsView').then((m) => ({ default: m.TripsView })),
 );
-const ReportsView = lazy(() =>
+const ReportsView = lazyWithRetry(() =>
   import('./components/views/ReportsView').then((m) => ({ default: m.ReportsView })),
 );
-const SettingsView = lazy(() =>
+const SettingsView = lazyWithRetry(() =>
   import('./components/views/SettingsView').then((m) => ({ default: m.SettingsView })),
 );
-const SalesmanView = lazy(() =>
+const SalesmanView = lazyWithRetry(() =>
   import('./components/views/SalesmanView').then((m) => ({ default: m.SalesmanView })),
 );
-const ActivityLogView = lazy(() =>
+const ActivityLogView = lazyWithRetry(() =>
   import('./components/views/ActivityLogView').then((m) => ({ default: m.ActivityLogView })),
+);
+const SupplierLedgerView = lazyWithRetry(() =>
+  import('./components/views/SupplierLedgerView').then((m) => ({ default: m.SupplierLedgerView })),
+);
+const CashBookView = lazyWithRetry(() =>
+  import('./components/views/CashBookView').then((m) => ({ default: m.CashBookView })),
 );
 
 const ViewFallback: React.FC = () => (
@@ -78,9 +86,11 @@ export function App() {
   if (!currentUser) {
     return (
       <>
-        <Suspense fallback={<ViewFallback />}>
-          <AuthScreen />
-        </Suspense>
+        <ErrorBoundary fallbackTitle="Sign-in screen error">
+          <Suspense fallback={<ViewFallback />}>
+            <AuthScreen />
+          </Suspense>
+        </ErrorBoundary>
         <OfflineIndicator />
         <UpdatePrompt />
         <ToastHost />
@@ -92,9 +102,11 @@ export function App() {
   if (currentRole === 'salesman') {
     return (
       <div id="app-root" className={highContrast ? 'high-contrast' : undefined}>
-        <Suspense fallback={<ViewFallback />}>
-          <SalesmanView />
-        </Suspense>
+        <ErrorBoundary fallbackTitle="Salesman screen error">
+          <Suspense fallback={<ViewFallback />}>
+            <SalesmanView />
+          </Suspense>
+        </ErrorBoundary>
         <OfflineIndicator />
         <UpdatePrompt />
         <ToastHost />
@@ -141,6 +153,10 @@ export function App() {
         return <SalesmanView />;
       case 'activityLog':
         return <ActivityLogView />;
+      case 'supplierLedger':
+        return <SupplierLedgerView />;
+      case 'cashBook':
+        return <CashBookView />;
       case 'settings':
         return <SettingsView />;
       default:
@@ -159,7 +175,9 @@ export function App() {
 
         <main className="app-content hh-main">
           <div className="flex-1 hh-page">
-            <Suspense fallback={<ViewFallback />}>{renderTab()}</Suspense>
+            <ErrorBoundary resetKey={tab} fallbackTitle="Unable to display this section">
+              <Suspense fallback={<ViewFallback />}>{renderTab()}</Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>

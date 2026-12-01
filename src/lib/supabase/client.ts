@@ -232,6 +232,8 @@ export const MONITORED_DB_TABLES = [
   "stock_ledger_entries",
   "orders",
   "promotional_schemes",
+  "supplier_payments",
+  "cash_entries",
 ] as const;
 
 export type MonitoredDbTable = (typeof MONITORED_DB_TABLES)[number];
@@ -428,6 +430,8 @@ export interface SyncResult {
     supplierSchemes?: number;
     supplierSchemeApplications?: number;
     supplierCreditNotes?: number;
+    supplierPayments?: number;
+    cashEntries?: number;
   };
 }
 

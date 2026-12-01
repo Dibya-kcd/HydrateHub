@@ -35,5 +35,5 @@ export const ProductCardMedia: React.FC<{ product: Product }> = ({ product }) =>
       />
     );
   }
-  return <PackIcon pack={product.pack} name={product.name} />;
+  return <PackIcon pack={product.pack} name={product.name} volume={product.volume} />;
 };

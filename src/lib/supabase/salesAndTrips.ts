@@ -131,6 +131,10 @@ export async function pushTripToSupabase(
       salesman: t.salesman || null,
       salesman_phone: t.salesmanPhone || null,
       date: t.date,
+      closed_date:
+        t.status === "closed"
+          ? String(t.closedDate || "").slice(0, 10) || null
+          : null,
       warehouse_id: t.warehouseId || null,
       loaded: parseJsonDict(t.loaded),
       // Per-godown split of the van load (warehouse -> product -> crates). Without this column a

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { CheckCircle2, ListOrdered, Wallet } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ListOrdered, Wallet } from 'lucide-react';
 import type { Bill } from '../../types';
 import { money } from '../../utils/billing';
 import { billBalance } from '../../utils/salesReturns';
@@ -117,6 +117,21 @@ export const InvoicePicker: React.FC<InvoicePickerProps> = ({ bills, selectedId,
           <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--received)' }}>
             This payment will
           </p>
+          {preview.skippedTarget && (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-semibold text-amber-950"
+            >
+              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+              <span>
+                Invoice #{preview.skippedTarget.billId}{' '}
+                {preview.skippedTarget.reason === 'already_paid'
+                  ? 'is already settled'
+                  : 'is no longer open'}{' '}
+                — applying oldest dues first to the invoice{preview.allocations.length === 1 ? '' : 's'} below instead.
+              </span>
+            </div>
+          )}
           {preview.allocations.map((a) => {
             const b = bills.find((x) => x.id === a.billId);
             const left = b ? Math.max(0, Math.round((billBalance(b) - a.amount) * 100) / 100) : 0;

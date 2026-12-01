@@ -71,7 +71,7 @@ export const SchemeCustomPriceModal: React.FC<SchemeCustomPriceModalProps> = ({
   onRemove,
   onClose,
 }) => {
-  const sTheme = sizeTheme(product.volume, product.name);
+  const sTheme = sizeTheme(product.volume, product.name, product.pack);
   const pTheme = packTheme(product.pack, product.name);
   const isCustomRate = parsedRate !== basePrice;
 
@@ -102,7 +102,7 @@ export const SchemeCustomPriceModal: React.FC<SchemeCustomPriceModalProps> = ({
         <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-3 border-b border-gray-100 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-[#ECFDF5] border border-[#1B8A5A]/20 flex items-center justify-center shrink-0">
-              <PackIcon pack={product.pack} name={product.name} />
+              <PackIcon pack={product.pack} name={product.name} volume={product.volume} />
             </div>
             <div className="min-w-0">
               <h3 className="text-base font-bold text-[#0A1F44] leading-snug">{product.name}</h3>

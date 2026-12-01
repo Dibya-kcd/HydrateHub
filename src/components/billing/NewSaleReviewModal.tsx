@@ -46,6 +46,7 @@ export interface NewSaleReviewModalProps {
   totalSavings: number;
   subtotalBeforeSavings: number;
   totalTax: number;
+  roundOff?: number;
   grandTotal: number;
   creditInfo: { limit: number; due: number; available: number | null };
   creditExceeded: boolean;
@@ -103,6 +104,7 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
   totalSavings,
   subtotalBeforeSavings,
   totalTax,
+  roundOff = 0,
   grandTotal,
   creditInfo,
   creditExceeded,
@@ -202,7 +204,7 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
                         {prod ? (
                           <ProductCardMedia product={prod} />
                         ) : (
-                          <PackIcon pack={prod?.pack} name={item.productName} />
+                          <PackIcon pack={prod?.pack} name={item.productName} volume={prod?.volume} />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
@@ -392,6 +394,12 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
                   </span>
                   <b className="tabular-nums">{inr(grandTotal)}</b>
                 </div>
+                {Math.abs(roundOff) >= 0.005 && (
+                  <div className="rt-ln text-xs">
+                    <span className="text-[var(--text-2)] font-semibold">Round off</span>
+                    <b className="tabular-nums">{`${roundOff >= 0 ? '+' : '−'}₹${money(Math.abs(roundOff))}`}</b>
+                  </div>
+                )}
                 <div className="rt-ln">
                   <span className="text-[var(--text-2)] font-semibold">{t('sell.previousDue')}</span>
                   <b className={`tabular-nums ${creditInfo.due > 0.004 ? 'text-[var(--due)]' : 'text-[var(--text)]'}`}>
@@ -404,10 +412,18 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
                 </div>
               </>
             ) : (
-              <div className="rt-ln rt-ln--total">
-                <span>{t('sell.grandTotal')}</span>
-                <span className="tabular-nums">{inr(grandTotal)}</span>
-              </div>
+              <>
+                {Math.abs(roundOff) >= 0.005 && (
+                  <div className="rt-ln text-xs">
+                    <span className="text-[var(--text-2)] font-semibold">Round off</span>
+                    <b className="tabular-nums">{`${roundOff >= 0 ? '+' : '−'}₹${money(Math.abs(roundOff))}`}</b>
+                  </div>
+                )}
+                <div className="rt-ln rt-ln--total">
+                  <span>{t('sell.grandTotal')}</span>
+                  <span className="tabular-nums">{inr(grandTotal)}</span>
+                </div>
+              </>
             )}
           </section>
 
@@ -690,7 +706,7 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
                     >
                       <div className="flex items-start gap-3">
                         <div className="w-11 h-11 rounded-xl bg-[#F8F9FA] border border-gray-200 flex items-center justify-center shrink-0">
-                          <PackIcon pack={prod?.pack} name={item.productName} />
+                          <PackIcon pack={prod?.pack} name={item.productName} volume={prod?.volume} />
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="font-bold text-[#0A1F44] text-sm leading-snug break-words">{item.productName}</p>
@@ -832,6 +848,14 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
                   <dt className="text-gray-600">{billType === 'tax_invoice' ? 'GST (included)' : 'GST'}</dt>
                   <dd className="font-medium text-[#0A1F44] tabular-nums">{inr(totalTax)}</dd>
                 </div>
+                {Math.abs(roundOff) >= 0.005 && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-gray-600">Round off</dt>
+                    <dd className="font-medium text-[#0A1F44] tabular-nums">
+                      {`${roundOff >= 0 ? '+' : '−'}₹${money(Math.abs(roundOff))}`}
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-3 pt-3 border-t border-gray-200">
                   <dt className="font-bold text-[#0A1F44]">GRAND TOTAL</dt>
                   <dd className="font-bold text-lg text-[#0A1F44] tabular-nums">{inr(grandTotal)}</dd>

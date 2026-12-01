@@ -56,7 +56,8 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 2 * 1024 * 1024, // 2 MB
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**', '**/aistudio/**'],
-          navigateFallbackDenylist: [/^\/api\//],
+          cleanupOutdatedCaches: true,
+          navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
         },
         manifest: {
           id: base,
@@ -90,7 +91,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),
@@ -102,7 +103,22 @@ export default defineConfig(() => {
       dedupe: ['react', 'react-dom'],
     },
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+      include: [
+        'react',
+        'react-dom',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        '@supabase/supabase-js',
+        'clsx',
+        'tailwind-merge',
+        'class-variance-authority',
+        '@radix-ui/react-slot',
+        'qrcode-generator',
+        'jspdf',
+        'jspdf-autotable',
+        'xlsx',
+      ],
     },
     build: {
       rollupOptions: {

@@ -63,6 +63,7 @@ import { useDataManagementActions } from "./hooks/useDataManagementActions";
 import { useDerivedStock } from "./hooks/useDerivedStock";
 import { useExpenses } from "./hooks/useExpenses";
 import { useGrnAndWarehouseActions } from "./hooks/useGrnAndWarehouseActions";
+import { useSupplierPayablesAndCash } from "./hooks/useSupplierPayablesAndCash";
 import { useSupplierSchemesAndDispositions } from "./hooks/useSupplierSchemesAndDispositions";
 import { useTripActions } from "./hooks/useTripActions";
 import {
@@ -569,6 +570,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     currentUserRef: auth.currentUserRef,
   });
 
+  // 2B. Supplier Payables & Cash Book (Owner-only)
+  const payablesCashApi = useSupplierPayablesAndCash({
+    currentUser: auth.currentUser,
+    currentUserRef: auth.currentUserRef,
+    grns,
+    orgProfile,
+    notify,
+  });
+
   // 3. Accessibility & Display Prefs
   const prefs = useAccessibilityAndPrefs({
     initialFontSize: initial.fontSize,
@@ -648,6 +658,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     setCustomers: customerPayments.setCustomers,
     syncDeletionLog: customerPayments.syncDeletionLog,
     refreshExpensesFromCloud: expensesApi.refreshExpensesFromCloud,
+    supplierPayments: payablesCashApi.supplierPayments,
+    setSupplierPayments: payablesCashApi.setSupplierPayments,
+    cashEntries: payablesCashApi.cashEntries,
+    setCashEntries: payablesCashApi.setCashEntries,
+    refreshSupplierPaymentsFromCloud: payablesCashApi.refreshSupplierPaymentsFromCloud,
+    refreshCashEntriesFromCloud: payablesCashApi.refreshCashEntriesFromCloud,
     reconcilePaymentsFromBills: customerPayments.reconcilePaymentsFromBills,
     productDeletionKey,
   });
@@ -845,6 +861,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     setSupplierCreditNotes,
     expenses: expensesApi.expenses,
     setExpenses: expensesApi.setExpenses,
+    supplierPayments: payablesCashApi.supplierPayments,
+    setSupplierPayments: payablesCashApi.setSupplierPayments,
+    cashEntries: payablesCashApi.cashEntries,
+    setCashEntries: payablesCashApi.setCashEntries,
     allBills,
     setBills,
     trips,
@@ -1200,6 +1220,81 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
       });
     }
     return ok;
+  };
+
+  const recordSupplierPaymentAudited: LedgerContextType["recordSupplierPayment"] = (params) => {
+    const res = payablesCashApi.recordSupplierPayment(params);
+    if (res.ok) {
+      const summaryAmt = res.created.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+      activityLogApi.recordActivity({
+        entityType: "supplier_payment",
+        entityId: res.created[0]?.id || `sp_${Date.now()}`,
+        entityLabel: `${params.supplierName} · ₹${summaryAmt}`,
+        action: "create",
+        reason: params.note || params.reference,
+        summary: `Paid ₹${summaryAmt} (${params.mode}) to supplier ${params.supplierName}${params.targetGrnId ? ` (GRN linked)` : params.asAdvanceOnly ? ` (Advance)` : ""}`,
+        after: {
+          supplierName: params.supplierName,
+          amount: summaryAmt,
+          mode: params.mode,
+          date: params.date,
+          rows: res.created.length,
+        },
+      });
+    }
+    return res;
+  };
+
+  const reverseSupplierPaymentAudited: LedgerContextType["reverseSupplierPayment"] = (paymentId, reason) => {
+    const before = payablesCashApi.supplierPaymentsRef.current.find((p) => p.id === paymentId);
+    const res = payablesCashApi.reverseSupplierPayment(paymentId, reason);
+    if (res.ok && before) {
+      activityLogApi.recordActivity({
+        entityType: "supplier_payment",
+        entityId: paymentId,
+        entityLabel: `${before.supplierName} · ₹${before.amount}`,
+        action: "void",
+        reason,
+        summary: `Reversed ${before.mode} supplier payment of ₹${before.amount} to ${before.supplierName}`,
+        before: { supplierName: before.supplierName, amount: before.amount, mode: before.mode, date: before.date },
+        after: { reversalId: res.reversal.id, amount: res.reversal.amount },
+      });
+    }
+    return res;
+  };
+
+  const addCashBookEntryAudited: LedgerContextType["addCashBookEntry"] = (input) => {
+    const res = payablesCashApi.addCashBookEntry(input);
+    if (res.ok) {
+      activityLogApi.recordActivity({
+        entityType: "cash_entry",
+        entityId: res.entry.id,
+        entityLabel: `${res.entry.kind.replace(/_/g, " ")} · ₹${res.entry.amount}`,
+        action: "create",
+        reason: input.note,
+        summary: `Cash Book: ${res.entry.kind.replace(/_/g, " ")} of ₹${res.entry.amount} (${res.entry.account})`,
+        after: { kind: res.entry.kind, amount: res.entry.amount, account: res.entry.account, date: res.entry.date },
+      });
+    }
+    return res;
+  };
+
+  const reverseCashBookEntryAudited: LedgerContextType["reverseCashBookEntry"] = (entryId, reason) => {
+    const before = payablesCashApi.cashEntriesRef.current.find((e) => e.id === entryId);
+    const res = payablesCashApi.reverseCashBookEntry(entryId, reason);
+    if (res.ok && before) {
+      activityLogApi.recordActivity({
+        entityType: "cash_entry",
+        entityId: entryId,
+        entityLabel: `${before.kind.replace(/_/g, " ")} · ₹${before.amount}`,
+        action: "void",
+        reason,
+        summary: `Reversed cash book entry (${before.kind.replace(/_/g, " ")} · ₹${before.amount})`,
+        before: { kind: before.kind, amount: before.amount, account: before.account, date: before.date },
+        after: { reversalId: res.reversal.id },
+      });
+    }
+    return res;
   };
 
   const addTripAudited: LedgerContextType["addTrip"] = (...args) => {
@@ -1632,6 +1727,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
         addExpense: expensesApi.addExpense,
         updateExpense: updateExpenseAudited,
         deleteExpense: deleteExpenseAudited,
+        supplierPayments: payablesCashApi.supplierPayments,
+        recordSupplierPayment: recordSupplierPaymentAudited,
+        reverseSupplierPayment: reverseSupplierPaymentAudited,
+        cashEntries: payablesCashApi.cashEntries,
+        addCashBookEntry: addCashBookEntryAudited,
+        reverseCashBookEntry: reverseCashBookEntryAudited,
         addInventoryDisposition:
           supplierDispositionsActions.addInventoryDisposition,
         updateInventoryDisposition:

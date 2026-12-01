@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -8,57 +8,65 @@ import { useLedger } from "../../context/LedgerContext";
 import {
   Bill,
 } from "../../types";
+import { ErrorBoundary } from "../common/ErrorBoundary";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 
-const TaxInvoiceModal = lazy(() =>
+const TaxInvoiceModal = lazyWithRetry(() =>
   import("../common/TaxInvoiceModal").then((m) => ({ default: m.TaxInvoiceModal })),
 );
-const RecordPaymentModal = lazy(() =>
+const RecordPaymentModal = lazyWithRetry(() =>
   import("../common/RecordPaymentModal").then((m) => ({ default: m.RecordPaymentModal })),
 );
-const InventoryReport = lazy(() =>
+const InventoryReport = lazyWithRetry(() =>
   import("./reports/InventoryReport").then((m) => ({ default: m.InventoryReport })),
 );
-const PurchasesReport = lazy(() =>
+const PurchasesReport = lazyWithRetry(() =>
   import("./reports/PurchasesReport").then((m) => ({ default: m.PurchasesReport })),
 );
-const ReceivablesReport = lazy(() =>
+const ReceivablesReport = lazyWithRetry(() =>
   import("./reports/ReceivablesReport").then((m) => ({ default: m.ReceivablesReport })),
 );
-const TripsReport = lazy(() =>
+const TripsReport = lazyWithRetry(() =>
   import("./reports/TripsReport").then((m) => ({ default: m.TripsReport })),
 );
-const TaxReport = lazy(() =>
+const TaxReport = lazyWithRetry(() =>
   import("./reports/TaxReport").then((m) => ({ default: m.TaxReport })),
 );
-const SimpleGstReport = lazy(() =>
+const SimpleGstReport = lazyWithRetry(() =>
   import("./reports/SimpleGstReport").then((m) => ({ default: m.SimpleGstReport })),
 );
-const CompositionReport = lazy(() =>
+const CompositionReport = lazyWithRetry(() =>
   import("./reports/CompositionReport").then((m) => ({ default: m.CompositionReport })),
 );
-const SimplePnLReport = lazy(() =>
+const SimplePnLReport = lazyWithRetry(() =>
   import("./reports/SimplePnLReport").then((m) => ({ default: m.SimplePnLReport })),
 );
-const SalesMarginPnLReport = lazy(() =>
+const SalesMarginPnLReport = lazyWithRetry(() =>
   import("./reports/SalesMarginPnLReport").then((m) => ({ default: m.SalesMarginPnLReport })),
 );
-const SalesSummaryReport = lazy(() =>
+const SalesSummaryReport = lazyWithRetry(() =>
   import("./reports/SalesSummaryReport").then((m) => ({ default: m.SalesSummaryReport })),
 );
-const ExpensesReport = lazy(() =>
+const ExpensesReport = lazyWithRetry(() =>
   import("./reports/ExpensesReport").then((m) => ({ default: m.ExpensesReport })),
 );
-const BeatSalesDueReport = lazy(() =>
+const BeatSalesDueReport = lazyWithRetry(() =>
   import("./reports/BeatSalesDueReport").then((m) => ({ default: m.BeatSalesDueReport })),
 );
-const CustomerReceiptsReport = lazy(() =>
+const CustomerReceiptsReport = lazyWithRetry(() =>
   import("./reports/CustomerReceiptsReport").then((m) => ({ default: m.CustomerReceiptsReport })),
 );
-const CollectionsSwitch = lazy(() =>
+const CollectionsSwitch = lazyWithRetry(() =>
   import("./reports/CollectionsSwitch").then((m) => ({ default: m.CollectionsSwitch })),
 );
-const DispositionsReport = lazy(() =>
+const DispositionsReport = lazyWithRetry(() =>
   import("./reports/DispositionsReport").then((m) => ({ default: m.DispositionsReport })),
+);
+const DailyIntegrityReport = lazyWithRetry(() =>
+  import("./reports/DailyIntegrityReport").then((m) => ({ default: m.DailyIntegrityReport })),
+);
+const InvestmentAndCashReport = lazyWithRetry(() =>
+  import("./reports/InvestmentAndCashReport").then((m) => ({ default: m.InvestmentAndCashReport })),
 );
 import {
   type ReportSection,
@@ -78,7 +86,7 @@ import { isGstExcludedBill } from "../../utils/invoiceCommon";
 import { ReportsOverview } from "./reports/ReportsOverview";
 import { ledgerTotalDue } from "../../utils/dueSummary";
 import { ReportsMobileHome } from "./reports/ReportsMobileHome";
-const DailyCollectionStreamlined = lazy(() =>
+const DailyCollectionStreamlined = lazyWithRetry(() =>
   import("./reports/DailyCollectionStreamlined").then((m) => ({ default: m.DailyCollectionStreamlined })),
 );
 import { ReportCatalogGrid } from "./reports/ReportCatalogGrid";
@@ -119,6 +127,7 @@ export const ReportsView: React.FC = () => {
     existingCustomers,
     billingSettings,
     inventoryDispositions,
+    currentRole,
   } = useLedger();
   // Composition taxpayers see CMP-08 / GSTR-4 workings instead of GSTR-1 / GSTR-3B; this toggles back to the old view.
   const [showRegularGst, setShowRegularGst] = useState(false);
@@ -127,10 +136,14 @@ export const ReportsView: React.FC = () => {
   const [activeReport, setActiveReport] = useState<ReportSection>("overview");
 
   const [period, setPeriod] = useState<ReportPeriod>(() => {
-    const saved = sessionStorage.getItem("reports_period");
-    if (saved) {
-      sessionStorage.removeItem("reports_period");
-      return saved as ReportPeriod;
+    try {
+      const saved = sessionStorage.getItem("reports_period");
+      if (saved) {
+        sessionStorage.removeItem("reports_period");
+        return saved as ReportPeriod;
+      }
+    } catch {
+      /* sessionStorage may be restricted */
     }
     return "thisMonth";
   });
@@ -141,10 +154,14 @@ export const ReportsView: React.FC = () => {
   const [pnlTargetTab, setPnlTargetTab] = useState<PnlDetailTabId | null>(null);
 
   const [selectedDate] = useState<string>(() => {
-    const saved = sessionStorage.getItem("reports_selected_date");
-    if (saved) {
-      sessionStorage.removeItem("reports_selected_date");
-      return saved;
+    try {
+      const saved = sessionStorage.getItem("reports_selected_date");
+      if (saved) {
+        sessionStorage.removeItem("reports_selected_date");
+        return saved;
+      }
+    } catch {
+      /* sessionStorage may be restricted */
     }
     return todayISO();
   });
@@ -195,6 +212,37 @@ export const ReportsView: React.FC = () => {
       return (!startDate || d >= startDate) && (!endDate || d <= endDate);
     return true;
   };
+
+  const periodBounds = useMemo((): { periodStart?: string; periodEnd?: string } => {
+    if (period === "today") return { periodStart: todayStr, periodEnd: todayStr };
+    if (period === "yesterday") return { periodStart: yesterdayStr, periodEnd: yesterdayStr };
+    if (period === "last7") return { periodStart: sevenDaysAgoStr, periodEnd: todayStr };
+    if (period === "thisMonth") {
+      const [y, m] = currentYearMonth.split("-").map(Number);
+      const lastDay = toLocalISODate(new Date(y, m, 0));
+      return { periodStart: `${currentYearMonth}-01`, periodEnd: lastDay };
+    }
+    if (period === "lastMonth") {
+      const [y, m] = lastYearMonth.split("-").map(Number);
+      const lastDay = toLocalISODate(new Date(y, m, 0));
+      return { periodStart: `${lastYearMonth}-01`, periodEnd: lastDay };
+    }
+    if (period === "customDate") return { periodStart: selectedDate, periodEnd: selectedDate };
+    if (period === "customRange") {
+      return { periodStart: startDate || undefined, periodEnd: endDate || undefined };
+    }
+    return {};
+  }, [
+    period,
+    todayStr,
+    yesterdayStr,
+    sevenDaysAgoStr,
+    currentYearMonth,
+    lastYearMonth,
+    selectedDate,
+    startDate,
+    endDate,
+  ]);
 
   const periodLabel = useMemo(() => {
     if (period === "today") return "Today";
@@ -500,6 +548,10 @@ export const ReportsView: React.FC = () => {
         return "Vehicle trips";
       case "tax":
         return "GST";
+      case "integrity":
+        return "Daily bill check";
+      case "investmentCash":
+        return "Investment & Cash";
       default:
         return "Reports";
     }
@@ -785,6 +837,25 @@ export const ReportsView: React.FC = () => {
       );
     }
 
+    if (activeReport === "integrity") {
+      return (
+        <DailyIntegrityReport
+          onViewBill={(b) => setViewingBill(b)}
+        />
+      );
+    }
+
+    if (activeReport === "investmentCash" && currentRole !== "salesman") {
+      return (
+        <InvestmentAndCashReport
+          periodLabel={periodLabel}
+          periodStart={periodBounds.periodStart}
+          periodEnd={periodBounds.periodEnd}
+          onNavigateTab={(tab) => setTab(tab)}
+        />
+      );
+    }
+
     return null;
   };
 
@@ -808,9 +879,15 @@ export const ReportsView: React.FC = () => {
               periodLabel={periodLabel}
             />
           ) : (
-            <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading report…</div>}>
-              {renderActiveReportContent()}
-            </Suspense>
+            <ErrorBoundary
+              resetKey={activeReport}
+              fallbackTitle="Could not open this report"
+              onReset={() => setActiveReport("overview")}
+            >
+              <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading report…</div>}>
+                {renderActiveReportContent()}
+              </Suspense>
+            </ErrorBoundary>
           )}
 
           {/* Bottom Period Picker + Share Summary Sheet (Mockup 1 Screen 3) */}
@@ -1065,9 +1142,15 @@ export const ReportsView: React.FC = () => {
                 </div>
               </div>
 
-              <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading report…</div>}>
-                {renderActiveReportContent()}
-              </Suspense>
+              <ErrorBoundary
+                resetKey={activeReport}
+                fallbackTitle="Could not open this report"
+                onReset={() => setActiveReport("overview")}
+              >
+                <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading report…</div>}>
+                  {renderActiveReportContent()}
+                </Suspense>
+              </ErrorBoundary>
             </div>
           )}
         </div>
@@ -1075,51 +1158,67 @@ export const ReportsView: React.FC = () => {
 
       {/* Viewing Bill Modal */}
       {viewingBill && (
-        <Suspense fallback={null}>
-          <TaxInvoiceModal
-            bill={viewingBill}
-            onClose={() => setViewingBill(null)}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={viewingBill.id}
+          fallbackTitle="Could not open Tax Invoice"
+          onReset={() => setViewingBill(null)}
+        >
+          <Suspense fallback={null}>
+            <TaxInvoiceModal
+              bill={viewingBill}
+              onClose={() => setViewingBill(null)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Record Payment Modal */}
       {isRecordPaymentModalOpen && (
-        <Suspense fallback={null}>
-          <RecordPaymentModal
-            isOpen={isRecordPaymentModalOpen}
-            onClose={() => {
-              setIsRecordPaymentModalOpen(false);
-              setModalCustomerName(undefined);
-              setModalBillId(undefined);
-            }}
-            initialCustomerName={modalCustomerName}
-            initialBillId={modalBillId}
-            existingCustomers={existingCustomersList}
-            bills={bills}
-            palette={palette}
-            onSavePayment={({
-              customerName,
-              billId,
-              amount,
-              paymentDate,
-              mode,
-              referenceNote,
-            }) => {
-              recordCustomerPayment(
+        <ErrorBoundary
+          resetKey={`${modalCustomerName ?? ""}_${modalBillId ?? ""}`}
+          fallbackTitle="Could not open Record Payment"
+          onReset={() => {
+            setIsRecordPaymentModalOpen(false);
+            setModalCustomerName(undefined);
+            setModalBillId(undefined);
+          }}
+        >
+          <Suspense fallback={null}>
+            <RecordPaymentModal
+              isOpen={isRecordPaymentModalOpen}
+              onClose={() => {
+                setIsRecordPaymentModalOpen(false);
+                setModalCustomerName(undefined);
+                setModalBillId(undefined);
+              }}
+              initialCustomerName={modalCustomerName}
+              initialBillId={modalBillId}
+              existingCustomers={existingCustomersList}
+              bills={bills}
+              palette={palette}
+              onSavePayment={({
                 customerName,
+                billId,
                 amount,
                 paymentDate,
                 mode,
                 referenceNote,
-                billId
-              );
-              setIsRecordPaymentModalOpen(false);
-              setModalCustomerName(undefined);
-              setModalBillId(undefined);
-            }}
-          />
-        </Suspense>
+              }) => {
+                recordCustomerPayment(
+                  customerName,
+                  amount,
+                  paymentDate,
+                  mode,
+                  referenceNote,
+                  billId
+                );
+                setIsRecordPaymentModalOpen(false);
+                setModalCustomerName(undefined);
+                setModalBillId(undefined);
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

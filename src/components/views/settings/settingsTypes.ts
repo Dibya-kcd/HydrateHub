@@ -22,6 +22,7 @@ export const INDIAN_STATES = [
 export type SettingsSection =
   | 'business'
   | 'billing'
+  | 'opening'
   | 'fleet'
   | 'beats'
   | 'staff'

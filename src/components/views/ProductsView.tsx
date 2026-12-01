@@ -418,7 +418,7 @@ export const ProductsView: React.FC = () => {
                         {isSelected ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5 text-slate-400" />}
                       </span>
                     )}
-                    <PackIcon pack={p.pack} name={p.name} />
+                    <PackIcon pack={p.pack} name={p.name} volume={p.volume} />
                     <div className="min-w-0 flex-1">
                       <div className="text-[13px] sm:text-base font-bold text-slate-900 leading-snug break-words">
                         {nameFromMap(productNameMap, p, language)}{' '}

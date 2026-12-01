@@ -205,7 +205,7 @@ export const TripRecordReturnPhoneView: React.FC<TripRecordReturnPhoneViewProps>
               return (
                 <div key={r.pid} id={`close-row-${r.pid}`} className="rt-card space-y-2.5">
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <PackIcon size="sm" pack={p?.pack} name={p?.name} className="mt-0.5 shrink-0" />
+                    <PackIcon size="sm" pack={p?.pack} name={p?.name} volume={p?.volume} className="mt-0.5 shrink-0" />
                     <div className="min-w-0 flex-1 text-[14.5px] font-extrabold leading-snug break-words" style={{ color: 'var(--text)' }}>
                       {p ? <OdiaName name={p.name} nameOr={p.nameOr} /> : nameOf(r.pid)}
                     </div>
@@ -322,7 +322,7 @@ export const TripRecordReturnPhoneView: React.FC<TripRecordReturnPhoneViewProps>
                   <div key={r.pid} className="rt-card space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <PackIcon size="sm" pack={p?.pack} name={p?.name} className="shrink-0" />
+                        <PackIcon size="sm" pack={p?.pack} name={p?.name} volume={p?.volume} className="shrink-0" />
                         <div className="text-[14.5px] font-extrabold leading-snug break-words" style={{ color: 'var(--text)' }}>
                           {p ? <OdiaName name={p.name} nameOr={p.nameOr} /> : nameOf(r.pid)}
                         </div>

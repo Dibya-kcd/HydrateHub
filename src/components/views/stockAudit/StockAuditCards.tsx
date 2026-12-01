@@ -251,7 +251,7 @@ export const AuditProductCard: React.FC<AuditProductCardProps> = ({
   const doneCount = rows.filter((r) => num(r.key) !== null).length;
   const titleNode = (
     <div className="flex items-start gap-2 mb-1.5">
-      <PackIcon size="sm" pack={product.pack} name={product.name} className="mt-0.5" />
+      <PackIcon size="sm" pack={product.pack} name={product.name} volume={product.volume} className="mt-0.5" />
       <div className="min-w-0 flex-1 text-[14px] font-bold text-slate-900 leading-snug break-words">
         {product.name} <SizeChip volume={product.volume} pack={product.pack} name={product.name} />
         {oversoldIds.has(product.id) && (

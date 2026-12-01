@@ -47,17 +47,43 @@ import {
   formatBatchRowForServer,
   formatPromotionRowForServer,
   mapAppActivityToDb,
+  mapAppCashEntryToDb,
   mapAppPaymentToDb,
+  mapAppSupplierPaymentToDb,
   mapDbActivityToApp,
   mapDbAuditRowToApp,
   mapDbBatchRowToApp,
+  mapDbCashEntryToApp,
   mapDbPaymentToApp,
+  mapDbSupplierPaymentToApp,
   mapPromotionCollectionItem,
   normalizePhoneDigits,
   ownedBySalesman,
   sanitizeDate,
   syncExtendedCollectionsToSupabase,
 } from "./syncHelpers";
+
+const stampOfSyncRow = (r: any): number =>
+  Date.parse(r?.updatedAt || r?.updated_at || r?.createdAt || r?.created_at || "") || 0;
+
+function mergeNewestRowsById<T extends { id?: any }>(...lists: T[][]): T[] {
+  const byId = new Map<string, T>();
+  for (const list of lists) {
+    for (const item of list || []) {
+      if (!item || !item.id) continue;
+      const k = String(item.id);
+      const cur = byId.get(k);
+      if (!cur || stampOfSyncRow(item) >= stampOfSyncRow(cur)) {
+        byId.set(k, item);
+      }
+    }
+  }
+  return Array.from(byId.values()).sort(
+    (a: any, b: any) =>
+      String(b?.date || "").localeCompare(String(a?.date || "")) ||
+      String(b?.createdAt || "").localeCompare(String(a?.createdAt || "")),
+  );
+}
 
 const HEALTH_TABLES = MONITORED_DB_TABLES;
 
@@ -222,11 +248,14 @@ export function registerSyncAndActivityRoutes(
 
         const countTables = isSalesman
           ? ["products", "inventory_batches", "warehouses"]
-          : ["grns", "products", "inventory_batches", "salesmen", "warehouses"];
+          : ["grns", "products", "inventory_batches", "salesmen", "warehouses", "supplier_payments", "cash_entries"];
 
         const listKeys = isSalesman
           ? ["payments", "customers"]
           : ["payments", "customers", "business_expenses"];
+
+        const localSp = isSalesman ? [] : ((await getCollectionData("supplier_payments").catch(() => [])) || []);
+        const localCe = isSalesman ? [] : ((await getCollectionData("cash_entries").catch(() => [])) || []);
 
         const [bRes, tRes, delCountRes, listRes, tombRes, ...cRes] = await Promise.all([
           withSupabaseTimeout(billQuery, 2500),
@@ -264,6 +293,9 @@ export function registerSyncAndActivityRoutes(
 
         const billsLocalSuffix = `${localOrders.length}:${maxStamp(localOrders)}`;
         const tripsLocalSuffix = `${localTrips.length}:${maxStamp(localTrips)}`;
+        const adminMoneySuffix = isSalesman
+          ? ""
+          : `|sp=${Array.isArray(localSp) ? localSp.length : 0}:${maxStamp(Array.isArray(localSp) ? localSp : [])}|ce=${Array.isArray(localCe) ? localCe.length : 0}:${maxStamp(Array.isArray(localCe) ? localCe : [])}`;
         parts.bills = `${(bRes as any)?.count ?? "?"}|${(bRes as any)?.data?.[0]?.updated_at ?? ""}|${billsLocalSuffix}`;
         parts.trips = `${(tRes as any)?.count ?? "?"}|${(tRes as any)?.data?.[0]?.updated_at ?? ""}|${tripsLocalSuffix}`;
         for (const item of cRes as any[]) {
@@ -271,7 +303,7 @@ export function registerSyncAndActivityRoutes(
         }
         parts.deleted_rows = String((delCountRes as any)?.count ?? "?");
         parts.shared_lists = shortHash(
-          `${((listRes as any)?.data || []).map((r: any) => `${r.key}=${r.updated_at}`).sort().join(",")}|p=${localPayments.length}:${maxStamp(localPayments)}`,
+          `${((listRes as any)?.data || []).map((r: any) => `${r.key}=${r.updated_at}`).sort().join(",")}|p=${localPayments.length}:${maxStamp(localPayments)}${adminMoneySuffix}`,
         );
         parts.deletion_lists = shortHash(
           ((tombRes as any)?.data || []).map((r: any) => `${r.key}=${r.updated_at}`).sort().join(","),
@@ -294,11 +326,13 @@ export function registerSyncAndActivityRoutes(
           const grns = await getCollectionData("inward_grns").catch(() => []);
           const sm = await getCollectionData("salesmen").catch(() => []);
           const exp = await getCollectionData("business_expenses").catch(() => []);
+          const sp = await getCollectionData("supplier_payments").catch(() => []);
+          const ce = await getCollectionData("cash_entries").catch(() => []);
           const tombGrns = await readTombstones("deleted_grn_ids").catch(() => new Set<string>());
           parts.grns = String(Array.isArray(grns) ? grns.length : 0);
           parts.salesmen = String(Array.isArray(sm) ? sm.length : 0);
           parts.shared_lists = shortHash(
-            `pay=${localPayments.length}:${maxStamp(localPayments)},cust=${Array.isArray(custs) ? custs.length : 0}:${maxStamp(Array.isArray(custs) ? custs : [])},exp=${Array.isArray(exp) ? exp.length : 0}:${maxStamp(Array.isArray(exp) ? exp : [])}`,
+            `pay=${localPayments.length}:${maxStamp(localPayments)},cust=${Array.isArray(custs) ? custs.length : 0}:${maxStamp(Array.isArray(custs) ? custs : [])},exp=${Array.isArray(exp) ? exp.length : 0}:${maxStamp(Array.isArray(exp) ? exp : [])},sp=${Array.isArray(sp) ? sp.length : 0}:${maxStamp(Array.isArray(sp) ? sp : [])},ce=${Array.isArray(ce) ? ce.length : 0}:${maxStamp(Array.isArray(ce) ? ce : [])}`,
           );
           parts.deletion_lists = shortHash(
             `b=${tombBills.size},g=${tombGrns.size},t=${tombTrips.size},d=${delRecs.length}`,
@@ -356,6 +390,8 @@ export function registerSyncAndActivityRoutes(
           schemeRes,
           schemesColRes,
           custColRes,
+          spTableRes,
+          ceTableRes,
         ] = await Promise.all([
           withSupabaseTimeout(supabase.from("warehouses").select("*").order("name", { ascending: true }), 3000),
           fetchAllTableRows("products", "id", true),
@@ -388,6 +424,12 @@ export function registerSyncAndActivityRoutes(
           isSalesman ? Promise.resolve({ data: [], error: null }) : fetchAllTableRows("supplier_schemes", "created_at", false),
           withSupabaseTimeout(supabase.from("app_collections").select("*").eq("key", "schemes").maybeSingle(), 2500),
           withSupabaseTimeout(supabase.from("app_collections").select("*").eq("key", "customers").maybeSingle(), 2500),
+          isSalesman
+            ? Promise.resolve({ data: null, error: true })
+            : fetchAllTableRows("supplier_payments", "date", false).catch(() => ({ data: null, error: true })),
+          isSalesman
+            ? Promise.resolve({ data: null, error: true })
+            : fetchAllTableRows("cash_entries", "date", false).catch(() => ({ data: null, error: true })),
         ]);
 
         if (!(whRes as any)?.error && Array.isArray((whRes as any)?.data) && (whRes as any).data.length > 0) {
@@ -778,6 +820,23 @@ export function registerSyncAndActivityRoutes(
             updatedAt: r.updated_at,
           }));
         }
+        if (!isSalesman && !(spTableRes as any)?.error && Array.isArray((spTableRes as any)?.data)) {
+          const spLocal = await getCollectionData("supplier_payments").catch(() => []);
+          const mergedSp = mergeNewestRowsById(
+            Array.isArray(spLocal) ? spLocal.map(mapDbSupplierPaymentToApp) : [],
+            (spTableRes as any).data.map(mapDbSupplierPaymentToApp),
+          );
+          if (mergedSp.length > 0) result.supplierPayments = mergedSp;
+        }
+
+        if (!isSalesman && !(ceTableRes as any)?.error && Array.isArray((ceTableRes as any)?.data)) {
+          const ceLocal = await getCollectionData("cash_entries").catch(() => []);
+          const mergedCe = mergeNewestRowsById(
+            Array.isArray(ceLocal) ? ceLocal.map(mapDbCashEntryToApp) : [],
+            (ceTableRes as any).data.map(mapDbCashEntryToApp),
+          );
+          if (mergedCe.length > 0) result.cashEntries = mergedCe;
+        }
       }
 
       // Fill any gaps from local/collection cache (e.g. test runs or disk cache)
@@ -809,10 +868,24 @@ export function registerSyncAndActivityRoutes(
         await maybeFillArr("stockLedgerEntries", "stock_ledger_entries");
         await maybeFillArr("supplierCreditNotes", "supplier_credit_notes");
         await maybeFillArr("supplierSchemes", "supplier_schemes");
+        await maybeFillArr("supplierPayments", "supplier_payments", (xs) => xs.map(mapDbSupplierPaymentToApp));
+        await maybeFillArr("cashEntries", "cash_entries", (xs) => xs.map(mapDbCashEntryToApp));
       }
       if (!result.orgProfile) {
         const org = await colFallback("organization_profile");
         if (org && typeof org === "object" && !Array.isArray(org)) result.orgProfile = org;
+      }
+      if (isSalesman && result.orgProfile && typeof result.orgProfile === "object") {
+        const {
+          openingDate: _od,
+          openingCash: _oc,
+          openingBank: _ob,
+          openingStockValue: _osv,
+          openingCapital: _ocap,
+          supplierOpeningDues: _sod,
+          ...publicOrg
+        } = result.orgProfile;
+        result.orgProfile = publicOrg;
       }
       if (!result.billingSettings) {
         const bs = await colFallback("billing_settings");
@@ -854,6 +927,12 @@ export function registerSyncAndActivityRoutes(
       const audits = Array.isArray(raw.audits) ? raw.audits : [];
       const payments = Array.isArray(raw.payments) ? raw.payments : undefined;
       const incomingSalesmen = Array.isArray(raw.salesmen) ? raw.salesmen : undefined;
+      const incomingSupplierPayments = Array.isArray(raw.supplierPayments)
+        ? raw.supplierPayments.map(mapDbSupplierPaymentToApp)
+        : undefined;
+      const incomingCashEntries = Array.isArray(raw.cashEntries)
+        ? raw.cashEntries.map(mapDbCashEntryToApp)
+        : undefined;
 
       const pushedCount = {
         warehouses: warehouses.length,
@@ -869,6 +948,8 @@ export function registerSyncAndActivityRoutes(
         supplierSchemes: Array.isArray(raw.supplierSchemes) ? raw.supplierSchemes.length : 0,
         supplierSchemeApplications: Array.isArray(raw.supplierSchemeApplications) ? raw.supplierSchemeApplications.length : 0,
         supplierCreditNotes: Array.isArray(raw.supplierCreditNotes) ? raw.supplierCreditNotes.length : 0,
+        supplierPayments: incomingSupplierPayments ? incomingSupplierPayments.length : 0,
+        cashEntries: incomingCashEntries ? incomingCashEntries.length : 0,
       };
 
       // Update local/disk collections first so test runs and local-first caches stay authoritative
@@ -883,6 +964,22 @@ export function registerSyncAndActivityRoutes(
       if (raw.orgProfile) await setCollectionData("organization_profile", raw.orgProfile);
       if (raw.billingSettings) await setCollectionData("billing_settings", raw.billingSettings);
       if (payments) await setCollectionData("payments", payments);
+      if (incomingSupplierPayments) {
+        const existingSp = await getCollectionData("supplier_payments").catch(() => []);
+        const mergedSp = mergeNewestRowsById(
+          Array.isArray(existingSp) ? existingSp.map(mapDbSupplierPaymentToApp) : [],
+          incomingSupplierPayments,
+        );
+        await setCollectionData("supplier_payments", mergedSp);
+      }
+      if (incomingCashEntries) {
+        const existingCe = await getCollectionData("cash_entries").catch(() => []);
+        const mergedCe = mergeNewestRowsById(
+          Array.isArray(existingCe) ? existingCe.map(mapDbCashEntryToApp) : [],
+          incomingCashEntries,
+        );
+        await setCollectionData("cash_entries", mergedCe);
+      }
       if (Array.isArray(raw.supplierSchemes)) await setCollectionData("supplier_schemes", raw.supplierSchemes);
       if (Array.isArray(raw.supplierSchemeApplications)) await setCollectionData("supplier_scheme_applications", raw.supplierSchemeApplications);
       if (Array.isArray(raw.supplierCreditNotes)) await setCollectionData("supplier_credit_notes", raw.supplierCreditNotes);
@@ -1076,6 +1173,8 @@ export function registerSyncAndActivityRoutes(
       emitSyncEvent({ topic: "products" });
       emitSyncEvent({ topic: "schemes" });
       emitSyncEvent({ topic: "settings" });
+      if (incomingSupplierPayments) emitSyncEvent({ topic: "supplier_payments" });
+      if (incomingCashEntries) emitSyncEvent({ topic: "cash_entries" });
       flushDiskCollectionsNow();
 
       return res.json({ success: true, pushedCount });

@@ -3,8 +3,9 @@ import { SalesmanTripScreens, SalesmanTripScreenMode } from "./trips/SalesmanTri
 import { useCreateTrip } from "./trips/useCreateTrip";
 import { useLedger } from '../../context/LedgerContext';
 import { normCustName, splitSameNameShops } from '../../context/ledgerHelpers';
-import { Bill, BillItem, ExistingCustomer, PriceType, Trip } from '../../types';
+import { Bill, BillItem, BillTotals, ExistingCustomer, PriceType, Trip } from '../../types';
 import { billTotals, computeLine, schemeLabel, whatsappLink, resolveProductGstRate, resolveProductHsn } from '../../utils/billing';
+import { resolveTaxRegime, noOutputTax } from '../../tax/appRegime';
 import { tripPrimaryWarehouseId } from '../../utils/tripLoads';
 import { isSpeechRecognitionSupported, speakAssistiveText, startSpeechRecognition } from '../../utils/speechRecognition';
 import { cartTaxMix, formatBillNumber } from '../../utils/invoiceCommon';
@@ -223,13 +224,43 @@ export const SalesmanView: React.FC = () => {
     [ledgerCustomers, masterCustomers],
   );
 
+  const computeSalesmanCartTotals = (extraDiscount: number): BillTotals => {
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const outputTaxOff = noOutputTax(resolveTaxRegime(orgProfile, saleDate));
+    const mix = cartTaxMix(cart.items, products);
+    const totalDisc = Math.max(0, Number(extraDiscount) || 0);
+    if (mix.hasMixed && !outputTaxOff) {
+      const gstAmtSum = mix.taxable.reduce((s, it) => s + Math.max(0, Number(it.amount) || 0), 0);
+      const nonGstAmtSum = mix.nonGst.reduce((s, it) => s + Math.max(0, Number(it.amount) || 0), 0);
+      const totalAmtSum = gstAmtSum + nonGstAmtSum;
+      const gstDisc = totalDisc > 0 && totalAmtSum > 0
+        ? Math.min(r2(totalDisc * (gstAmtSum / totalAmtSum)), gstAmtSum)
+        : 0;
+      const nonGstDisc = Math.min(Math.max(0, r2(totalDisc - gstDisc)), nonGstAmtSum);
+      const gstTot = billTotals(mix.taxable, gstMode, gstDisc);
+      const nonGstTot = billTotals(mix.nonGst, 'off', nonGstDisc);
+      const roundOff = r2((gstTot.roundOff || 0) + (nonGstTot.roundOff || 0));
+      return {
+        subtotal: r2(gstTot.subtotal + nonGstTot.subtotal),
+        cgst: gstTot.cgst,
+        sgst: gstTot.sgst,
+        total: r2(gstTot.total + nonGstTot.total),
+        discount: r2(gstTot.discount + nonGstTot.discount),
+        additionalDiscount: r2((gstTot.additionalDiscount || 0) + (nonGstTot.additionalDiscount || 0)),
+        ...(Math.abs(roundOff) >= 0.005 ? { roundOff } : {}),
+      };
+    }
+    const forceOff = outputTaxOff || mix.allNonGst;
+    return billTotals(cart.items, forceOff ? 'off' : gstMode, totalDisc);
+  };
+
   const cartTotals = useMemo(() => {
-    const totals = billTotals(cart.items, gstMode, 0);
+    const totals = computeSalesmanCartTotals(0);
     return {
       ...totals,
       itemCount: cart.items.reduce((s, i) => s + i.qty, 0),
     };
-  }, [cart.items, gstMode]);
+  }, [cart.items, gstMode, orgProfile, saleDate, products]);
 
   const openVanModal = () => {
     const me = currentUser?.role === 'salesman' ? currentUser : null;
@@ -420,13 +451,17 @@ export const SalesmanView: React.FC = () => {
   };
 
   const rawCartTotal = cartTotals.total;
-  const appliedDiscount = Number(invoiceDiscountDraft) || 0;
-  const finalCartTotal = Math.max(0, rawCartTotal - appliedDiscount);
+  const appliedDiscount = Math.max(0, Number(invoiceDiscountDraft) || 0);
+  const finalCartTotals = useMemo(
+    () => computeSalesmanCartTotals(appliedDiscount),
+    [cart.items, gstMode, orgProfile, saleDate, products, appliedDiscount],
+  );
+  const finalCartTotal = finalCartTotals.total;
 
   const handleDiscountChange = (val: string) => {
     setInvoiceDiscountDraft(val);
-    const d = Number(val) || 0;
-    const computedTotal = Math.max(0, rawCartTotal - d);
+    const d = Math.max(0, Number(val) || 0);
+    const computedTotal = computeSalesmanCartTotals(d).total;
     setSettledTotalDraft(d > 0 ? String(computedTotal) : '');
   };
 
@@ -438,7 +473,7 @@ export const SalesmanView: React.FC = () => {
     }
     const target = Number(val);
     if (!isNaN(target) && target >= 0) {
-      const diff = Math.max(0, rawCartTotal - target);
+      const diff = Math.max(0, Math.round((rawCartTotal - target) * 100) / 100);
       setInvoiceDiscountDraft(diff > 0 ? String(diff) : '0');
     }
   };
@@ -447,7 +482,8 @@ export const SalesmanView: React.FC = () => {
     const d = isPercent ? Math.round(rawCartTotal * (amt / 100)) : amt;
     handleDiscountChange(String(d));
     if (isLowVision) {
-      speakAssistiveText(`Special discount of rupees ${d} applied. Settled total is rupees ${Math.max(0, rawCartTotal - d)}`);
+      const nextTotal = computeSalesmanCartTotals(d).total;
+      speakAssistiveText(`Special discount of rupees ${d} applied. Settled total is rupees ${nextTotal}`);
     }
   };
 
@@ -593,8 +629,7 @@ export const SalesmanView: React.FC = () => {
       if (isLowVision) speakAssistiveText(`Sale finalized. Total rupees ${finalCartTotal}. Vehicle stock updated.`);
 
       const savedBill: Bill = persistedBill || {
-        ...cartTotals,
-        total: finalCartTotal,
+        ...finalCartTotals,
         id: billId,
         retailer: selectedRetailer.trim(),
         phone: retailerPhone.trim(),

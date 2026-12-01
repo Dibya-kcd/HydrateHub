@@ -5,8 +5,10 @@ import {
   BookOpen,
   Boxes,
   Coins,
+  Landmark,
   MapPin,
   Percent,
+  ShieldAlert,
   ShieldCheck,
   TrendingUp,
   Truck,
@@ -24,9 +26,11 @@ export type ReportSection =
   | 'inventory'
   | 'trips'
   | 'tax'
+  | 'integrity'
   | 'expenses'
   | 'daybook'
-  | 'beats';
+  | 'beats'
+  | 'investmentCash';
 
 const TABS: {
   id: ReportSection;
@@ -42,8 +46,10 @@ const TABS: {
   { id: 'inventory', label: 'Inventory & Valuation', icon: Boxes },
   { id: 'trips', label: 'Vehicle Trips & Logistics', icon: Truck },
   { id: 'tax', label: 'GST', icon: ShieldCheck },
+  { id: 'integrity', label: 'Daily Bill Check', icon: ShieldAlert },
   { id: 'daybook', label: 'Collections', icon: BookOpen },
   { id: 'beats', label: 'Beat-wise Sales & Due', icon: MapPin },
+  { id: 'investmentCash', label: 'Investment & Cash', icon: Landmark },
 ];
 
 export interface ReportSectionTabsProps {

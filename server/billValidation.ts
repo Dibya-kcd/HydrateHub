@@ -13,8 +13,10 @@ import type {
   Audit,
   Bill,
   BillItem,
+  BillingSettings,
   CartState,
   Customer,
+  GstMode,
   InventoryBatch,
   InventoryDisposition,
   PaymentRecord,
@@ -24,6 +26,7 @@ import type {
   Warehouse,
 } from "../src/types";
 import { applyBillExtra } from "../src/utils/billExtra";
+import { billTotals, resolveProductGstRate } from "../src/utils/billing";
 import { normCustomerName, realLast10Phone } from "../src/utils/customerDedupe";
 import { billBalance, billReturnCredit, restockedByProduct, round2 } from "../src/utils/salesReturns";
 import { resolveBillWarehouseId } from "../src/utils/tripLoads";
@@ -98,6 +101,137 @@ export function normalizeBillForValidation(raw: any): Bill {
   } as Bill;
 }
 
+/** Clamp `amountPaid` into [0, billTotal] rounded to 2 decimal places. */
+export function clampBillAmountPaid(rawPaid: unknown, billTotal: number): number {
+  const n = Number(rawPaid);
+  const finite = Number.isFinite(n) ? n : 0;
+  const cap = Math.max(0, Number(billTotal) || 0);
+  return round2(Math.min(cap, Math.max(0, finite)));
+}
+
+/**
+ * Recompute bill totals (subtotal, cgst, sgst, discount, roundOff, total) from line items
+ * on new bill creation so the server never blindly trusts client-submitted totals, and clamp
+ * amountPaid to [0, total]. Skips cancelled bills or bills with no items (e.g. legacy fixtures).
+ */
+export function recomputeNewBillTotals<T extends Record<string, any>>(
+  rawBill: T,
+  products: Product[],
+  billingSettings?: Partial<BillingSettings> | null,
+): T {
+  if (!rawBill || typeof rawBill !== "object") return rawBill;
+  if (
+    rawBill.status === "cancelled" ||
+    Boolean(rawBill.cancelled) ||
+    Boolean(rawBill.cancellation)
+  ) {
+    return rawBill;
+  }
+  const rawItems = Array.isArray(rawBill.items) ? rawBill.items : [];
+  if (rawItems.length === 0) {
+    const safeTotal = Math.max(0, Number(rawBill.total) || 0);
+    const clampedPaid = clampBillAmountPaid(
+      rawBill.amountPaid !== undefined ? rawBill.amountPaid : rawBill.amount_paid,
+      safeTotal,
+    );
+    return {
+      ...rawBill,
+      amountPaid: clampedPaid,
+      ...(rawBill.amount_paid !== undefined ? { amount_paid: clampedPaid } : {}),
+    };
+  }
+
+  const productById = new Map<number, Product>();
+  for (const p of products || []) {
+    productById.set(Number(p.id), p);
+  }
+
+  const allNonGstItems = rawItems.every((it: any) => {
+    const prod = productById.get(Number(it?.productId ?? it?.product_id ?? it?.id ?? 0));
+    return it?.taxability === "non_gst" || prod?.taxability === "non_gst";
+  });
+
+  const isNonGstSeries =
+    allNonGstItems ||
+    rawBill.gstExclude === true ||
+    rawBill.docSeries === "non_gst" ||
+    rawBill.invoiceType === "bill_of_supply" ||
+    rawBill.invoiceType === "retail" ||
+    rawBill.isGstInvoice === false ||
+    String(rawBill.docNo || "").trim().toUpperCase().startsWith("NG-");
+
+  const taxMode: GstMode =
+    isNonGstSeries || billingSettings?.gstMode === "off"
+      ? "off"
+      : "inclusive";
+
+  const normItems: BillItem[] = rawItems.map((it: any, idx: number) => {
+    const pid = Number(it?.productId ?? it?.product_id ?? it?.id ?? 0);
+    const prod = productById.get(pid);
+    const qty = Number(it?.qty ?? it?.quantity ?? 0) || 0;
+    const freeQty = Number(it?.freeQty ?? it?.free_qty ?? 0) || 0;
+    const chargeableQty =
+      it?.chargeableQty !== undefined
+        ? Math.max(0, Number(it.chargeableQty) || 0)
+        : Math.max(0, qty - freeQty);
+    const rate = Number(it?.rate ?? it?.price ?? prod?.retail ?? prod?.wholesale ?? 0) || 0;
+    const lineDiscount = Math.max(0, Number(it?.discount) || 0);
+    const computedGross = round2(rate * qty);
+    const amount =
+      it?.amount !== undefined && Number.isFinite(Number(it.amount))
+        ? Math.max(0, Number(it.amount))
+        : Math.max(0, round2(chargeableQty * rate - lineDiscount));
+    const gst =
+      taxMode === "off"
+        ? 0
+        : it?.gst !== undefined && Number.isFinite(Number(it.gst))
+          ? Number(it.gst)
+          : prod
+            ? resolveProductGstRate(prod)
+            : 0;
+    return {
+      ...it,
+      key: it?.key ?? `${pid}_${idx}`,
+      productId: pid,
+      qty,
+      freeQty,
+      rate,
+      discount: lineDiscount,
+      gross: it?.gross !== undefined ? Number(it.gross) : computedGross,
+      amount,
+      gst,
+    } as BillItem;
+  });
+
+  const extraDiscount = Math.max(0, Number(rawBill.additionalDiscount ?? rawBill.additional_discount) || 0);
+  const doRound =
+    typeof billingSettings?.roundOffGrandTotal === "boolean"
+      ? billingSettings.roundOffGrandTotal
+      : true;
+  const totals = billTotals(normItems, taxMode, extraDiscount, { round: doRound });
+  const clampedPaid = clampBillAmountPaid(
+    rawBill.amountPaid !== undefined ? rawBill.amountPaid : rawBill.amount_paid,
+    totals.total,
+  );
+
+  return {
+    ...rawBill,
+    subtotal: totals.subtotal,
+    cgst: totals.cgst,
+    sgst: totals.sgst,
+    discount: totals.discount,
+    additionalDiscount: totals.additionalDiscount || 0,
+    roundOff: totals.roundOff ?? 0,
+    total: totals.total,
+    totalTaxable: totals.subtotal,
+    totalCgst: totals.cgst,
+    totalSgst: totals.sgst,
+    totalTax: round2(totals.cgst + totals.sgst),
+    amountPaid: clampedPaid,
+    ...(rawBill.amount_paid !== undefined ? { amount_paid: clampedPaid } : {}),
+  };
+}
+
 function findMatchingCustomerForBill(bill: Bill, customers: Customer[]): Customer | undefined {
   if (bill.customerId) {
     const byId = customers.find((c) => c.id === bill.customerId);
@@ -136,9 +270,19 @@ function qtyByProductMap(items: BillItem[]): Record<number, number> {
   return m;
 }
 
+export interface ValidateBillOptions {
+  /**
+   * Skip the stock availability check. Used by the bulk bill sync (PUT /api/bills) for bills
+   * that already belong to a closed trip: their stock was consumed when the trip ran, and a
+   * closed trip always reports 0 available on the van, so re-checking would always fail.
+   */
+  skipStockCheck?: boolean;
+}
+
 export function validateBillAgainstLedger(
   candidateRaw: any,
   state: ServerLedgerValidationState,
+  options: ValidateBillOptions = {},
 ): BillValidationResult {
   const candidate = normalizeBillForValidation(candidateRaw);
   const existing = state.existingBill ? normalizeBillForValidation(state.existingBill) : null;
@@ -162,7 +306,7 @@ export function validateBillAgainstLedger(
     );
 
   // 1. Stock availability check (godown or active trip van)
-  if (candidate.items.length > 0 && state.products.length > 0) {
+  if (!options.skipStockCheck && candidate.items.length > 0 && state.products.length > 0) {
     let shouldCheckStock = true;
     if (existing) {
       const sameTrip =

@@ -423,6 +423,9 @@ export function normalizeTrip(raw: any): Trip {
     driver: raw.driver || undefined,
     driverPhone: String(raw.driverPhone ?? raw.driver_phone ?? '').trim() || undefined,
     date: raw.date || todayISO(),
+    ...(status === 'closed' && (raw.closedDate || raw.closed_date)
+      ? { closedDate: String(raw.closedDate || raw.closed_date).slice(0, 10) }
+      : {}),
     loaded,
     returned,
     billIds,

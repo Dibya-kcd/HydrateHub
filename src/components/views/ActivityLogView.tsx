@@ -32,6 +32,8 @@ const ENTITY_META: Record<
   trip: { label: "Trip", tab: "trips", moduleName: "Trips" },
   grn: { label: "GRN / Inward", tab: "inventory", moduleName: "Inventory (Inward)" },
   expense: { label: "Expense", tab: "expenses", moduleName: "Expenses" },
+  supplier_payment: { label: "Supplier Payment", tab: "supplierLedger", moduleName: "Supplier Ledger" },
+  cash_entry: { label: "Cash Book", tab: "cashBook", moduleName: "Cash Book" },
   customer: { label: "Customer", tab: "customers", moduleName: "Parties" },
   product: { label: "Product", tab: "products", moduleName: "Products" },
   batch: { label: "Batch", tab: "inventory", moduleName: "Inventory" },

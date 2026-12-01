@@ -3,10 +3,12 @@ import {
   BarChart3,
   BookOpen,
   Boxes,
+  Building2,
   Container,
   FileText,
   History,
   Home,
+  Landmark,
   LayoutGrid,
   LogOut,
   Settings,
@@ -47,8 +49,10 @@ const MENU_ITEMS: NavItem[] = [
   { id: 'customers', labelKey: 'nav.parties', icon: Users, tone: 'profit' },
   { id: 'products', labelKey: 'nav.products', icon: BookOpen, tone: 'profit' },
   { id: 'inventory', labelKey: 'nav.inventory', icon: Boxes, tone: 'warning' },
+  { id: 'supplierLedger', labelKey: 'nav.supplierLedger', icon: Building2, tone: 'due' },
   { id: 'supplierSchemes', labelKey: 'nav.supplierCredits', icon: FileText, tone: 'sales' },
   { id: 'payments', labelKey: 'nav.payments', icon: Wallet, tone: 'received' },
+  { id: 'cashBook', labelKey: 'nav.cashBook', icon: Landmark, tone: 'received' },
   { id: 'expenses', labelKey: 'nav.expenses', icon: Receipt, tone: 'due' },
   { id: 'crates', labelKey: 'nav.crates', icon: Container, tone: 'warning' },
   { id: 'promotions', labelKey: 'nav.promotions', icon: Tag, tone: 'profit' },
@@ -118,12 +122,16 @@ export interface NavProps {
 
 /** Menu sheet: opened from the phone bottom bar ("Menu") and the tablet rail ("More"). */
 export const Nav: React.FC<NavProps> = ({ open, onClose }) => {
-  const { tab, setTab, logout } = useLedger();
+  const { tab, setTab, logout, currentRole } = useLedger();
   const { t } = useLanguage();
   const isPhone = useIsMobile(767);
   const { email } = useUserCard();
 
   if (!open) return null;
+
+  const visibleMenuItems = MENU_ITEMS.filter(
+    (item) => currentRole !== 'salesman' || (item.id !== 'supplierLedger' && item.id !== 'cashBook'),
+  );
 
   const active = navActiveId(tab);
   const go = (id: TabId) => {
@@ -153,7 +161,7 @@ export const Nav: React.FC<NavProps> = ({ open, onClose }) => {
         </div>
 
         <div className="hh-sheet__grid">
-          {MENU_ITEMS.map(({ id, labelKey, icon: Icon }) => {
+          {visibleMenuItems.map(({ id, labelKey, icon: Icon }) => {
             const isActive = active === id;
             const resolvedLabel = isPhone && id === 'billing' ? t('nav.sellTab') : t(labelKey);
             return (
@@ -240,9 +248,13 @@ export const TabletRail: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu })
 /** Desktop (1024px+): 260px sidebar with every destination and the user card. */
 export const DesktopSidebar: React.FC = () => {
   const { t } = useLanguage();
-  const { tab, setTab, logout, orgProfile } = useLedger();
+  const { tab, setTab, logout, orgProfile, currentRole } = useLedger();
   const { name, godown, initial } = useUserCard();
   const active = navActiveId(tab);
+
+  const visibleMenuItems = MENU_ITEMS.filter(
+    (item) => currentRole !== 'salesman' || (item.id !== 'supplierLedger' && item.id !== 'cashBook'),
+  );
 
   return (
     <aside id="desktop-sidebar" className="hh-sidebar" aria-label={t('nav.rail')}>
@@ -252,7 +264,7 @@ export const DesktopSidebar: React.FC = () => {
       </button>
 
       <nav className="hh-sidebar__nav">
-        {MENU_ITEMS.filter((item) => item.id !== 'settings').map((item) => {
+        {visibleMenuItems.filter((item) => item.id !== 'settings').map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;
           return (

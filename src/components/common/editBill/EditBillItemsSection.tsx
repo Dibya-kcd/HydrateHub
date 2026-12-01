@@ -82,7 +82,7 @@ export const EditBillItemsSection: React.FC<EditBillItemsSectionProps> = ({
                 <div
                   key={`m-${it.productId}-${idx}`}
                   className="rounded-2xl border bg-white shadow-sm overflow-hidden"
-                  style={{ borderColor: palette.line, ...sizeStripe(product?.volume, it.productName) }}
+                  style={{ borderColor: palette.line, ...sizeStripe(product?.volume, it.productName, product?.pack) }}
                 >
                   <div className="p-3 space-y-3">
                     {/* Name + remove */}
@@ -266,7 +266,7 @@ export const EditBillItemsSection: React.FC<EditBillItemsSectionProps> = ({
                         className="hover:bg-stone-50/50 transition-colors"
                       >
                         <td className="px-3 py-2.5 font-bold opacity-50">{idx + 1}</td>
-                        <td className="px-3 py-2.5 font-semibold text-stone-900" style={sizeStripe(product?.volume, it.productName)}>
+                        <td className="px-3 py-2.5 font-semibold text-stone-900" style={sizeStripe(product?.volume, it.productName, product?.pack)}>
                           <div>
                             {it.productName}{' '}
                             <SizeChip volume={product?.volume} pack={product?.pack} name={it.productName} />

@@ -18,6 +18,9 @@ import type {
   BillingSettings,
   CanonicalActionIntent,
   CartState,
+  CashAccount,
+  CashBookEntry,
+  CashBookKind,
   CategoryKey,
   Customer,
   DemoPresetId,
@@ -42,6 +45,8 @@ import type {
   StockLedgerEntry,
   StockTransfer,
   SupplierCreditNote,
+  SupplierPayment,
+  SupplierPaymentMode,
   SupplierScheme,
   SupplierSchemeApplication,
   TabId,
@@ -285,6 +290,36 @@ export interface LedgerContextType {
   addExpense: (e: Omit<BusinessExpenseRecord, "id">) => BusinessExpenseRecord;
   updateExpense: (id: string, patch: Partial<Omit<BusinessExpenseRecord, "id">>, reason?: string) => void;
   deleteExpense: (id: string, rectificationReason?: string) => void;
+
+  // Supplier Payments & Cash Book (Owner-only)
+  supplierPayments: SupplierPayment[];
+  recordSupplierPayment: (params: {
+    supplierName: string;
+    amount: number;
+    date: string;
+    mode: SupplierPaymentMode;
+    targetGrnId?: string;
+    asAdvanceOnly?: boolean;
+    allocateOnlyToTarget?: boolean;
+    reference?: string;
+    note?: string;
+  }) => { ok: true; created: SupplierPayment[] } | { ok: false; error: string };
+  reverseSupplierPayment: (
+    paymentId: string,
+    reason?: string,
+  ) => { ok: true; reversal: SupplierPayment } | { ok: false; error: string };
+  cashEntries: CashBookEntry[];
+  addCashBookEntry: (input: {
+    date: string;
+    kind: CashBookKind;
+    amount: number;
+    account: CashAccount;
+    note?: string;
+  }) => { ok: true; entry: CashBookEntry } | { ok: false; error: string };
+  reverseCashBookEntry: (
+    entryId: string,
+    reason?: string,
+  ) => { ok: true; reversal: CashBookEntry } | { ok: false; error: string };
   addInventoryDisposition: (
     d: Omit<
       InventoryDisposition,

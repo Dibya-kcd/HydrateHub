@@ -510,7 +510,7 @@ export const StockAuditPhoneView: React.FC<StockAuditPhoneViewProps> = ({
                   <div key={product.id} className="hh-inv-card space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <PackIcon size="sm" pack={product.pack} name={product.name} />
+                        <PackIcon size="sm" pack={product.pack} name={product.name} volume={product.volume} />
                         <span className="text-[14.5px] font-extrabold text-[#101D3A] truncate">
                           {product.name}
                         </span>

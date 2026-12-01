@@ -276,6 +276,89 @@ export function calcStockShortfalls(params: {
   return out;
 }
 
+const compareBatchFefo = (a: InventoryBatch, b: InventoryBatch) => {
+  const ea = (a.expiryDate || "9999-12-31").slice(0, 10);
+  const eb = (b.expiryDate || "9999-12-31").slice(0, 10);
+  if (ea !== eb) return ea.localeCompare(eb);
+  return (a.inwardDate || "0000-01-01")
+    .slice(0, 10)
+    .localeCompare((b.inwardDate || "0000-01-01").slice(0, 10));
+};
+
+/**
+ * Remaining sellable quantity per batch ID after subtracting billed allocations,
+ * crediting restocked returns, and consuming unallocated legacy sales FEFO.
+ */
+export function calcBatchRemainingMap(params: {
+  inventoryBatches: InventoryBatch[];
+  bills: Bill[];
+  excludeBillId?: number | null;
+  productIds?: number[];
+}): Record<string, number> {
+  const { inventoryBatches, bills, excludeBillId, productIds } = params;
+  const usedByBatch: Record<string, number> = {};
+  const legacyByProduct: Record<number, number> = {};
+
+  for (const b of bills) {
+    if (excludeBillId != null && b.id === excludeBillId) continue;
+    if (b.status === "cancelled" || (b as any).cancelled || b.cancellation) continue;
+    for (const it of b.items || []) {
+      if (it.batchAllocations && it.batchAllocations.length > 0) {
+        for (const a of it.batchAllocations)
+          usedByBatch[a.batchId] = (usedByBatch[a.batchId] || 0) + a.qty;
+      } else {
+        legacyByProduct[it.productId] =
+          (legacyByProduct[it.productId] || 0) + (Number(it.qty) || 0);
+      }
+    }
+  }
+
+  for (const b of bills) {
+    if (excludeBillId != null && b.id === excludeBillId) continue;
+    if (b.status === "cancelled" || (b as any).cancelled || b.cancellation) continue;
+    for (const r of b.returns || []) {
+      for (const l of r.lines) {
+        let traced = 0;
+        for (const br of l.batchRestocks || []) {
+          usedByBatch[br.batchId] = Math.max(
+            0,
+            (usedByBatch[br.batchId] || 0) - br.qty,
+          );
+          traced += br.qty;
+        }
+        const rest = (Number(l.restockQty) || 0) - traced;
+        if (rest > 0)
+          legacyByProduct[l.productId] = Math.max(
+            0,
+            (legacyByProduct[l.productId] || 0) - rest,
+          );
+      }
+    }
+  }
+
+  const remaining: Record<string, number> = {};
+  const pidList =
+    productIds && productIds.length > 0
+      ? Array.from(new Set(productIds))
+      : Array.from(new Set(inventoryBatches.map((b) => b.productId)));
+
+  for (const pid of pidList) {
+    const rows = inventoryBatches
+      .filter((b) => b.productId === pid)
+      .sort(compareBatchFefo);
+    let legacy = legacyByProduct[pid] || 0;
+    for (const r of rows) {
+      let rem = (Number(r.quantity) || 0) - (usedByBatch[r.id] || 0);
+      const take = Math.min(Math.max(rem, 0), legacy);
+      rem -= take;
+      legacy -= take;
+      remaining[r.id] = rem;
+    }
+  }
+
+  return remaining;
+}
+
 export function calcAllocateBatches(params: {
   items: BillItem[];
   billDate: string;
@@ -301,72 +384,15 @@ export function calcAllocateBatches(params: {
 
   const problems: string[] = [];
   const today = (billDate || todayISO()).slice(0, 10);
-  // FEFO: expiryDate ascending; tie-break by inwardDate ascending
-  const byFefo = (a: InventoryBatch, b: InventoryBatch) => {
-    const ea = (a.expiryDate || "9999-12-31").slice(0, 10);
-    const eb = (b.expiryDate || "9999-12-31").slice(0, 10);
-    if (ea !== eb) return ea.localeCompare(eb);
-    return (a.inwardDate || "0000-01-01")
-      .slice(0, 10)
-      .localeCompare((b.inwardDate || "0000-01-01").slice(0, 10));
-  };
+  const byFefo = compareBatchFefo;
 
-  // Sold per batch (from allocations) and legacy unallocated sold per product, from other bills.
-  const usedByBatch: Record<string, number> = {};
-  const legacyByProduct: Record<number, number> = {};
-  for (const b of bills) {
-    if (excludeBillId != null && b.id === excludeBillId) continue;
-    for (const it of b.items) {
-      if (it.batchAllocations && it.batchAllocations.length > 0) {
-        for (const a of it.batchAllocations)
-          usedByBatch[a.batchId] = (usedByBatch[a.batchId] || 0) + a.qty;
-      } else {
-        legacyByProduct[it.productId] =
-          (legacyByProduct[it.productId] || 0) + (Number(it.qty) || 0);
-      }
-    }
-  }
-
-  // Crates a customer returned and that were restocked are sellable again: credit them back to
-  // the batch they came from (or, for older bills with no batch trail, to the product's pool).
-  for (const b of bills) {
-    if (excludeBillId != null && b.id === excludeBillId) continue;
-    for (const r of b.returns || []) {
-      for (const l of r.lines) {
-        let traced = 0;
-        for (const br of l.batchRestocks || []) {
-          usedByBatch[br.batchId] = Math.max(
-            0,
-            (usedByBatch[br.batchId] || 0) - br.qty,
-          );
-          traced += br.qty;
-        }
-        const rest = (Number(l.restockQty) || 0) - traced;
-        if (rest > 0)
-          legacyByProduct[l.productId] = Math.max(
-            0,
-            (legacyByProduct[l.productId] || 0) - rest,
-          );
-      }
-    }
-  }
-
-  // Working remaining per batch, with legacy sales consumed earliest-expiry first.
-  const remaining: Record<string, number> = {};
   const productIds = Array.from(new Set(items.map((i) => i.productId)));
-  for (const pid of productIds) {
-    const rows = inventoryBatches
-      .filter((b) => b.productId === pid)
-      .sort(byFefo);
-    let legacy = legacyByProduct[pid] || 0;
-    for (const r of rows) {
-      let rem = (Number(r.quantity) || 0) - (usedByBatch[r.id] || 0);
-      const take = Math.min(Math.max(rem, 0), legacy);
-      rem -= take;
-      legacy -= take;
-      remaining[r.id] = rem;
-    }
-  }
+  const remaining = calcBatchRemainingMap({
+    inventoryBatches,
+    bills,
+    excludeBillId,
+    productIds,
+  });
 
   // ---- Multi-warehouse van support -------------------------------------------------
   const batchWhById = new Map(

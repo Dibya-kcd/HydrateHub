@@ -417,7 +417,7 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
                 return (
                   <div key={pid} className="hh-inv-card space-y-1.5">
                     <div className="flex items-center gap-2 pb-1">
-                      <PackIcon size="sm" pack={prod?.pack} name={prod?.name} />
+                      <PackIcon size="sm" pack={prod?.pack} name={prod?.name} volume={prod?.volume} />
                       <span className="text-sm font-extrabold text-slate-900 truncate">
                         {prod ? prod.name : `Product #${pid}`}
                       </span>

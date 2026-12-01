@@ -192,12 +192,27 @@ export function billTotals(
   additionalDiscount: number = 0,
   opts?: { round?: boolean }
 ): BillTotals {
+  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
   const t = billTotalsUnrounded(items, gstMode, additionalDiscount);
+  const subtotal = r2(Math.max(0, t.subtotal));
+  const cgst = r2(t.cgst);
+  const sgst = r2(t.sgst);
+  const discount = r2(t.discount);
+  const extraDisc = r2(t.additionalDiscount || 0);
+  const rawTotal = r2(Math.max(0, t.total));
   const doRound = opts?.round ?? ROUND_OFF_GRAND_TOTAL;
-  if (!doRound) return t;
-  const rounded = Math.round(t.total);
-  const roundOff = Math.round((rounded - t.total) * 100) / 100;
-  return Math.abs(roundOff) < 0.005 ? t : { ...t, total: rounded, roundOff };
+  const finalTotal = doRound ? Math.round(rawTotal) : rawTotal;
+  const partsSum = r2(subtotal + cgst + sgst);
+  const roundOff = r2(finalTotal - partsSum);
+  return {
+    subtotal,
+    cgst,
+    sgst,
+    total: finalTotal,
+    discount,
+    additionalDiscount: extraDisc,
+    ...(Math.abs(roundOff) >= 0.005 ? { roundOff } : {}),
+  };
 }
 
 function billTotalsUnrounded(

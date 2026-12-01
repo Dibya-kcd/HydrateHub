@@ -1,5 +1,6 @@
 import React from 'react';
 import { SizeChip } from '../../common/SizeChip';
+import { PackIcon } from '../../common/PackIcon';
 import {
   Search,
   Mic,
@@ -782,6 +783,7 @@ export const SalesmanSaleDesktopFlow: React.FC<SalesmanSaleDesktopFlowProps> = (
                     : ''
                 }`}
               >
+                <PackIcon pack={prod.pack} name={prod.name} volume={prod.volume} className="shrink-0" />
                 <div className="min-w-0 flex-1">
                   <h3
                     className={`font-extrabold text-slate-900 break-words whitespace-normal leading-snug ${isLowVision ? 'text-lg' : 'text-[14.5px]'}`}

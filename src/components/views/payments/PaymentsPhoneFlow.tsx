@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, Search, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Search, X } from "lucide-react";
 import {
   Bill,
   BillingSettings,
@@ -849,6 +849,51 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
                   </button>
                 );
               })}
+            </div>
+          )}
+          {allocSplit.skippedTarget && (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
+            >
+              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+              <span>
+                Invoice #{allocSplit.skippedTarget.billId}{" "}
+                {allocSplit.skippedTarget.reason === "already_paid"
+                  ? "is already settled"
+                  : "was not found"}{" "}
+                — payment will be applied oldest dues first as shown below.
+              </span>
+            </div>
+          )}
+          {amtVal > 0 && (allocSplit.allocations.length > 0 || allocSplit.advance > 0.004) && (
+            <div
+              className="rounded-xl border px-3 py-2 text-xs space-y-1"
+              style={{
+                background: "var(--received-bg)",
+                borderColor: "color-mix(in srgb, var(--received) 25%, transparent)",
+                color: "var(--text)",
+              }}
+              aria-live="polite"
+            >
+              <div className="font-bold uppercase tracking-wide" style={{ color: "var(--received)" }}>
+                Payment will apply to
+              </div>
+              {allocSplit.allocations.map((a) => {
+                const billObj = partyBills.find((x) => x.id === a.billId);
+                return (
+                  <div key={a.billId} className="flex items-center justify-between gap-2">
+                    <span>{billObj ? formatBillNumber(billObj, billingSettings) : `Invoice #${a.billId}`}</span>
+                    <span className="font-bold tabular-nums">₹{money(a.amount)}</span>
+                  </div>
+                );
+              })}
+              {allocSplit.advance > 0.004 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span>Advance / on account</span>
+                  <span className="font-bold tabular-nums">₹{money(allocSplit.advance)}</span>
+                </div>
+              )}
             </div>
           )}
         </div>

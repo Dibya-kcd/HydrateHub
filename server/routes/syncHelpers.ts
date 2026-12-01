@@ -1,4 +1,5 @@
 import { todayISO, toLocalISODate } from "../../src/utils/dateLocal";
+import { round2 } from "../../src/utils/supplierLedger";
 import { resilientUpsert } from "../dbHelpers";
 import {
   isSupabaseAvailable,
@@ -107,6 +108,88 @@ export function mapAppPaymentToDb(p: any) {
     deleted_at: null,
     created_at: createdAt,
     updated_at: p.updatedAt || createdAt,
+  };
+}
+
+export function mapDbSupplierPaymentToApp(r: any) {
+  const createdAt = r.created_at || r.createdAt || new Date().toISOString();
+  return {
+    id: String(r.id),
+    supplierName: String(r.supplier_name ?? r.supplierName ?? ""),
+    ...(r.grn_id || r.grnId ? { grnId: String(r.grn_id || r.grnId) } : {}),
+    date: sanitizeDate(r.date) || sanitizeDate(createdAt) || todayISO(),
+    amount: round2(Number(r.amount) || 0),
+    mode: r.mode || "cash",
+    ...(r.reference ? { reference: String(r.reference) } : {}),
+    ...(r.note ? { note: String(r.note) } : {}),
+    ...(r.recorded_by || r.recordedBy
+      ? { recordedBy: String(r.recorded_by || r.recordedBy) }
+      : {}),
+    ...(r.reversal_of || r.reversalOf
+      ? { reversalOf: String(r.reversal_of || r.reversalOf) }
+      : {}),
+    ...(Boolean(r.is_advance ?? r.isAdvance) ? { isAdvance: true } : {}),
+    createdAt,
+    ...(r.updated_at || r.updatedAt
+      ? { updatedAt: r.updated_at || r.updatedAt }
+      : {}),
+  };
+}
+
+export function mapAppSupplierPaymentToDb(p: any) {
+  const createdAt = p?.createdAt || new Date().toISOString();
+  return {
+    id: String(p.id),
+    supplier_name: String(p.supplierName ?? p.supplier_name ?? ""),
+    grn_id: p.grnId || p.grn_id || null,
+    date: sanitizeDate(p.date) || sanitizeDate(createdAt) || todayISO(),
+    amount: round2(Number(p.amount) || 0),
+    mode: p.mode || "cash",
+    reference: p.reference ? String(p.reference) : null,
+    note: p.note ? String(p.note) : null,
+    recorded_by: p.recordedBy || p.recorded_by || null,
+    reversal_of: p.reversalOf || p.reversal_of || null,
+    is_advance: Boolean(p.isAdvance ?? p.is_advance),
+    created_at: createdAt,
+    updated_at: p.updatedAt || p.updated_at || createdAt,
+  };
+}
+
+export function mapDbCashEntryToApp(r: any) {
+  const createdAt = r.created_at || r.createdAt || new Date().toISOString();
+  return {
+    id: String(r.id),
+    date: sanitizeDate(r.date) || sanitizeDate(createdAt) || todayISO(),
+    kind: r.kind || "other_in",
+    amount: round2(Math.abs(Number(r.amount) || 0)),
+    account: r.account === "bank" ? "bank" : "cash",
+    ...(r.note ? { note: String(r.note) } : {}),
+    ...(r.recorded_by || r.recordedBy
+      ? { recordedBy: String(r.recorded_by || r.recordedBy) }
+      : {}),
+    ...(r.reversal_of || r.reversalOf
+      ? { reversalOf: String(r.reversal_of || r.reversalOf) }
+      : {}),
+    createdAt,
+    ...(r.updated_at || r.updatedAt
+      ? { updatedAt: r.updated_at || r.updatedAt }
+      : {}),
+  };
+}
+
+export function mapAppCashEntryToDb(e: any) {
+  const createdAt = e?.createdAt || new Date().toISOString();
+  return {
+    id: String(e.id),
+    date: sanitizeDate(e.date) || sanitizeDate(createdAt) || todayISO(),
+    kind: e.kind || "other_in",
+    amount: round2(Math.abs(Number(e.amount) || 0)),
+    account: e.account === "bank" ? "bank" : "cash",
+    note: e.note ? String(e.note) : null,
+    recorded_by: e.recordedBy || e.recorded_by || null,
+    reversal_of: e.reversalOf || e.reversal_of || null,
+    created_at: createdAt,
+    updated_at: e.updatedAt || e.updated_at || createdAt,
   };
 }
 
@@ -512,6 +595,24 @@ export async function syncExtendedCollectionsToSupabase(raw: any): Promise<void>
         user_name: e.userName || e.user_name || null,
         timestamp: e.timestamp || now,
       })),
+      { onConflict: "id" },
+    );
+  }
+
+  if (Array.isArray(raw.supplierPayments) && raw.supplierPayments.length > 0) {
+    await resilientUpsert(
+      supabase,
+      "supplier_payments",
+      raw.supplierPayments.filter((p: any) => p?.id).map(mapAppSupplierPaymentToDb),
+      { onConflict: "id" },
+    );
+  }
+
+  if (Array.isArray(raw.cashEntries) && raw.cashEntries.length > 0) {
+    await resilientUpsert(
+      supabase,
+      "cash_entries",
+      raw.cashEntries.filter((e: any) => e?.id && Number(e.amount) > 0).map(mapAppCashEntryToDb),
       { onConflict: "id" },
     );
   }

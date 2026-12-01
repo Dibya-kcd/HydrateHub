@@ -549,6 +549,8 @@ export interface Trip {
   driver?: string;
   driverPhone?: string;
   date: string;
+  /** YYYY-MM-DD local date when the trip was settled/closed; cleared if reopened. */
+  closedDate?: string;
   loaded: Record<number, number>;
   returned: Record<number, number>;
   billIds: number[];
@@ -936,6 +938,8 @@ export type TabId =
   | 'reports'
   | 'audit'
   | 'activityLog'
+  | 'supplierLedger'
+  | 'cashBook'
   | 'settings'
   | 'crates';
 
@@ -945,6 +949,8 @@ export type ActivityEntityType =
   | 'trip'
   | 'grn'
   | 'expense'
+  | 'supplier_payment'
+  | 'cash_entry'
   | 'customer'
   | 'product'
   | 'batch'
@@ -1030,6 +1036,18 @@ export interface OrganizationProfile {
    * When undefined, the built-in default beat list is used.
    */
   beats?: BeatRouteConfig[];
+  /** Opening financial position cutover date (YYYY-MM-DD); stored in orgProfile JSON. */
+  openingDate?: string;
+  /** Opening office cash in hand on openingDate (INR). */
+  openingCash?: number;
+  /** Opening bank balance on openingDate (INR). */
+  openingBank?: number;
+  /** Opening stock value reference on openingDate (INR). */
+  openingStockValue?: number;
+  /** Owner's opening capital invested on openingDate (INR). */
+  openingCapital?: number;
+  /** Opening supplier payables keyed by supplier name as of openingDate (INR). */
+  supplierOpeningDues?: Record<string, number>;
 }
 
 export interface BeatRouteConfig {
@@ -1561,5 +1579,50 @@ export interface GRN {
 
   createdAt: string;
   updatedAt: string;
+}
+
+export type SupplierPaymentMode = 'cash' | 'upi' | 'bank' | 'cheque' | 'other';
+
+export interface SupplierPayment {
+  id: string;
+  supplierName: string;
+  grnId?: string;
+  date: string; // YYYY-MM-DD
+  amount: number; // Positive for payments, negative for reversal rows
+  mode: SupplierPaymentMode;
+  reference?: string;
+  note?: string;
+  recordedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+  /** Points to the original payment ID reversed by this entry. Original is never deleted. */
+  reversalOf?: string;
+  /** True when recorded on account with no GRN link (advance/overpayment credit). */
+  isAdvance?: boolean;
+}
+
+export type CashBookKind =
+  | 'bank_deposit'
+  | 'bank_withdrawal'
+  | 'owner_capital_in'
+  | 'owner_drawing'
+  | 'other_in'
+  | 'other_out';
+
+export type CashAccount = 'cash' | 'bank';
+
+export interface CashBookEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  kind: CashBookKind;
+  /** Always positive (including on reversal rows; reversals are identified by reversalOf). */
+  amount: number;
+  account: CashAccount;
+  note?: string;
+  recordedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+  /** Points to the original entry ID reversed by this entry. Original is never deleted. */
+  reversalOf?: string;
 }
 

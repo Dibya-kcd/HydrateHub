@@ -133,7 +133,7 @@ export function useNewSaleFilters({
         }
 
         const q = beverageSearch.toLowerCase().trim();
-        const sTheme = sizeTheme(p.volume, p.name);
+        const sTheme = sizeTheme(p.volume, p.name, p.pack);
         const matchesSearch =
           !q ||
           p.name.toLowerCase().includes(q) ||

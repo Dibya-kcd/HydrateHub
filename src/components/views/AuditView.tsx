@@ -631,7 +631,7 @@ export const AuditView: React.FC<AuditViewProps> = ({ embedded = false }) => {
                                     >
                                       <td
                                         className="px-3 py-1.5 font-medium text-slate-900"
-                                        style={sizeStripe(products.find((p) => p.id === e.productId)?.volume, e.name)}
+                                        style={sizeStripe(products.find((p) => p.id === e.productId)?.volume, e.name, products.find((p) => p.id === e.productId)?.pack)}
                                       >
                                         <span className="break-words">{e.name}</span>{' '}
                                         <SizeChip

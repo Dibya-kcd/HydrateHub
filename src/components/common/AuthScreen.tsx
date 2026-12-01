@@ -1,4 +1,6 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   ShieldCheck,
   UserCheck,
@@ -68,8 +70,8 @@ const writeRememberedSalesman = (entry: RememberedSalesman | null): void => {
 };
 
 // The guided demo is loaded only when someone opens it. It uses sample data only and never touches the app's data.
-const SalesmanDemo = lazy(() => import('../../demo/SalesmanTour'));
-const OwnerDemo = lazy(() => import('../../demo/OwnerTour'));
+const SalesmanDemo = lazyWithRetry(() => import('../../demo/SalesmanTour'));
+const OwnerDemo = lazyWithRetry(() => import('../../demo/OwnerTour'));
 
 export const AuthScreen: React.FC = () => {
   const {
@@ -509,25 +511,37 @@ export const AuthScreen: React.FC = () => {
   ) : null;
 
   const demoOverlay = showDemo ? (
-    <Suspense
-      fallback={
-        <div className="fixed inset-0 z-[100] flex items-center justify-center text-sm text-white/80" style={{ background: '#0F1F1A' }}>
-          Opening the demo…
-        </div>
-      }
+    <ErrorBoundary
+      resetKey="salesman-demo"
+      onReset={() => setShowDemo(false)}
+      fallbackTitle="Unable to open salesman demo"
     >
-      <SalesmanDemo onClose={() => setShowDemo(false)} />
-    </Suspense>
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-[100] flex items-center justify-center text-sm text-white/80" style={{ background: '#0F1F1A' }}>
+            Opening the demo…
+          </div>
+        }
+      >
+        <SalesmanDemo onClose={() => setShowDemo(false)} />
+      </Suspense>
+    </ErrorBoundary>
   ) : showOwnerDemo ? (
-    <Suspense
-      fallback={
-        <div className="fixed inset-0 z-[100] flex items-center justify-center text-sm text-white/80" style={{ background: '#0F1F1A' }}>
-          Opening the demo…
-        </div>
-      }
+    <ErrorBoundary
+      resetKey="owner-demo"
+      onReset={() => setShowOwnerDemo(false)}
+      fallbackTitle="Unable to open owner demo"
     >
-      <OwnerDemo onClose={() => setShowOwnerDemo(false)} />
-    </Suspense>
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-[100] flex items-center justify-center text-sm text-white/80" style={{ background: '#0F1F1A' }}>
+            Opening the demo…
+          </div>
+        }
+      >
+        <OwnerDemo onClose={() => setShowOwnerDemo(false)} />
+      </Suspense>
+    </ErrorBoundary>
   ) : null;
 
   const legacyName = orgProfile?.name && orgProfile.name !== 'MrWater' ? orgProfile.name : '';

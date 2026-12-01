@@ -289,7 +289,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
                 return (
                   <div key={line.key} className="py-2.5 first:pt-0 flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <PackIcon pack={prod?.pack} name={prod?.name} />
+                      <PackIcon pack={prod?.pack} name={prod?.name} volume={prod?.volume} />
                       <div className="min-w-0">
                         <div className="text-[13.5px] font-bold text-slate-900 leading-snug truncate">
                           {prod?.name || `Product #${line.productId}`}
@@ -440,7 +440,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
                         className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <PackIcon size="sm" pack={p.pack} name={p.name} />
+                          <PackIcon size="sm" pack={p.pack} name={p.name} volume={p.volume} />
                           <div className="min-w-0">
                             <div className="text-[13.5px] font-bold text-slate-900 truncate">{p.name}</div>
                             <div className="text-xs text-slate-500">Available in {fromWhName}: {q} cs</div>
@@ -531,7 +531,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
                 key={line.key}
                 className="flex items-center gap-2 sm:gap-3 py-2.5 px-2.5 rounded-xl bg-white/80 border border-black/5"
               >
-                <PackIcon size="sm" pack={prod?.pack} name={prod?.name} />
+                <PackIcon size="sm" pack={prod?.pack} name={prod?.name} volume={prod?.volume} />
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] sm:text-sm font-semibold text-slate-900 leading-snug break-words">
                     {prod?.name || `Product #${line.productId}`}{' '}
@@ -665,7 +665,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <span className="flex items-start gap-2 min-w-0">
-                      <PackIcon size="sm" pack={prod?.pack} name={prod?.name} className="mt-0.5" />
+                      <PackIcon size="sm" pack={prod?.pack} name={prod?.name} volume={prod?.volume} className="mt-0.5" />
                       <span className="font-semibold text-slate-800 leading-snug break-words min-w-0">
                         {prod?.name || `Product #${st.productId}`}{' '}
                         <SizeChip volume={prod?.volume} pack={prod?.pack} name={prod?.name} />

@@ -194,8 +194,12 @@ test('planSplitMixedBill splits #INV-573 into INV-573 (GST) + NG-1 (Non-GST) pre
   assert.equal(gstBill.isGstInvoice, true);
   assert.equal(gstBill.total, 240);
   assert.equal(gstBill.amountPaid, 240);
-  assert.equal(Math.round((gstBill.cgst + gstBill.sgst) * 100) / 100, 68.57);
-  assert.equal(Math.round((gstBill.subtotal + gstBill.cgst + gstBill.sgst) * 100) / 100, 240);
+  assert.equal(gstBill.subtotal, 171.43);
+  assert.equal(gstBill.cgst, 34.29);
+  assert.equal(gstBill.sgst, 34.29);
+  assert.equal(Math.round((gstBill.cgst + gstBill.sgst) * 100) / 100, 68.58);
+  assert.equal(gstBill.roundOff, -0.01);
+  assert.equal(Math.round((gstBill.subtotal + gstBill.cgst + gstBill.sgst + (gstBill.roundOff || 0)) * 100) / 100, 240);
   assert.equal(gstBill.items.length, 1);
   assert.equal(gstBill.items[0].productId, 8);
   assert.deepEqual(gstBill.items[0].batchAllocations, [

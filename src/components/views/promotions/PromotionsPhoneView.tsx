@@ -676,7 +676,7 @@ export const PromotionsPhoneView: React.FC<PromotionsPhoneViewProps> = ({
                             className="hh-set-row"
                             style={{ cursor: 'default' }}
                           >
-                            <PackIcon pack={p.pack} name={p.name} size="sm" />
+                            <PackIcon pack={p.pack} name={p.name} volume={p.volume} size="sm" />
                             <span className="flex-1 min-w-0 text-[14px] font-bold text-[var(--text)] break-words">
                               {p.name}
                             </span>
@@ -702,7 +702,7 @@ export const PromotionsPhoneView: React.FC<PromotionsPhoneViewProps> = ({
                             onClick={() => toggleProduct(p.id)}
                             className="hh-set-row"
                           >
-                            <PackIcon pack={p.pack} name={p.name} size="sm" />
+                            <PackIcon pack={p.pack} name={p.name} volume={p.volume} size="sm" />
                             <span className="flex-1 min-w-0 text-[14px] font-medium text-[var(--text)] break-words">
                               {p.name}
                             </span>

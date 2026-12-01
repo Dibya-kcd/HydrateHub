@@ -13,7 +13,9 @@ import { registerGrnsInventoryProductsRoutes } from "./server/routes/grnsInvento
 import { registerSettingsWarehousesAuditsRoutes } from "./server/routes/settingsWarehousesAuditsRoutes";
 import { registerSyncAndActivityRoutes } from "./server/routes/syncAndActivityRoutes";
 import { registerSystemRoutes } from "./server/routes/systemRoutes";
+import { registerSupplierPayablesAndCashRoutes } from "./server/routes/supplierPayablesAndCashRoutes";
 import { registerTripsAndSalesmenRoutes } from "./server/routes/tripsAndSalesmenRoutes";
+import { isStaticAssetOrModuleRequest } from "./server/staticAssetGuard";
 import {
   _appDirname,
   IS_TEST_RUN,
@@ -92,6 +94,7 @@ async function startServer() {
   registerCustomersSchemesPaymentsRoutes(app);
   registerGrnsInventoryProductsRoutes(app);
   registerCollectionsRoutes(app);
+  registerSupplierPayablesAndCashRoutes(app, resolveAuth);
 
   // Vite middleware for development vs static build in production
   if (process.env.NODE_ENV !== "production") {
@@ -102,7 +105,7 @@ async function startServer() {
         ws: false,
         watch: process.env.DISABLE_HMR === "true" ? null : {},
       },
-      appType: "spa",
+      appType: "custom",
     });
     vitePromise.catch((err) => {
       console.error("Failed to initialize Vite middleware:", err);
@@ -122,24 +125,56 @@ async function startServer() {
 
     // Fallback for SPA routing to ensure transformIndexHtml is always applied
     app.use("*", async (req, res, next) => {
-      // Don't intercept API routes
+      // Don't intercept API routes or missing JS/CSS/asset chunks
       if (req.originalUrl.startsWith("/api")) {
         return next();
+      }
+      if (isStaticAssetOrModuleRequest(req.originalUrl)) {
+        return res.status(404).type("text/plain").send("Asset not found");
       }
       try {
         const vite = await vitePromise;
         const indexPath = path.resolve(_appDirname, "index.html");
         let template = fs.readFileSync(indexPath, "utf-8");
         template = await vite.transformIndexHtml(req.originalUrl, template);
-        res.status(200).set({ "Content-Type": "text/html" }).end(template);
+        res
+          .status(200)
+          .set({
+            "Content-Type": "text/html",
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+          })
+          .end(template);
       } catch (e) {
         next(e);
       }
     });
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          const norm = filePath.replace(/\\/g, "/").toLowerCase();
+          if (
+            norm.endsWith("/index.html") ||
+            norm.endsWith("/sw.js") ||
+            norm.endsWith("/registersw.js") ||
+            norm.endsWith(".webmanifest")
+          ) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          } else if (norm.includes("/assets/")) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          }
+        },
+      }),
+    );
+    app.get("*", (req, res, next) => {
+      if (req.originalUrl.startsWith("/api")) {
+        return next();
+      }
+      if (isStaticAssetOrModuleRequest(req.originalUrl)) {
+        return res.status(404).type("text/plain").send("Asset not found");
+      }
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

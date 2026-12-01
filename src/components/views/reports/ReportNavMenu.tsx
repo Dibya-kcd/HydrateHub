@@ -12,6 +12,8 @@ import {
   Truck,
   FileText,
   ChevronRight,
+  Landmark,
+  ShieldAlert,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -55,6 +57,10 @@ export const getReportNavIcon = (id: string): LucideIcon => {
       return Truck;
     case 'tax':
       return FileText;
+    case 'integrity':
+      return ShieldAlert;
+    case 'investmentCash':
+      return Landmark;
     default:
       return FileText;
   }
@@ -70,6 +76,13 @@ export const REPORT_GROUPS: ReportCategoryGroup[] = [
         title: 'Collections',
         subtitle: 'Money in and out each day, and money received from each customer',
         initial: 'C',
+        tone: 'green',
+      },
+      {
+        id: 'investmentCash',
+        title: 'Investment & Cash',
+        subtitle: 'Cash in hand, bank balance, supplier payables & owner position',
+        initial: 'I',
         tone: 'green',
       },
     ],
@@ -164,6 +177,13 @@ export const REPORT_GROUPS: ReportCategoryGroup[] = [
         title: 'GST',
         subtitle: 'GST to pay, input credit, CA download',
         initial: 'G',
+        tone: 'slate',
+      },
+      {
+        id: 'integrity',
+        title: 'Daily bill check',
+        subtitle: 'Find paid vs receipt or tax total mismatches',
+        initial: 'D',
         tone: 'slate',
       },
     ],

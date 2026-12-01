@@ -9,6 +9,7 @@ import {
   Copy,
   Database,
   History,
+  Landmark,
   Palette,
   Receipt,
   Truck,
@@ -618,6 +619,13 @@ export const SettingsHomeMobile: React.FC<SettingsHomeMobileProps> = ({
     },
     ...(isOwnerAdmin
       ? [
+          {
+            id: 'opening' as const,
+            title: 'Opening Balances',
+            subtitle: 'Opening cash, bank, capital & supplier dues',
+            icon: <Landmark size={17} aria-hidden="true" />,
+            iconClass: 'bg-indigo-50 text-indigo-700',
+          },
           {
             id: 'beats' as const,
             title: t('settings.section.beats'),

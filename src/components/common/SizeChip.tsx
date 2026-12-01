@@ -11,7 +11,7 @@ export const SizeChip: React.FC<{
   pack?: string | null;
   className?: string;
 }> = ({ volume, name, pack, className = '' }) => {
-  const t = sizeTheme(volume, name);
+  const t = sizeTheme(volume, name, pack);
   const k = packTheme(pack, name);
   if (!t.label && !k.label) return null;
   const base = 'inline-flex items-center px-1.5 py-0.5 rounded-md border text-xs font-black leading-none shrink-0';

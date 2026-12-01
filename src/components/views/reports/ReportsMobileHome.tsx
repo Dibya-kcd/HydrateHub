@@ -11,6 +11,8 @@ import {
   Truck,
   Undo2,
   FileSpreadsheet,
+  Landmark,
+  ShieldAlert,
 } from 'lucide-react';
 import { useLedger } from '../../../context/LedgerContext';
 import { money } from '../../../utils/billing';
@@ -71,6 +73,10 @@ const getCircleBadgeStyle = (id: string) => {
       return { bg: 'bg-[#fdeeee] text-[#de1c24]', Icon: Truck };
     case 'tax':
       return { bg: 'bg-[#f1f5f9] text-[#334155]', Icon: FileSpreadsheet };
+    case 'integrity':
+      return { bg: 'bg-[#ffe4e6] text-[#be123c]', Icon: ShieldAlert };
+    case 'investmentCash':
+      return { bg: 'bg-[#dcfce7] text-[#15803d]', Icon: Landmark };
     default:
       return { bg: 'bg-[#f1f5f9] text-[#334155]', Icon: FileSpreadsheet };
   }

@@ -6,7 +6,7 @@ if (typeof window !== 'undefined') {
 }
 
 import './utils/migrateLegacyKeys';
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { LedgerProvider } from './context/LedgerContext';
@@ -19,6 +19,7 @@ import './auth.css';
 import { parseDemoHash } from './demo/demoRoute';
 import registerServiceWorker from './registerServiceWorker';
 import { installAuthFetch } from './lib/authFetch';
+import { installVitePreloadErrorHandler, lazyWithRetry } from './utils/lazyWithRetry';
 
 try {
   installAuthFetch();
@@ -26,9 +27,11 @@ try {
   console.warn("installAuthFetch non-fatal initialization error:", e);
 }
 
+installVitePreloadErrorHandler();
+
 // Dedicated demo links (#/demo, #/demo/salesman, #/demo/owner/7) open the guided tours BEFORE the app's data
 // providers are mounted, so a demo never reads or writes real data. Any other address opens the normal app.
-const DemoTourPage = lazy(() => import('./demo/DemoTourPage'));
+const DemoTourPage = lazyWithRetry(() => import('./demo/DemoTourPage'));
 
 function Root() {
   const [route, setRoute] = useState(() => parseDemoHash(window.location.hash));
@@ -40,8 +43,21 @@ function Root() {
 
   if (route) {
     return (
-      <ErrorBoundary fallbackTitle="Demo error">
-        <Suspense fallback={null}>
+      <ErrorBoundary
+        resetKey={route.kind === 'tour' ? `${route.tour}:${route.step}` : route.kind}
+        fallbackTitle="Demo error"
+      >
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-center min-h-screen p-6 text-sm font-semibold text-slate-500"
+            >
+              Opening demo…
+            </div>
+          }
+        >
           <DemoTourPage route={route} />
         </Suspense>
       </ErrorBoundary>

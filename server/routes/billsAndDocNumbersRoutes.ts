@@ -7,6 +7,7 @@ import {
   mergeBillListsWithConflictResolution,
 } from "../../src/utils/billMerge";
 import { parseGstSeriesSeq } from "../../src/utils/invoiceCommon";
+import { isRefundRow, signedPaymentAmount } from "../../src/utils/paymentAllocation";
 import {
   formatBillForSupabase,
   readTombstones,
@@ -23,9 +24,13 @@ import {
   withSupabaseTimeout,
 } from "../supabaseStore";
 import {
+  clampBillAmountPaid,
   loadServerValidationContext,
+  normalizeBillForValidation,
+  recomputeNewBillTotals,
   validateBillAgainstLedger,
 } from "../billValidation";
+import { calcFindTripOfBill } from "../../src/context/ledgerStockCalculations";
 import { emitSyncEvent } from "../syncEvents";
 
 export function registerBillsAndDocNumbersRoutes(app: Express) {
@@ -74,16 +79,22 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
 
         if (!billsErr && Array.isArray(bills) && bills.length > 0) {
           const colPayments = await getCollectionData("payments");
-          const payMap = new Map<number, number>();
+          const refundIds = new Set<string>();
           if (Array.isArray(colPayments)) {
             colPayments.forEach((p: any) => {
-              if (p.billId) {
-                const bId = Number(p.billId);
-                payMap.set(
-                  bId,
-                  (payMap.get(bId) || 0) + Number(p.amount || 0),
-                );
-              }
+              if (p?.id && isRefundRow(p)) refundIds.add(String(p.id));
+            });
+          }
+          const payMap = new Map<number, number>();
+          const billsWithPayRows = new Set<number>();
+          if (Array.isArray(colPayments)) {
+            colPayments.forEach((p: any) => {
+              if (!p || !p.billId) return;
+              if (isRefundRow(p) || (p.reversalOf && refundIds.has(String(p.reversalOf)))) return;
+              const bId = Number(p.billId);
+              if (!Number.isFinite(bId)) return;
+              billsWithPayRows.add(bId);
+              payMap.set(bId, (payMap.get(bId) || 0) + signedPaymentAmount(p));
             });
           }
 
@@ -91,12 +102,13 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
             const rawPaid = Number(
               b.amount_paid !== undefined ? b.amount_paid : b.amountPaid || 0,
             );
-            const payRecorded = payMap.get(Number(b.id)) || 0;
-            const totalAmt = Number(b.total || 0);
-            const amountPaid = Math.min(
-              totalAmt,
-              Math.max(rawPaid, payRecorded),
-            );
+            const totalAmt = Math.max(0, Number(b.total || 0));
+            const hasRows = billsWithPayRows.has(Number(b.id));
+            const payRecorded = Math.round((payMap.get(Number(b.id)) || 0) * 100) / 100;
+            // When linked payment rows exist, their signed net sum is authoritative so a reversal lowers amountPaid.
+            const amountPaid = hasRows
+              ? clampBillAmountPaid(payRecorded, totalAmt)
+              : clampBillAmountPaid(rawPaid, totalAmt);
 
             return applyBillExtra(
               {
@@ -243,8 +255,29 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
           }
         }
 
-        // Enforce stock availability and customer credit limit on the server (parity with client checks).
+        // Enforce stock availability, customer credit limit, and server-recomputed new-bill totals.
         const validationCtx = await loadServerValidationContext();
+        const billingSettings = await getCollectionData("billing_settings").catch(() => null);
+        if (!sameIdentity) {
+          workingBody = recomputeNewBillTotals(
+            workingBody,
+            validationCtx.products,
+            billingSettings,
+          );
+        } else {
+          const safeTotal = Math.max(0, Number(workingBody.total) || 0);
+          const clampedPaid = clampBillAmountPaid(
+            workingBody.amountPaid !== undefined ? workingBody.amountPaid : workingBody.amount_paid,
+            safeTotal,
+          );
+          workingBody = {
+            ...workingBody,
+            amountPaid: clampedPaid,
+            ...(workingBody.amount_paid !== undefined ? { amount_paid: clampedPaid } : {}),
+          };
+        }
+        workingPayload = formatBillForSupabase(workingBody);
+
         const validation = validateBillAgainstLedger(workingBody, {
           ...validationCtx,
           bills: list,
@@ -651,18 +684,51 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
 
       if (mergeResult.accepted.size > 0) {
         const validationCtx = await loadServerValidationContext();
+        const billingSettings = await getCollectionData("billing_settings").catch(() => null);
+        const sanitizedAccepted = new Set<any>();
+        const replacedById = new Map<number, any>();
         let runningOrders = [...baseOrders];
-        for (const acceptedBill of Array.from(mergeResult.accepted)) {
+        for (const rawAccepted of Array.from(mergeResult.accepted)) {
           const prevMatch = runningOrders.find(
             (o: any) =>
-              Number(o?.id) === Number((acceptedBill as any)?.id) &&
-              areSameBillIdentity(o, acceptedBill),
+              Number(o?.id) === Number((rawAccepted as any)?.id) &&
+              areSameBillIdentity(o, rawAccepted),
           );
-          const check = validateBillAgainstLedger(acceptedBill, {
-            ...validationCtx,
-            bills: runningOrders,
-            existingBill: prevMatch || null,
-          });
+          let acceptedBill = rawAccepted;
+          if (!prevMatch) {
+            acceptedBill = recomputeNewBillTotals(
+              rawAccepted,
+              validationCtx.products,
+              billingSettings,
+            );
+          } else {
+            const safeTotal = Math.max(0, Number(rawAccepted.total) || 0);
+            const clampedPaid = clampBillAmountPaid(
+              rawAccepted.amountPaid !== undefined ? rawAccepted.amountPaid : rawAccepted.amount_paid,
+              safeTotal,
+            );
+            acceptedBill = {
+              ...rawAccepted,
+              amountPaid: clampedPaid,
+              ...(rawAccepted.amount_paid !== undefined ? { amount_paid: clampedPaid } : {}),
+            };
+          }
+          // Bills on a closed trip are history being re-synced (e.g. the server cache was
+          // empty), not new sales. A closed trip reports 0 van stock, so skip the stock check.
+          const tripOfBill = calcFindTripOfBill(
+            normalizeBillForValidation(acceptedBill),
+            validationCtx.trips,
+          );
+          const isClosedTripBill = tripOfBill?.status === "closed";
+          const check = validateBillAgainstLedger(
+            acceptedBill,
+            {
+              ...validationCtx,
+              bills: runningOrders,
+              existingBill: prevMatch || null,
+            },
+            { skipStockCheck: isClosedTripBill },
+          );
           if (!check.ok) {
             return res.status(check.status).json({
               error: check.error,
@@ -670,6 +736,8 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
               ...(check.shortfalls ? { shortfalls: check.shortfalls } : {}),
             });
           }
+          sanitizedAccepted.add(acceptedBill);
+          replacedById.set(Number((acceptedBill as any)?.id), acceptedBill);
           runningOrders = [
             acceptedBill,
             ...runningOrders.filter(
@@ -677,6 +745,9 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
             ),
           ];
         }
+        mergeResult.accepted.clear();
+        sanitizedAccepted.forEach((b) => mergeResult.accepted.add(b));
+        mergeResult.merged = mergeResult.merged.map((m: any) => replacedById.get(Number(m?.id)) ?? m);
       }
 
       const restoredIds = collectCancelledRestores(rawBills, deletedIds);
@@ -725,27 +796,69 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
   app.post("/api/bills/:id/payment", async (req, res) => {
     try {
       const id = Number(req.params.id);
-      const amountPaid = Number(
-        req.body?.amountPaid !== undefined
-          ? req.body.amountPaid
-          : req.body?.amount || 0,
-      );
+      if (!Number.isFinite(id) || id <= 0) {
+        return res.status(400).json({ error: "Invalid bill id" });
+      }
+      const rawPaidInput =
+        req.body?.amountPaid !== undefined ? req.body.amountPaid : req.body?.amount;
+      if (
+        rawPaidInput === undefined ||
+        rawPaidInput === null ||
+        rawPaidInput === "" ||
+        !Number.isFinite(Number(rawPaidInput))
+      ) {
+        return res.status(400).json({ error: "amountPaid is required and must be a finite number" });
+      }
+
+      const expectedRaw = req.body?.expectedAmountPaid;
+      if (
+        expectedRaw === undefined ||
+        expectedRaw === null ||
+        expectedRaw === "" ||
+        !Number.isFinite(Number(expectedRaw))
+      ) {
+        return res.status(400).json({
+          error: "expectedAmountPaid is required",
+          code: "EXPECTED_AMOUNT_REQUIRED",
+        });
+      }
+      const expected = Number(expectedRaw);
 
       const colOrders = await getCollectionData("orders");
-      if (Array.isArray(colOrders)) {
-        const expected = req.body?.expectedAmountPaid;
-        const current = colOrders.find((o: any) => Number(o.id) === id);
-        if (current && expected !== undefined && expected !== null) {
-          const have = Number(current.amountPaid ?? current.amount_paid ?? 0);
-          if (Math.abs(have - Number(expected)) > 0.005) {
-            return res.status(409).json({
-              error:
-                "This invoice's payments changed on another device. Refresh and record the payment again.",
-              code: "STALE",
-              amountPaid: have,
-            });
-          }
+      let current = Array.isArray(colOrders)
+        ? colOrders.find((o: any) => Number(o.id) === id)
+        : null;
+
+      if (!current && isSupabaseAvailable()) {
+        const { data: dbRow } = await withSupabaseTimeout(
+          supabase
+            .from("bills")
+            .select("id,total,amount_paid")
+            .eq("id", id)
+            .maybeSingle(),
+          3000,
+        );
+        if (dbRow) current = dbRow;
+      }
+
+      if (current) {
+        const have = Number(current.amountPaid ?? current.amount_paid ?? 0);
+        if (Math.abs(have - expected) > 0.005) {
+          return res.status(409).json({
+            error:
+              "This invoice's payments changed on another device. Refresh and record the payment again.",
+            code: "STALE",
+            amountPaid: have,
+          });
         }
+      }
+
+      const billCap = current
+        ? Math.max(0, Number(current.total) || 0)
+        : Number.MAX_SAFE_INTEGER;
+      const amountPaid = clampBillAmountPaid(rawPaidInput, billCap);
+
+      if (Array.isArray(colOrders)) {
         const updated = colOrders.map((o: any) =>
           Number(o.id) === id
             ? {

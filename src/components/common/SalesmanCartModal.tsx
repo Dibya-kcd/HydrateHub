@@ -24,8 +24,11 @@ import {
   Zap,
   ChevronDown,
 } from 'lucide-react';
-import { Bill, BillItem, PriceType, Product, Trip, ExistingCustomer } from '../../types';
-import { money } from '../../utils/billing';
+import { Bill, BillItem, BillTotals, PriceType, Product, Trip, ExistingCustomer } from '../../types';
+import { billTotals, money } from '../../utils/billing';
+import { resolveTaxRegime, noOutputTax } from '../../tax/appRegime';
+import { cartTaxMix } from '../../utils/invoiceCommon';
+import { todayISO } from '../../utils/dateLocal';
 import { speakAssistiveText } from '../../utils/speechRecognition';
 import { getProductOdiaName, getCustomerOdiaName } from '../../utils/displayName';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
@@ -116,7 +119,7 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
   priceType,
   isPriceLocked = false,
 }) => {
-  const { orgProfile, billingSettings } = useLedger();
+  const { orgProfile, billingSettings, gstMode } = useLedger();
   const hasWhatsAppBill = Boolean(lastFinalizedWhatsApp);
   useEffect(() => { if (hasWhatsAppBill) preloadInvoicePdf().catch(() => {}); }, [hasWhatsAppBill]);
   const { isOdia, t } = useLanguage();
@@ -175,23 +178,71 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
     }
   };
 
-  const rawCartTotal = cart.items.reduce((sum, item) => sum + item.amount, 0);
-  const appliedDiscount = Number(invoiceDiscountDraft) || 0;
-  const finalCartTotal = Math.max(0, rawCartTotal - appliedDiscount);
+  const appliedDiscount = Math.max(0, Number(invoiceDiscountDraft) || 0);
+  const itemsGrossSum = useMemo(
+    () => Math.round((cart.items.reduce((sum, item) => sum + item.amount, 0) + Number.EPSILON) * 100) / 100,
+    [cart.items],
+  );
+  const { rawCartTotal, finalCartTotal, cartRoundOff } = useMemo(() => {
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const outputTaxOff = noOutputTax(resolveTaxRegime(orgProfile, todayISO()));
+    const mix = cartTaxMix(cart.items, products);
+    const compute = (disc: number): BillTotals => {
+      if (mix.hasMixed && !outputTaxOff) {
+        const gstAmtSum = mix.taxable.reduce((s, it) => s + Math.max(0, Number(it.amount) || 0), 0);
+        const nonGstAmtSum = mix.nonGst.reduce((s, it) => s + Math.max(0, Number(it.amount) || 0), 0);
+        const totalAmtSum = gstAmtSum + nonGstAmtSum;
+        const gstDisc = disc > 0 && totalAmtSum > 0
+          ? Math.min(r2(disc * (gstAmtSum / totalAmtSum)), gstAmtSum)
+          : 0;
+        const nonGstDisc = Math.min(Math.max(0, r2(disc - gstDisc)), nonGstAmtSum);
+        const gstTot = billTotals(mix.taxable, gstMode, gstDisc);
+        const nonGstTot = billTotals(mix.nonGst, 'off', nonGstDisc);
+        const roundOff = r2((gstTot.roundOff || 0) + (nonGstTot.roundOff || 0));
+        return {
+          subtotal: r2(gstTot.subtotal + nonGstTot.subtotal),
+          cgst: gstTot.cgst,
+          sgst: gstTot.sgst,
+          total: r2(gstTot.total + nonGstTot.total),
+          discount: r2(gstTot.discount + nonGstTot.discount),
+          additionalDiscount: r2((gstTot.additionalDiscount || 0) + (nonGstTot.additionalDiscount || 0)),
+          ...(Math.abs(roundOff) >= 0.005 ? { roundOff } : {}),
+        };
+      }
+      const forceOff = outputTaxOff || mix.allNonGst;
+      return billTotals(cart.items, forceOff ? 'off' : gstMode, disc);
+    };
+    const base = compute(0);
+    const final = compute(appliedDiscount);
+    return {
+      rawCartTotal: base.total,
+      finalCartTotal: final.total,
+      cartRoundOff: final.roundOff || 0,
+    };
+  }, [cart.items, products, orgProfile, gstMode, appliedDiscount]);
   const totalCases = cart.items.reduce((sum, item) => sum + item.qty, 0);
 
   // Payment states & calculations (Default is Credit always means 0)
   const numericPaid = amountPaidDraft !== '' ? Math.max(0, Number(amountPaidDraft) || 0) : 0;
   const isCredit = numericPaid === 0;
-  const isFull = finalCartTotal > 0 && numericPaid === finalCartTotal;
-  const balanceDue = Math.max(0, finalCartTotal - numericPaid);
+  const isFull = finalCartTotal > 0 && Math.abs(numericPaid - finalCartTotal) < 0.005;
+  const balanceDue = Math.max(0, Math.round((finalCartTotal - numericPaid) * 100) / 100);
 
-  // Ensure default is credit ('0') if empty
+  // Ensure default is credit ('0') if empty, and keep full payment equal to rounded final total
   useEffect(() => {
     if (isOpen && (amountPaidDraft === '' || amountPaidDraft === undefined)) {
       setAmountPaidDraft('0');
     }
   }, [isOpen, amountPaidDraft, setAmountPaidDraft]);
+
+  useEffect(() => {
+    if (isOpen && payMode === 'full') {
+      const target = String(finalCartTotal);
+      if (amountPaidDraft !== target) {
+        setAmountPaidDraft(target);
+      }
+    }
+  }, [isOpen, payMode, finalCartTotal, amountPaidDraft, setAmountPaidDraft]);
 
   // Beverage categories available among in-stock products
   const beverageCategories = useMemo(() => {
@@ -549,7 +600,7 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
                   <div
                     key={prod.id}
                     id={`beverage-select-card-${prod.id}`}
-                    style={{ borderLeftWidth: 6, borderLeftColor: sizeTheme(prod.volume, prod.name).hex }}
+                    style={{ borderLeftWidth: 6, borderLeftColor: sizeTheme(prod.volume, prod.name, prod.pack).hex }}
                     className={`p-3 rounded-xl border-2 flex flex-col justify-between gap-2.5 transition-all ${
                       currentQty > 0
                         ? isLowVision
@@ -563,7 +614,7 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2.5 min-w-0">
-                          <PackIcon pack={prod.pack} name={prod.name} className="mt-0.5" />
+                          <PackIcon pack={prod.pack} name={prod.name} volume={prod.volume} className="mt-0.5" />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <h4 className="font-black text-sm sm:text-base leading-snug">
@@ -824,14 +875,16 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
                   <div
                     key={item.key}
                     id={`cart-item-${item.key}`}
-                    style={{ borderLeftWidth: 5, borderLeftColor: sizeTheme(prod?.volume, item.productName).hex }}
+                    style={{ borderLeftWidth: 5, borderLeftColor: sizeTheme(prod?.volume, item.productName, prod?.pack).hex }}
                     className={`p-2.5 rounded-xl border transition-shadow ${
                       lv ? 'bg-gray-950 border-yellow-400 text-yellow-300' : isEditing ? 'bg-white border-sky-500 shadow-md' : 'bg-white border-slate-200 shadow-xs'
                     }`}
                   >
                     {/* Row 1: name, size, tier, line total */}
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <PackIcon pack={prod?.pack} name={item.productName} volume={prod?.volume} size="sm" className="mt-0.5" />
+                        <div className="min-w-0 flex-1">
                         <div className="font-extrabold text-[14.5px] leading-snug break-words">
                           <div>{item.productName}</div>
                           {isOdia && (prod?.nameOr || getProductOdiaName(item.productId || item.productName, products)) && (
@@ -849,6 +902,7 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
                             <span className="px-1.5 py-0.5 text-xs font-extrabold rounded-md bg-rose-50 text-rose-700">−₹{money(item.discount)} disc</span>
                           )}
                         </div>
+                      </div>
                       </div>
                       <div className="text-base font-black whitespace-nowrap">₹{money(item.amount)}</div>
                     </div>
@@ -1203,8 +1257,11 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
             <>
               <div className="flex items-center justify-between gap-2 text-[12.5px] font-bold mb-2">
                 <span className={lv ? '' : 'text-[var(--text-2)]'}>
-                  Items ₹{money(rawCartTotal)}
+                  Items ₹{money(itemsGrossSum)}
                   {appliedDiscount > 0 && <> · Discount <b className="text-[var(--due)]">−₹{money(appliedDiscount)}</b></>}
+                  {Math.abs(cartRoundOff) >= 0.005 && (
+                    <> · Round off <b>{cartRoundOff >= 0 ? `+₹${money(cartRoundOff)}` : `−₹${money(Math.abs(cartRoundOff))}`}</b></>
+                  )}
                 </span>
                 {cart.items.length > 0 && (
                   <span className={`font-extrabold ${balanceDue > 0 ? (lv ? '' : 'text-[var(--due)]') : 'text-[var(--paid)]'}`}>

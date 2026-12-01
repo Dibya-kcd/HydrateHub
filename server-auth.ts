@@ -417,6 +417,20 @@ export function stripPin<T extends Record<string, any>>(s: T): T {
 
 const LIST_KEYS = ["data", "bills", "orders", "trips", "payments", "customers", "salesmen"];
 
+function stripOpeningPositionFromOrgProfile(orgProfile: any) {
+  if (!orgProfile || typeof orgProfile !== "object") return orgProfile ?? null;
+  const {
+    openingDate: _od,
+    openingCash: _oc,
+    openingBank: _ob,
+    openingStockValue: _osv,
+    openingCapital: _ocap,
+    supplierOpeningDues: _sod,
+    ...rest
+  } = orgProfile;
+  return rest;
+}
+
 function sanitizeSyncPullPayload(payload: any, ctx: SalesmanContext): any {
   if (!payload || typeof payload !== "object") return payload;
   const onlySelf = (list: any[]) =>
@@ -435,7 +449,7 @@ function sanitizeSyncPullPayload(payload: any, ctx: SalesmanContext): any {
     customers: filterList("own-customers", Array.isArray(payload.customers) ? payload.customers : [], ctx),
     paymentAudit: filterList("own-payment-history", Array.isArray(payload.paymentAudit) ? payload.paymentAudit : [], ctx),
     salesmen: Array.isArray(payload.salesmen) ? onlySelf(payload.salesmen) : [],
-    orgProfile: payload.orgProfile ?? null,
+    orgProfile: stripOpeningPositionFromOrgProfile(payload.orgProfile),
     billingSettings: payload.billingSettings ?? null,
     inventoryDispositions: filterList(
       "own-dispositions",

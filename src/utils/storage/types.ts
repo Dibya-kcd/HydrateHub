@@ -195,4 +195,6 @@ export const STORAGE_KEYS = {
   inventory_dispositions: "mrwater_cache_inventory_dispositions",
   business_expenses: "mrwater_cache_business_expenses",
   grns: "mrwater_cache_grns",
+  supplier_payments: "mrwater_cache_supplier_payments",
+  cash_entries: "mrwater_cache_cash_entries",
 } as const;

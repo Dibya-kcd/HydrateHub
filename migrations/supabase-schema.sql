@@ -3,16 +3,16 @@
 -- Paste the WHOLE file in: Supabase Dashboard -> SQL Editor -> Run
 --
 -- * Works on an EMPTY database and on one that already has older tables.
--- * Section 1 creates all 27 active tables (dependency order).
+-- * Section 1 creates all 29 active tables (dependency order).
 -- * Section 2 adds any column an older copy of a table may be missing.
 -- * Section 3 creates all indexes (after columns exist).
--- * Section 4 enables Row Level Security & policies on all 27 tables.
+-- * Section 4 enables Row Level Security & policies on all 29 tables.
 -- * Never drops tables/policies, never acquires unnecessary locks, and never modifies existing data.
 -- * Safe to execute against a live realtime production database.
 -- ================================================================
 
 -- ---------------------------------------------------------------
--- SECTION 1: TABLES (27 active application tables)
+-- SECTION 1: TABLES (29 active application tables)
 -- ---------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.warehouses (
     id TEXT PRIMARY KEY,
@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS public.trips (
     id BIGINT PRIMARY KEY,
     vehicle TEXT NOT NULL,
     date DATE NOT NULL DEFAULT CURRENT_DATE,
+    closed_date DATE,
     warehouse_id TEXT DEFAULT '',
     salesman TEXT DEFAULT '',
     salesman_id UUID REFERENCES public.salesmen(id) ON DELETE SET NULL,
@@ -554,6 +555,38 @@ CREATE TABLE IF NOT EXISTS public.activity_logs (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS public.supplier_payments (
+    id TEXT PRIMARY KEY,
+    supplier_name TEXT NOT NULL DEFAULT '',
+    grn_id TEXT,
+    date DATE NOT NULL DEFAULT CURRENT_DATE,
+    amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    mode TEXT NOT NULL DEFAULT 'cash'
+        CHECK (mode IN ('cash', 'upi', 'bank', 'cheque', 'other')),
+    reference TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    recorded_by TEXT NOT NULL DEFAULT '',
+    reversal_of TEXT,
+    is_advance BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.cash_entries (
+    id TEXT PRIMARY KEY,
+    date DATE NOT NULL DEFAULT CURRENT_DATE,
+    kind TEXT NOT NULL
+        CHECK (kind IN ('bank_deposit', 'bank_withdrawal', 'owner_capital_in', 'owner_drawing', 'other_in', 'other_out')),
+    amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+    account TEXT NOT NULL
+        CHECK (account IN ('cash', 'bank')),
+    note TEXT NOT NULL DEFAULT '',
+    recorded_by TEXT NOT NULL DEFAULT '',
+    reversal_of TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ---------------------------------------------------------------
 -- SECTION 2: REPAIR OLDER TABLES (add columns that may be missing)
 -- ---------------------------------------------------------------
@@ -732,6 +765,7 @@ ALTER TABLE public.bills ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT
 ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS id BIGINT;
 ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS vehicle TEXT;
 ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS date DATE NOT NULL DEFAULT CURRENT_DATE;
+ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS closed_date DATE;
 ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS warehouse_id TEXT DEFAULT '';
 ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS salesman TEXT DEFAULT '';
 ALTER TABLE public.trips ADD COLUMN IF NOT EXISTS salesman_id UUID REFERENCES public.salesmen(id) ON DELETE SET NULL;
@@ -951,6 +985,10 @@ ALTER TABLE public.inventory_dispositions ADD COLUMN IF NOT EXISTS return_tracki
 
 ALTER TABLE public.payments ADD COLUMN IF NOT EXISTS reversal_of TEXT;
 
+ALTER TABLE public.supplier_payments ADD COLUMN IF NOT EXISTS reversal_of TEXT;
+ALTER TABLE public.supplier_payments ADD COLUMN IF NOT EXISTS is_advance BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.cash_entries ADD COLUMN IF NOT EXISTS reversal_of TEXT;
+
 -- ---------------------------------------------------------------
 -- SECTION 3: INDEXES
 -- ---------------------------------------------------------------
@@ -994,9 +1032,16 @@ CREATE INDEX IF NOT EXISTS idx_payment_history_bill_id ON public.payment_history
 CREATE INDEX IF NOT EXISTS idx_payment_history_changed_at ON public.payment_history(changed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_created_at ON public.activity_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_entity ON public.activity_logs(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON public.supplier_payments(supplier_name);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_grn ON public.supplier_payments(grn_id);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_date ON public.supplier_payments(date DESC);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_reversal_of ON public.supplier_payments(reversal_of);
+CREATE INDEX IF NOT EXISTS idx_cash_entries_date ON public.cash_entries(date DESC);
+CREATE INDEX IF NOT EXISTS idx_cash_entries_kind ON public.cash_entries(kind);
+CREATE INDEX IF NOT EXISTS idx_cash_entries_reversal_of ON public.cash_entries(reversal_of);
 
 -- ---------------------------------------------------------------
--- SECTION 4: ROW LEVEL SECURITY (all 27 tables)
+-- SECTION 4: ROW LEVEL SECURITY (all 29 tables)
 -- ---------------------------------------------------------------
 DO $$ BEGIN
     IF NOT (SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'warehouses') THEN
@@ -1238,6 +1283,24 @@ DO $$ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'activity_logs' AND policyname = 'Allow all access to activity_logs') THEN
         CREATE POLICY "Allow all access to activity_logs" ON public.activity_logs FOR ALL USING (true) WITH CHECK (true);
+    END IF;
+END $$;
+
+DO $$ BEGIN
+    IF NOT (SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'supplier_payments') THEN
+        ALTER TABLE public.supplier_payments ENABLE ROW LEVEL SECURITY;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'supplier_payments' AND policyname = 'Allow all access to supplier_payments') THEN
+        CREATE POLICY "Allow all access to supplier_payments" ON public.supplier_payments FOR ALL USING (true) WITH CHECK (true);
+    END IF;
+END $$;
+
+DO $$ BEGIN
+    IF NOT (SELECT c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'cash_entries') THEN
+        ALTER TABLE public.cash_entries ENABLE ROW LEVEL SECURITY;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'cash_entries' AND policyname = 'Allow all access to cash_entries') THEN
+        CREATE POLICY "Allow all access to cash_entries" ON public.cash_entries FOR ALL USING (true) WITH CHECK (true);
     END IF;
 END $$;
 

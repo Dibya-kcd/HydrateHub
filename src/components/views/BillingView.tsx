@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useMemo, useEffect } from 'react';
+import React, { Suspense, useState, useMemo, useEffect } from 'react';
 import {
   Bell,
   Check,
@@ -16,17 +16,19 @@ import { money } from '../../utils/billing';
 import { downloadInvoicePdf, preloadInvoicePdf } from '../../utils/invoicePdfLazy';
 import { IconButton } from '../common/IconButton';
 import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
+import { ErrorBoundary } from '../common/ErrorBoundary';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const TaxInvoiceModal = lazy(() =>
+const TaxInvoiceModal = lazyWithRetry(() =>
   import('../common/TaxInvoiceModal').then((m) => ({ default: m.TaxInvoiceModal })),
 );
-const EditBillModal = lazy(() =>
+const EditBillModal = lazyWithRetry(() =>
   import('../common/EditBillModal').then((m) => ({ default: m.EditBillModal })),
 );
-const BillingHistoryView = lazy(() =>
+const BillingHistoryView = lazyWithRetry(() =>
   import('./BillingHistoryView').then((m) => ({ default: m.BillingHistoryView })),
 );
-const NewSaleScreen = lazy(() =>
+const NewSaleScreen = lazyWithRetry(() =>
   import('./NewSaleScreen').then((m) => ({ default: m.NewSaleScreen })),
 );
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -574,85 +576,111 @@ export const BillingView: React.FC = () => {
 
       {/* CREATE SUBTAB: DEDICATED NEW SALE SCREEN */}
       {billingSubTab === 'create' && (
-        <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading…</div>}>
-          <NewSaleScreen
-            onBack={() => setBillingSubTab('history')}
-            onOpenInvoiceModal={(b, format) => {
-              setInvoiceModalBill(b);
-              setInvoiceModalFormat(format);
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={billingSubTab}
+          fallbackTitle="Could not open New Sale"
+          onReset={() => setBillingSubTab('history')}
+        >
+          <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading…</div>}>
+            <NewSaleScreen
+              onBack={() => setBillingSubTab('history')}
+              onOpenInvoiceModal={(b, format) => {
+                setInvoiceModalBill(b);
+                setInvoiceModalFormat(format);
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* BILLING HISTORY SUBTAB */}
       {billingSubTab === 'history' && (
-        <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading…</div>}>
-          <BillingHistoryView
-            onViewInvoice={(b, format) => {
-              setInvoiceModalBill(b);
-              setInvoiceModalFormat(format);
-            }}
-            onEditBill={(b) => setEditModalBill(b)}
-            onDeleteBill={(b) => { setCancelReason(''); setBillToCancel(b); }}
-            onCancelBill={(b) => {
-              setCancelReason('');
-              setBillToCancel(b);
-            }}
-            onNewInvoiceClick={() => setBillingSubTab('create')}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={billingSubTab}
+          fallbackTitle="Could not load Billing History"
+        >
+          <Suspense fallback={<div className="p-6 text-sm font-semibold text-slate-500">Loading…</div>}>
+            <BillingHistoryView
+              onViewInvoice={(b, format) => {
+                setInvoiceModalBill(b);
+                setInvoiceModalFormat(format);
+              }}
+              onEditBill={(b) => setEditModalBill(b)}
+              onDeleteBill={(b) => { setCancelReason(''); setBillToCancel(b); }}
+              onCancelBill={(b) => {
+                setCancelReason('');
+                setBillToCancel(b);
+              }}
+              onNewInvoiceClick={() => setBillingSubTab('create')}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Full GST / Non-GST Tax Invoice View & Print Modal */}
       {invoiceModalBill && (
-        <Suspense fallback={null}>
-          <TaxInvoiceModal
-            bill={invoiceModalBill}
-            defaultFormat={invoiceModalFormat}
-            onClose={() => {
-              setInvoiceModalBill(null);
-              setInvoiceModalFormat(undefined);
-            }}
-            onEditBill={(b) => {
-              setInvoiceModalBill(null);
-              setEditModalBill(b);
-            }}
-            onCancelBill={(b) => {
-              setInvoiceModalBill(null);
-              setCancelReason('');
-              setBillToCancel(b);
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={invoiceModalBill.id}
+          fallbackTitle="Could not open Tax Invoice"
+          onReset={() => {
+            setInvoiceModalBill(null);
+            setInvoiceModalFormat(undefined);
+          }}
+        >
+          <Suspense fallback={null}>
+            <TaxInvoiceModal
+              bill={invoiceModalBill}
+              defaultFormat={invoiceModalFormat}
+              onClose={() => {
+                setInvoiceModalBill(null);
+                setInvoiceModalFormat(undefined);
+              }}
+              onEditBill={(b) => {
+                setInvoiceModalBill(null);
+                setEditModalBill(b);
+              }}
+              onCancelBill={(b) => {
+                setInvoiceModalBill(null);
+                setCancelReason('');
+                setBillToCancel(b);
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* In-Place Bill Edit Modal (for past invoices) */}
       {editModalBill && (
-        <Suspense fallback={null}>
-          <EditBillModal
-            bill={editModalBill}
-            onClose={() => setEditModalBill(null)}
-            onSave={(updated, o) => updateBill(updated, o)}
-            onSplitMixedBill={(draft, o) => splitMixedBill(draft, o)}
-            previewEdit={previewBillEdit}
-            onReopenTrip={reopenTrip}
-            trips={trips}
-            onRequestDelete={(b) => {
-              setEditModalBill(null);
-              setCancelReason('');
-              setBillToCancel(b);
-            }}
-            products={products}
-            promotions={promotions}
-            warehouses={warehouses}
-            existingCustomers={existingCustomers}
-            gstMode={gstMode}
-            palette={palette}
-            invoicePrefix={billingSettings?.invoicePrefix || ''}
-            remainingStock={remainingStock}
-          />
-        </Suspense>
+        <ErrorBoundary
+          resetKey={editModalBill.id}
+          fallbackTitle="Could not open Edit Bill"
+          onReset={() => setEditModalBill(null)}
+        >
+          <Suspense fallback={null}>
+            <EditBillModal
+              bill={editModalBill}
+              onClose={() => setEditModalBill(null)}
+              onSave={(updated, o) => updateBill(updated, o)}
+              onSplitMixedBill={(draft, o) => splitMixedBill(draft, o)}
+              previewEdit={previewBillEdit}
+              onReopenTrip={reopenTrip}
+              trips={trips}
+              onRequestDelete={(b) => {
+                setEditModalBill(null);
+                setCancelReason('');
+                setBillToCancel(b);
+              }}
+              products={products}
+              promotions={promotions}
+              warehouses={warehouses}
+              existingCustomers={existingCustomers}
+              gstMode={gstMode}
+              palette={palette}
+              invoicePrefix={billingSettings?.invoicePrefix || ''}
+              remainingStock={remainingStock}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Cancel invoice with credit note */}

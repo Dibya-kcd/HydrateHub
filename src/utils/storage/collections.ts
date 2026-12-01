@@ -1,6 +1,7 @@
 import {
   AuditSession,
   AuthUser,
+  CashBookEntry,
   Customer,
   InventoryDisposition,
   PaymentRecord,
@@ -8,6 +9,7 @@ import {
   Salesman,
   StockLedgerEntry,
   SupplierCreditNote,
+  SupplierPayment,
   SupplierScheme,
   SupplierSchemeApplication,
 } from "../../types";
@@ -378,6 +380,101 @@ export async function saveBusinessExpenses(
   }
   writeLocalCache(STORAGE_KEYS.business_expenses, merged);
   postOrPutServer("/api/collections/business_expenses", "PUT", { data: merged });
+  return merged;
+}
+
+/* =========================================================================
+ * SUPPLIER PAYMENTS & CASH BOOK (Non-destructive newest-wins merge)
+ * ========================================================================= */
+const stampOfDatedRow = (r: { updatedAt?: string; createdAt?: string }): number =>
+  Date.parse(r?.updatedAt || r?.createdAt || "") || 0;
+
+export function mergeSupplierPaymentLists(
+  ...lists: SupplierPayment[][]
+): SupplierPayment[] {
+  const map = new Map<string, SupplierPayment>();
+  for (const list of lists) {
+    for (const r of list || []) {
+      if (!r || !r.id) continue;
+      const cur = map.get(r.id);
+      if (!cur || stampOfDatedRow(r) >= stampOfDatedRow(cur)) {
+        map.set(r.id, r);
+      }
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
+  );
+}
+
+export function loadCachedSupplierPayments(): SupplierPayment[] {
+  return readLocalCache<SupplierPayment[]>(STORAGE_KEYS.supplier_payments, []);
+}
+
+export async function loadSupplierPayments(): Promise<SupplierPayment[]> {
+  return loadList<SupplierPayment>(
+    "/api/supplier-payments",
+    STORAGE_KEYS.supplier_payments,
+  );
+}
+
+export async function saveSupplierPayments(
+  rows: SupplierPayment[],
+): Promise<SupplierPayment[]> {
+  let merged = mergeSupplierPaymentLists(rows);
+  try {
+    const server = await fetchFromServer<SupplierPayment[]>("/api/supplier-payments");
+    if (Array.isArray(server)) merged = mergeSupplierPaymentLists(server, rows);
+  } catch {
+    /* keep local list */
+  }
+  writeLocalCache(STORAGE_KEYS.supplier_payments, merged);
+  postOrPutServer("/api/supplier-payments", "PUT", { supplierPayments: merged });
+  return merged;
+}
+
+export function mergeCashEntryLists(
+  ...lists: CashBookEntry[][]
+): CashBookEntry[] {
+  const map = new Map<string, CashBookEntry>();
+  for (const list of lists) {
+    for (const r of list || []) {
+      if (!r || !r.id) continue;
+      const cur = map.get(r.id);
+      if (!cur || stampOfDatedRow(r) >= stampOfDatedRow(cur)) {
+        map.set(r.id, r);
+      }
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
+  );
+}
+
+export function loadCachedCashEntries(): CashBookEntry[] {
+  return readLocalCache<CashBookEntry[]>(STORAGE_KEYS.cash_entries, []);
+}
+
+export async function loadCashEntries(): Promise<CashBookEntry[]> {
+  return loadList<CashBookEntry>("/api/cash-book", STORAGE_KEYS.cash_entries);
+}
+
+export async function saveCashEntries(
+  rows: CashBookEntry[],
+): Promise<CashBookEntry[]> {
+  let merged = mergeCashEntryLists(rows);
+  try {
+    const server = await fetchFromServer<CashBookEntry[]>("/api/cash-book");
+    if (Array.isArray(server)) merged = mergeCashEntryLists(server, rows);
+  } catch {
+    /* keep local list */
+  }
+  writeLocalCache(STORAGE_KEYS.cash_entries, merged);
+  postOrPutServer("/api/cash-book", "PUT", { cashEntries: merged });
   return merged;
 }
 

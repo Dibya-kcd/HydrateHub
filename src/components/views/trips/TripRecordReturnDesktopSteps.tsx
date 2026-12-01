@@ -96,7 +96,7 @@ export const TripReturnDesktopStep1: React.FC<TripReturnDesktopStep1Props> = ({
             }`}
           >
             <div className="flex items-start gap-2.5 min-w-0">
-              <PackIcon size="sm" pack={p?.pack} name={p?.name} className="mt-0.5 shrink-0" />
+              <PackIcon size="sm" pack={p?.pack} name={p?.name} volume={p?.volume} className="mt-0.5 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="text-[15px] font-bold text-slate-900 leading-snug break-words">
                   {p ? <OdiaName name={p.name} nameOr={p.nameOr} /> : nameOf(r.pid)}

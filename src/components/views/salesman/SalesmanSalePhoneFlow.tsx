@@ -617,7 +617,7 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
               const inCartQty = getProductCartQty(prod.id);
               const isOutOfStock = available <= 0;
               const price = prod.retail || prod.wholesale;
-              const sTheme = sizeTheme(prod.volume, prod.name);
+              const sTheme = sizeTheme(prod.volume, prod.name, prod.pack);
               const pTheme = packTheme(prod.pack, prod.name);
               const activePromo = activePromoFor ? activePromoFor(prod.id) : null;
               const packParts = [

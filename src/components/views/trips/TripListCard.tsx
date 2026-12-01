@@ -542,7 +542,7 @@ export const TripListCard: React.FC<TripListCardProps> = ({
               const left = isActive ? Math.max(0, r.loaded - r.sold) : r.returned;
               return (
                 <li key={r.productId} className="px-3 py-2.5 flex items-start gap-2.5">
-                  <PackIcon size="sm" pack={productOf(r.productId)?.pack} name={r.name} className="mt-0.5" />
+                  <PackIcon size="sm" pack={productOf(r.productId)?.pack} name={r.name} volume={productOf(r.productId)?.volume} className="mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-semibold text-slate-900 leading-snug break-words">
                       <OdiaName name={r.name} />{' '}

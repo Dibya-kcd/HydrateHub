@@ -5,6 +5,7 @@ import {
   proxyFetch,
 } from "./client";
 import { dbRowToAudit, dbRowToPayment } from "./payments";
+import { dbRowToCashEntry, dbRowToSupplierPayment } from "./supplierPayablesAndCash";
 import { fetchRowIfChanged, fetchTableDelta } from "../tableDelta";
 import { CATS, INIT_WAREHOUSES } from "../../constants/initialData";
 import {
@@ -23,6 +24,7 @@ import type {
   AuditSession,
   Bill,
   BillingSettings,
+  CashBookEntry,
   CategoryKey,
   GRN,
   InventoryBatch,
@@ -35,6 +37,7 @@ import type {
   Salesman,
   StockLedgerEntry,
   StockTransfer,
+  SupplierPayment,
   Trip,
   Warehouse,
 } from "../../types";
@@ -60,6 +63,8 @@ export async function pullLedgerFromSupabase(): Promise<{
   auditSessions?: AuditSession[];
   reconciliationTransactions?: ReconciliationTransaction[];
   stockLedgerEntries?: StockLedgerEntry[];
+  supplierPayments?: SupplierPayment[];
+  cashEntries?: CashBookEntry[];
 } | null> {
   if (isServerProxyMode()) {
     const res = await proxyFetch<{ success?: boolean; data?: any }>(
@@ -102,6 +107,10 @@ export async function pullLedgerFromSupabase(): Promise<{
       creditNotesRes,
       schemesRes,
       schemesAppCollectionRes,
+      supplierPaymentsTableRes,
+      supplierPaymentsColRes,
+      cashEntriesTableRes,
+      cashEntriesColRes,
     ] = await Promise.all([
       client.from("warehouses").select("*").order("name", { ascending: true }),
       fetchTableDelta(client, { table: "products", idCol: "id", cursorCol: "updated_at", orderCol: "id", ascending: true }),
@@ -138,6 +147,10 @@ export async function pullLedgerFromSupabase(): Promise<{
       fetchTableDelta(client, { table: "supplier_credit_notes", idCol: "id", cursorCol: "updated_at", orderCol: "created_at", ascending: false }),
       fetchTableDelta(client, { table: "supplier_schemes", idCol: "id", cursorCol: "updated_at", orderCol: "created_at", ascending: false }),
       fetchRowIfChanged(client, "app_collections", "key", "schemes"),
+      fetchTableDelta(client, { table: "supplier_payments", idCol: "id", cursorCol: "updated_at", orderCol: "date", ascending: false }).catch(() => ({ data: null, error: true })),
+      fetchRowIfChanged(client, "app_collections", "key", "supplier_payments").catch(() => ({ data: null, error: true })),
+      fetchTableDelta(client, { table: "cash_entries", idCol: "id", cursorCol: "updated_at", orderCol: "date", ascending: false }).catch(() => ({ data: null, error: true })),
+      fetchRowIfChanged(client, "app_collections", "key", "cash_entries").catch(() => ({ data: null, error: true })),
     ]);
 
     const result: any = {};
@@ -784,6 +797,42 @@ export async function pullLedgerFromSupabase(): Promise<{
         createdAt: r.created_at,
         updatedAt: r.updated_at,
       }));
+    }
+
+    const spMap = new Map<string, SupplierPayment>();
+    const spColData = !(supplierPaymentsColRes as any)?.error ? (supplierPaymentsColRes as any)?.data?.data : null;
+    if (Array.isArray(spColData)) {
+      spColData.forEach((r: any) => {
+        if (r?.id) spMap.set(String(r.id), dbRowToSupplierPayment(r));
+      });
+    }
+    if (!(supplierPaymentsTableRes as any)?.error && Array.isArray((supplierPaymentsTableRes as any)?.data)) {
+      (supplierPaymentsTableRes as any).data.forEach((r: any) => {
+        if (r?.id) spMap.set(String(r.id), dbRowToSupplierPayment(r));
+      });
+    }
+    if (spMap.size > 0) {
+      result.supplierPayments = Array.from(spMap.values()).sort(
+        (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+      );
+    }
+
+    const ceMap = new Map<string, CashBookEntry>();
+    const ceColData = !(cashEntriesColRes as any)?.error ? (cashEntriesColRes as any)?.data?.data : null;
+    if (Array.isArray(ceColData)) {
+      ceColData.forEach((r: any) => {
+        if (r?.id) ceMap.set(String(r.id), dbRowToCashEntry(r));
+      });
+    }
+    if (!(cashEntriesTableRes as any)?.error && Array.isArray((cashEntriesTableRes as any)?.data)) {
+      (cashEntriesTableRes as any).data.forEach((r: any) => {
+        if (r?.id) ceMap.set(String(r.id), dbRowToCashEntry(r));
+      });
+    }
+    if (ceMap.size > 0) {
+      result.cashEntries = Array.from(ceMap.values()).sort(
+        (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+      );
     }
 
     return Object.keys(result).length > 0 ? result : null;

@@ -561,7 +561,7 @@ export const NewSaleCatalogModal: React.FC<NewSaleCatalogModalProps> = ({
                 const defaultRate = getProductDefaultPrice(prod);
                 const customRate = customRates[prod.id];
                 const currentRate = customRate !== undefined ? customRate : defaultRate;
-                const sTheme = sizeTheme(prod.volume, prod.name);
+                const sTheme = sizeTheme(prod.volume, prod.name, prod.pack);
                 const pTheme = packTheme(prod.pack, prod.name);
 
                 const userChoice = customSchemes[prod.id];
@@ -1075,7 +1075,7 @@ export const NewSaleCatalogModal: React.FC<NewSaleCatalogModalProps> = ({
                       const currentRate = customRate !== undefined ? customRate : defaultRate;
                       const isCustom = customRate !== undefined && customRate !== defaultRate;
 
-                      const sTheme = sizeTheme(prod.volume, prod.name);
+                      const sTheme = sizeTheme(prod.volume, prod.name, prod.pack);
                       const pTheme = packTheme(prod.pack, prod.name);
 
                       const userChoice = customSchemes[prod.id];
@@ -1118,7 +1118,7 @@ export const NewSaleCatalogModal: React.FC<NewSaleCatalogModalProps> = ({
                           }`}
                         >
                           <div className="flex items-start gap-3">
-                            <PackIcon pack={prod.pack} name={prod.name} className="mt-0.5" />
+                            <PackIcon pack={prod.pack} name={prod.name} volume={prod.volume} className="mt-0.5" />
                             <div className="min-w-0 flex-1">
                               <p className="font-bold text-[#0A1F44] text-sm leading-snug break-words">
                                 {prod.name}

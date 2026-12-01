@@ -1,9 +1,12 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { isChunkOrModuleError, reloadOnceForChunkError } from '../../utils/lazyWithRetry';
 
 interface Props {
   children: ReactNode;
   fallbackTitle?: string;
+  resetKey?: string | number | null;
+  onReset?: () => void;
 }
 
 interface State {
@@ -21,41 +24,27 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
+  public componentDidUpdate(prevProps: Props) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
+  }
+
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Uncaught error caught by ErrorBoundary:', error, errorInfo);
-    const msg = error?.message || String(error || '');
-    const isStaleHookOrChunk =
-      /Invalid hook call/i.test(msg) ||
-      /Cannot read properties of null \(reading 'useState'\)/i.test(msg) ||
-      /reading 'useState'/i.test(msg) ||
-      /reading 'useMemo'/i.test(msg) ||
-      /reading 'useReducer'/i.test(msg) ||
-      /Failed to fetch dynamically imported module/i.test(msg) ||
-      /Loading chunk/i.test(msg);
-
-    if (typeof window !== 'undefined' && isStaleHookOrChunk) {
-      const lastReload = Number(sessionStorage.getItem('last_chunk_reload') || '0');
-      const now = Date.now();
-      if (now - lastReload > 8000) {
-        sessionStorage.setItem('last_chunk_reload', String(now));
-        console.warn('[ErrorBoundary] Stale Vite bundle/hook instance detected. Reloading once to resync...');
-        window.location.reload();
-      }
+    if (isChunkOrModuleError(error)) {
+      reloadOnceForChunkError(error);
     }
   }
 
   private handleReset = () => {
     this.setState({ hasError: false, error: null });
+    this.props.onReset?.();
   };
 
   public render() {
     if (this.state.hasError) {
-      const isModuleFetchError =
-        this.state.error?.name === 'TypeError' ||
-        /Failed to fetch dynamically imported module/i.test(this.state.error?.message || '') ||
-        /Loading chunk/i.test(this.state.error?.message || '') ||
-        /Invalid hook call/i.test(this.state.error?.message || '') ||
-        /reading 'useState'/i.test(this.state.error?.message || '');
+      const isModuleFetchError = isChunkOrModuleError(this.state.error);
 
       return (
         <div className="p-4 sm:p-6 max-w-xl mx-auto my-8 bg-white border-2 border-rose-200 rounded-2xl shadow-lg text-slate-800">

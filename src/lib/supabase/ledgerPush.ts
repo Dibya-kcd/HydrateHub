@@ -8,6 +8,7 @@ import {
 } from "./client";
 import { changedOnlyClient, resilientSupabaseUpsert } from "./pushCache";
 import { pushPaymentsToSupabase } from "./payments";
+import { pushCashEntriesToSupabase, pushSupplierPaymentsToSupabase } from "./supplierPayablesAndCash";
 import {
   pushAuditSessionToSupabase,
   pushReconciliationTransactionToSupabase,
@@ -34,6 +35,7 @@ import type {
   AuditSession,
   Bill,
   BillingSettings,
+  CashBookEntry,
   GRN,
   InventoryBatch,
   OrganizationProfile,
@@ -45,6 +47,7 @@ import type {
   StockLedgerEntry,
   StockTransfer,
   SupplierCreditNote,
+  SupplierPayment,
   SupplierScheme,
   SupplierSchemeApplication,
   Trip,
@@ -173,6 +176,8 @@ export async function pushLedgerToSupabase(data: {
   auditSessions?: AuditSession[];
   reconciliationTransactions?: ReconciliationTransaction[];
   stockLedgerEntries?: StockLedgerEntry[];
+  supplierPayments?: SupplierPayment[];
+  cashEntries?: CashBookEntry[];
 }, options: { full?: boolean } = {}): Promise<SyncResult> {
   if (isServerProxyMode()) {
     const res = await proxyFetch<SyncResult>(
@@ -238,6 +243,8 @@ export async function pushLedgerToSupabase(data: {
     auditSessions: 0,
     reconciliationTransactions: 0,
     stockLedgerEntries: 0,
+    supplierPayments: 0,
+    cashEntries: 0,
   };
 
   // 1. Upsert Warehouses first to satisfy foreign key constraints in inventory_batches
@@ -618,6 +625,24 @@ export async function pushLedgerToSupabase(data: {
       pushedCount.payments = data.payments.length;
     } catch (e) {
       console.warn("Payments sync notice:", e);
+    }
+  }
+
+  // 14. Upsert Supplier Payments & Cash Book Entries
+  if (data.supplierPayments && data.supplierPayments.length > 0) {
+    try {
+      await pushSupplierPaymentsToSupabase(data.supplierPayments);
+      pushedCount.supplierPayments = data.supplierPayments.length;
+    } catch (e) {
+      console.warn("Supplier payments sync notice:", e);
+    }
+  }
+  if (data.cashEntries && data.cashEntries.length > 0) {
+    try {
+      await pushCashEntriesToSupabase(data.cashEntries);
+      pushedCount.cashEntries = data.cashEntries.length;
+    } catch (e) {
+      console.warn("Cash book sync notice:", e);
     }
   }
 

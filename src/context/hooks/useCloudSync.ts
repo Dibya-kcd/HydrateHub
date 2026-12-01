@@ -30,6 +30,7 @@ import type {
   AuthUser,
   Bill,
   BillingSettings,
+  CashBookEntry,
   Customer,
   GRN,
   InventoryBatch,
@@ -44,6 +45,7 @@ import type {
   StockLedgerEntry,
   StockTransfer,
   SupplierCreditNote,
+  SupplierPayment,
   SupplierScheme,
   SupplierSchemeApplication,
   Trip,
@@ -71,7 +73,10 @@ import {
   loadSupplierSchemes,
   loadTrips,
   loadWarehouses,
+  mergeCashEntryLists,
+  mergeSupplierPaymentLists,
   saveAuditSessions,
+  saveCashEntries,
   saveDailyVehicleTrip,
   saveGrns,
   saveInventory,
@@ -84,6 +89,7 @@ import {
   saveSchemes,
   saveStockLedgerEntries,
   saveSupplierCreditNotes,
+  saveSupplierPayments,
   saveSupplierSchemes,
   saveTrips,
   saveWarehouses,
@@ -188,6 +194,12 @@ export interface UseCloudSyncParams {
   setCustomers: React.Dispatch<React.SetStateAction<Customer[]>>;
   syncDeletionLog: () => Promise<Awaited<ReturnType<typeof pullDeletionLogFromSupabase>>>;
   refreshExpensesFromCloud: () => Promise<void>;
+  supplierPayments: SupplierPayment[];
+  setSupplierPayments: React.Dispatch<React.SetStateAction<SupplierPayment[]>>;
+  cashEntries: CashBookEntry[];
+  setCashEntries: React.Dispatch<React.SetStateAction<CashBookEntry[]>>;
+  refreshSupplierPaymentsFromCloud: () => Promise<void>;
+  refreshCashEntriesFromCloud: () => Promise<void>;
   reconcilePaymentsFromBills: (currentPayments: PaymentRecord[], billsList: Bill[]) => PaymentRecord[];
   productDeletionKey: (p: { id: number; name?: string }) => string;
 }
@@ -244,6 +256,12 @@ export function useCloudSync({
   setCustomers,
   syncDeletionLog,
   refreshExpensesFromCloud,
+  supplierPayments,
+  setSupplierPayments,
+  cashEntries,
+  setCashEntries,
+  refreshSupplierPaymentsFromCloud,
+  refreshCashEntriesFromCloud,
   reconcilePaymentsFromBills,
   productDeletionKey,
 }: UseCloudSyncParams) {
@@ -338,6 +356,8 @@ export function useCloudSync({
         supplierSchemes,
         supplierSchemeApplications,
         supplierCreditNotes,
+        supplierPayments,
+        cashEntries,
       }, { full: opts?.full === true });
       const nowStr = new Date().toLocaleTimeString();
       setSupabaseStatus((prev) => ({
@@ -957,6 +977,23 @@ export function useCloudSync({
             return merged;
           });
         }
+
+        if (currentRole !== "salesman") {
+          if (Array.isArray(remote.supplierPayments) && remote.supplierPayments.length > 0) {
+            setSupplierPayments((prev) => {
+              const merged = mergeSupplierPaymentLists(prev, remote.supplierPayments!);
+              saveSupplierPayments(merged).catch(() => {});
+              return merged;
+            });
+          }
+          if (Array.isArray(remote.cashEntries) && remote.cashEntries.length > 0) {
+            setCashEntries((prev) => {
+              const merged = mergeCashEntryLists(prev, remote.cashEntries!);
+              saveCashEntries(merged).catch(() => {});
+              return merged;
+            });
+          }
+        }
       } else {
         if (serverWarehouses && serverWarehouses.length > 0)
           setWarehouses(serverWarehouses as any);
@@ -1244,6 +1281,10 @@ export function useCloudSync({
               .catch(() => {});
           } else if (ev.topic === "expenses" && currentRole !== "salesman") {
             refreshExpensesFromCloud().catch(() => {});
+          } else if (ev.topic === "supplier_payments" && currentRole !== "salesman") {
+            refreshSupplierPaymentsFromCloud().catch(() => {});
+          } else if (ev.topic === "cash_entries" && currentRole !== "salesman") {
+            refreshCashEntriesFromCloud().catch(() => {});
           } else if (ev.topic === "schemes") {
             loadSchemes()
               .then((remote) => {

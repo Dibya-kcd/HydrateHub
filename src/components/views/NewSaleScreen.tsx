@@ -16,7 +16,7 @@ import { NewTripSheet, NewTripPayload } from './trips/NewTripSheet';
 import { useCreateTrip } from './trips/useCreateTrip';
 import { beatOfCustomer } from '../../utils/beats';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { applyCartSchemes, money } from '../../utils/billing';
+import { applyCartSchemes, billTotals, money } from '../../utils/billing';
 import { RichCustomerOption } from '../billing/CustomerPredictiveSearch';
 import { CustomerStep } from '../billing/CustomerStep';
 import { NewCustomerSheet } from '../billing/NewCustomerSheet';
@@ -76,6 +76,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     activePromoFor,
     billingSettings,
     orgProfile,
+    gstMode,
     setCart,
     getPreviousCustomPrice,
     setCustomProductPrice,
@@ -558,8 +559,23 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     });
   };
 
-  // Compute bill line items with custom rate, schemes, and tax via unified applyCartSchemes
-  const { lineItems, taxableAmount, cgstAmount, sgstAmount, totalTax, grandTotal, totalFreeQty, totalDiscount } = useMemo(() => {
+  const outputTaxOff = useMemo(
+    () => noOutputTax(resolveTaxRegime(orgProfile, saleDate)),
+    [orgProfile, saleDate],
+  );
+
+  // Compute bill line items with custom rate, schemes, and tax via unified applyCartSchemes + billTotals (parity with finalizeBill)
+  const {
+    lineItems,
+    taxableAmount,
+    cgstAmount,
+    sgstAmount,
+    totalTax,
+    roundOffAmount,
+    grandTotal,
+    totalFreeQty,
+    totalDiscount,
+  } = useMemo(() => {
     const pIds = Object.keys(selectedItems)
       .map(Number)
       .filter((id) => (selectedItems[id] || 0) > 0);
@@ -606,13 +622,47 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
       };
     });
 
-    return applyCartSchemes(rawLines, promotions, products, {
+    const schemeRes = applyCartSchemes(rawLines, promotions, products, {
       billType,
       itemOrder,
       autoAddMissingFreeLines: schemeMode !== 'none',
       disableAllSchemes: schemeMode === 'none' || billingSettings?.schemesEnabled === false,
       autoApply: schemeMode === 'auto' && billingSettings?.autoApplyPromotions !== false,
     });
+
+    const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const mix = cartTaxMix(schemeRes.lineItems, products);
+    const isGst = billType === 'tax_invoice' && !mix.allNonGst;
+    const activeGstMode = outputTaxOff || !isGst ? 'off' : (gstMode || 'inclusive');
+
+    if (mix.hasMixed && activeGstMode !== 'off') {
+      const gstTot = billTotals(mix.taxable, activeGstMode, 0);
+      const nonGstTot = billTotals(mix.nonGst, 'off', 0);
+      return {
+        lineItems: schemeRes.lineItems,
+        taxableAmount: r2(gstTot.subtotal + nonGstTot.subtotal),
+        cgstAmount: gstTot.cgst,
+        sgstAmount: gstTot.sgst,
+        totalTax: r2(gstTot.cgst + gstTot.sgst),
+        roundOffAmount: r2((gstTot.roundOff || 0) + (nonGstTot.roundOff || 0)),
+        grandTotal: r2(gstTot.total + nonGstTot.total),
+        totalFreeQty: schemeRes.totalFreeQty,
+        totalDiscount: schemeRes.totalDiscount,
+      };
+    }
+
+    const totals = billTotals(schemeRes.lineItems, activeGstMode, 0);
+    return {
+      lineItems: schemeRes.lineItems,
+      taxableAmount: totals.subtotal,
+      cgstAmount: totals.cgst,
+      sgstAmount: totals.sgst,
+      totalTax: r2(totals.cgst + totals.sgst),
+      roundOffAmount: totals.roundOff || 0,
+      grandTotal: totals.total,
+      totalFreeQty: schemeRes.totalFreeQty,
+      totalDiscount: schemeRes.totalDiscount,
+    };
   }, [
     selectedItems,
     itemOrder,
@@ -623,6 +673,8 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     billingSettings?.autoApplyPromotions,
     products,
     billType,
+    outputTaxOff,
+    gstMode,
     activePromoFor,
     promotions,
   ]);
@@ -647,13 +699,17 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
   const splitPreview = useMemo(() => {
     const gstLines = lineItems.filter((it) => !isLineNonGst(it, products));
     const nonGstLines = lineItems.filter((it) => isLineNonGst(it, products));
-    const gstTotal = Math.round(gstLines.reduce((s, it) => s + (Number(it.gross) || 0), 0) * 100) / 100;
-    const gstTax = Math.round(gstLines.reduce((s, it) => s + (Number(it.cgst) || 0) + (Number(it.sgst) || 0), 0) * 100) / 100;
-    const nonGstTotal = Math.round(nonGstLines.reduce((s, it) => s + (Number(it.amount ?? it.gross) || 0), 0) * 100) / 100;
+    const isGst = billType === 'tax_invoice' && !cartTaxStatus.allNonGst;
+    const gstModeToUse = outputTaxOff || !isGst ? 'off' : (gstMode || 'inclusive');
+    const gstTot = billTotals(gstLines, gstModeToUse, 0);
+    const nonGstTot = billTotals(nonGstLines, 'off', 0);
+    const gstTotal = gstTot.total;
+    const gstTax = Math.round((gstTot.cgst + gstTot.sgst) * 100) / 100;
+    const nonGstTotal = nonGstTot.total;
     const gstPaid = Math.round(Math.min(collectedAmountPreview, gstTotal) * 100) / 100;
     const nonGstPaid = Math.round(Math.min(Math.max(0, collectedAmountPreview - gstPaid), nonGstTotal) * 100) / 100;
     return { gstLines, nonGstLines, gstTotal, gstTax, nonGstTotal, gstPaid, nonGstPaid };
-  }, [lineItems, products, collectedAmountPreview]);
+  }, [lineItems, products, collectedAmountPreview, billType, cartTaxStatus.allNonGst, outputTaxOff, gstMode]);
 
   useEffect(() => {
     if (cartTaxStatus.allNonGst && billType === 'tax_invoice') {
@@ -839,6 +895,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
         totalCgst: cgstAmount,
         totalSgst: sgstAmount,
         totalTax: totalTax,
+        ...(Math.abs(roundOffAmount) >= 0.005 ? { roundOff: roundOffAmount } : {}),
         total: grandTotal,
         amountPaid: paidNum,
         paymentMode: effectivePaymentMode,
@@ -958,8 +1015,8 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     return Math.round(sum * 100) / 100;
   }, [lineItems, products]);
   const totalSavings = Math.round((totalDiscount + customPriceSavings) * 100) / 100;
-  // grandTotal is already after discounts, so subtotal − savings = grand total.
-  const subtotalBeforeSavings = Math.round((grandTotal + totalSavings) * 100) / 100;
+  // grandTotal is already after discounts & roundOff, so subtotalBeforeSavings - totalSavings + roundOffAmount = grandTotal.
+  const subtotalBeforeSavings = Math.round((grandTotal - roundOffAmount + totalSavings) * 100) / 100;
 
   // Payment cards drive the same paymentMode / paymentAmount that handleSaveBill already reads.
   const selectPayChoice = (choice: 'credit' | 'cash' | 'upi' | 'partial') => {
@@ -1394,6 +1451,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
           totalSavings={totalSavings}
           subtotalBeforeSavings={subtotalBeforeSavings}
           totalTax={totalTax}
+          roundOff={roundOffAmount}
           grandTotal={grandTotal}
           creditInfo={creditInfo}
           creditExceeded={creditExceeded}

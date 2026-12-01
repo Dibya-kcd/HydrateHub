@@ -721,7 +721,7 @@ export const ProductsPhoneView: React.FC<ProductsPhoneViewProps> = ({
                         </span>
                       )}
 
-                      <PackIcon pack={p.pack} name={p.name} />
+                      <PackIcon pack={p.pack} name={p.name} volume={p.volume} />
 
                       <div className="min-w-0 flex-1">
                         <div className="text-[13.5px] font-extrabold text-slate-900 leading-snug break-words">

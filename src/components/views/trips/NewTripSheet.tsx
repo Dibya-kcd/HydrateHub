@@ -719,7 +719,7 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
                       className="size-10 shrink-0 rounded-xl flex items-center justify-center"
                       style={{ background: 'var(--bg)' }}
                     >
-                      <PackIcon size="sm" pack={p.pack} name={p.name} />
+                      <PackIcon size="sm" pack={p.pack} name={p.name} volume={p.volume} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-[13.5px] font-bold leading-snug break-words" style={{ color: 'var(--text)' }}>
@@ -1038,7 +1038,7 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
         className={`rounded-xl p-3 space-y-2.5 ${on ? 'border-2 border-[var(--flow-accent)] bg-[var(--flow-accent-soft)]' : 'border border-gray-200 bg-white'}`}
       >
         <div className="flex items-start gap-2.5">
-          <PackIcon size="sm" pack={p.pack} name={p.name} className="mt-0.5" />
+          <PackIcon size="sm" pack={p.pack} name={p.name} volume={p.volume} className="mt-0.5" />
           <div className="min-w-0 flex-1">
             <div className="text-[15px] font-bold text-slate-900 leading-snug break-words">
               <OdiaName name={p.name} nameOr={p.nameOr} />

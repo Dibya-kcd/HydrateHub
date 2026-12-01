@@ -35,6 +35,11 @@ export interface AllocationResult {
   allocations: Allocation[];
   /** Part of the receipt that did not fit on any open invoice (advance / on-account). */
   advance: number;
+  /** Present when caller targeted a specific invoice that could not accept payment and fell back to oldest-first. */
+  skippedTarget?: {
+    billId: number;
+    reason: "missing" | "already_paid";
+  };
 }
 
 /**
@@ -54,14 +59,28 @@ export function allocateReceipt(
 ): AllocationResult {
   let remaining = round2(Number(amount) || 0);
   const allocations: Allocation[] = [];
-  if (remaining <= 0) return { allocations, advance: 0 };
 
   const ordered = [...bills].sort((a, b) =>
     a.date === b.date ? a.id - b.id : a.date > b.date ? 1 : -1,
   );
+  let skippedTarget: AllocationResult["skippedTarget"] | undefined;
   if (targetBillId != null) {
     const i = ordered.findIndex((b) => b.id === targetBillId);
-    if (i > 0) ordered.unshift(...ordered.splice(i, 1));
+    if (i < 0) {
+      skippedTarget = { billId: targetBillId, reason: "missing" };
+    } else if (billBalance(ordered[i]) <= 0.004) {
+      skippedTarget = { billId: targetBillId, reason: "already_paid" };
+    } else if (i > 0) {
+      ordered.unshift(...ordered.splice(i, 1));
+    }
+  }
+
+  if (remaining <= 0) {
+    return {
+      allocations,
+      advance: 0,
+      ...(skippedTarget ? { skippedTarget } : {}),
+    };
   }
 
   for (const b of ordered) {
@@ -72,7 +91,11 @@ export function allocateReceipt(
     allocations.push({ billId: b.id, amount: apply });
     remaining = round2(remaining - apply);
   }
-  return { allocations, advance: Math.max(0, remaining) };
+  return {
+    allocations,
+    advance: Math.max(0, remaining),
+    ...(skippedTarget ? { skippedTarget } : {}),
+  };
 }
 
 /** Build the journal rows for one receipt: one row per invoice, plus one advance row if needed. */

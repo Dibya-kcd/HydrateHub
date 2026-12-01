@@ -228,7 +228,7 @@ export const TripEditPhoneCompletedView: React.FC<TripEditPhoneCompletedViewProp
                       className="w-full flex items-center justify-between gap-2.5 text-left bg-transparent border-0 p-0 cursor-pointer min-h-[36px]"
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <PackIcon size="sm" pack={prod?.pack} name={nameOf(pid)} />
+                        <PackIcon size="sm" pack={prod?.pack} name={nameOf(pid)} volume={prod?.volume} />
                         <span className="text-[13.5px] font-bold truncate" style={{ color: 'var(--text)' }}>
                           <OdiaName name={nameOf(pid)} />
                         </span>

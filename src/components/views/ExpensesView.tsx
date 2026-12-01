@@ -106,6 +106,7 @@ export const ExpensesView: React.FC = () => {
     }));
     const names = new Set(list.map((c) => c.name.trim().toLowerCase()));
     (expenses || []).forEach((e) => {
+      if (!e) return;
       const n = (e.paidTo || "").trim();
       if (n && !names.has(n.toLowerCase())) {
         names.add(n.toLowerCase());
@@ -225,8 +226,10 @@ export const ExpensesView: React.FC = () => {
     const query = q.trim().toLowerCase();
     const weekStart = addDaysISO(today, -6);
     return (expenses || [])
+      .filter((e): e is BusinessExpenseRecord => Boolean(e))
       .filter((e) => {
-        const d = String(e.date).slice(0, 10);
+        const d = String(e.date || "").slice(0, 10);
+        const cat = e.category || "misc";
         if (period === "today" && d !== today) return false;
         if (period === "week" && (d < weekStart || d > today)) return false;
         if (period === "month" && d.slice(0, 7) !== today.slice(0, 7)) return false;
@@ -234,12 +237,12 @@ export const ExpensesView: React.FC = () => {
         const blob = [
           e.paidTo,
           e.note,
-          e.category,
-          catLabel(e.category),
-          EXPENSE_LABELS[e.category],
+          cat,
+          catLabel(cat),
+          EXPENSE_LABELS[cat],
           e.referenceNote,
           e.tripLabel,
-          String(e.amount),
+          String(e.amount ?? ""),
           d,
         ]
           .filter(Boolean)
@@ -247,12 +250,15 @@ export const ExpensesView: React.FC = () => {
           .toLowerCase();
         return blob.includes(query);
       })
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   }, [expenses, q, period, today]);
 
   const categoryChips = useMemo(() => {
     const m = new Map<string, number>();
-    for (const e of inPeriod) m.set(e.category, (m.get(e.category) || 0) + Math.max(0, Number(e.amount) || 0));
+    for (const e of inPeriod) {
+      const cat = e.category || "misc";
+      m.set(cat, (m.get(cat) || 0) + Math.max(0, Number(e.amount) || 0));
+    }
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
   }, [inPeriod]);
 
@@ -260,7 +266,7 @@ export const ExpensesView: React.FC = () => {
   const activeCat = catFilter !== "all" && !categoryChips.some(([k]) => k === catFilter) ? "all" : catFilter;
 
   const filtered = useMemo(
-    () => (activeCat === "all" ? inPeriod : inPeriod.filter((e) => e.category === activeCat)),
+    () => (activeCat === "all" ? inPeriod : inPeriod.filter((e) => (e.category || "misc") === activeCat)),
     [inPeriod, activeCat],
   );
 
@@ -270,8 +276,9 @@ export const ExpensesView: React.FC = () => {
     let ops = 0;
     for (const e of filtered) {
       const a = Math.max(0, Number(e.amount) || 0);
+      const cat = e.category || "misc";
       all += a;
-      if (PAY_CATEGORIES.includes(e.category)) pay += a;
+      if (PAY_CATEGORIES.includes(cat)) pay += a;
       else ops += a;
     }
     return { all, pay, ops, count: filtered.length };
@@ -280,14 +287,14 @@ export const ExpensesView: React.FC = () => {
   const groups = useMemo(() => {
     const m = new Map<string, { date: string; total: number; rows: BusinessExpenseRecord[] }>();
     for (const e of filtered) {
-      const d = String(e.date).slice(0, 10);
+      const d = String(e.date || "").slice(0, 10) || today;
       const g = m.get(d) || { date: d, total: 0, rows: [] };
       g.total += Math.max(0, Number(e.amount) || 0);
       g.rows.push(e);
       m.set(d, g);
     }
     return Array.from(m.values());
-  }, [filtered]);
+  }, [filtered, today]);
 
   const periodLabel = PERIODS.find((p) => p.id === period)?.label || "";
   const opsPct = totals.all > 0 ? Math.round((totals.ops / totals.all) * 100) : 0;

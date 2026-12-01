@@ -479,6 +479,7 @@ export function useTripActions({
           returned,
           draftReturned: {},
           status: "closed",
+          closedDate: todayISO(),
           shortageReasons: reasons,
           ...(cashHandedIn !== undefined ? { cashHandedIn: cashHandedIn ?? undefined } : {}),
           ...(cashShortBooked !== undefined
@@ -576,6 +577,7 @@ export function useTripActions({
     const updatedTrip = normalizeTrip({
       ...currentTrip,
       status: "out",
+      closedDate: undefined,
       returned: {},
       draftReturned: currentTrip.returned || {},
       shortageReasons: withdrawTripWriteOffs(currentTrip),
@@ -596,13 +598,19 @@ export function useTripActions({
     const base: Trip = reopening
       ? {
           ...updated,
+          closedDate: undefined,
           draftReturned:
             updated.returned && Object.keys(updated.returned).length > 0
               ? updated.returned
               : existing!.returned || {},
           shortageReasons: withdrawTripWriteOffs(existing!),
         }
-      : updated;
+      : updated.status === "closed" && !updated.closedDate
+        ? {
+            ...updated,
+            closedDate: existing?.closedDate || todayISO(),
+          }
+        : updated;
     const normalized = normalizeTrip({ ...base, updatedAt: new Date().toISOString() });
     setTrips((ts) =>
       ts.map((t) => (Number(t.id) === Number(normalized.id) ? normalized : t)),
