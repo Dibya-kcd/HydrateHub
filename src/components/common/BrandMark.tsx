@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
 /**
- * The HydroBoost "H" mark (transparent PNG in /public/logo-mark.png).
+ * The Drop water-drop mark (transparent PNG in /public/logo-mark.png; the full logo is /public/logo.png).
  * It sits on a white rounded tile so it reads on both the light app shell and the dark sign-in panel.
  * If the image cannot load (offline first run, blocked file) it falls back to the old lettered tile.
  * `letter` is only used by that fallback.
@@ -12,7 +12,7 @@ export const BrandMark: React.FC<{ letter?: string; className?: string }> = ({ l
   if (failed) {
     return (
       <div
-        className={`hh-brandmark rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center font-black text-white shadow-md shadow-blue-500/25 select-none shrink-0 ${className}`}
+        className={`hh-brandmark rounded-2xl bg-gradient-to-br from-violet-500 to-orange-400 flex items-center justify-center font-black text-white shadow-md shadow-violet-500/25 select-none shrink-0 ${className}`}
         aria-hidden="true"
       >
         {letter}
