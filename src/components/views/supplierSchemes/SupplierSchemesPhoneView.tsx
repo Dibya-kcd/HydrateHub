@@ -1,6 +1,8 @@
 import React from 'react';
 import { ChevronLeft, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { Bill, MonthlyIncentiveRow, Product, SupplierCreditNote, SupplierScheme, TabId } from '../../../types';
+import { Bill, GRN, MonthlyIncentiveRow, Product, SupplierCreditNote, SupplierScheme, TabId } from '../../../types';
+import { money } from '../../../utils/billing';
+import { normSupplierName } from '../../../utils/supplierLedger';
 import { computeEligibleMonthlySales, isClaimLinkedNote } from '../../../utils/supplierSchemes';
 import { formatCompactInr } from '../../../utils/crateTimeline';
 import { CnFilter, inr, SchemeFormState, TabKey, todayIso } from './supplierSchemesShared';
@@ -23,6 +25,7 @@ interface SupplierSchemesPhoneViewProps {
   usageByScheme: Map<string, { lines: number; freeCases: number; expected: number }>;
   monthlyReport: MonthlyIncentiveRow[];
   bills: Bill[];
+  grns: GRN[];
   supplierNames: string[];
   filteredProducts: Product[];
   activeSchemesCount: number;
@@ -48,6 +51,8 @@ interface SupplierSchemesPhoneViewProps {
   setReceiptNumber: React.Dispatch<React.SetStateAction<string>>;
   receiptDate: string;
   setReceiptDate: React.Dispatch<React.SetStateAction<string>>;
+  receiptGrnId: string;
+  setReceiptGrnId: React.Dispatch<React.SetStateAction<string>>;
   editingNote: SupplierCreditNote | null;
   setEditingNote: React.Dispatch<React.SetStateAction<SupplierCreditNote | null>>;
   editExpectedAmount: string;
@@ -58,6 +63,8 @@ interface SupplierSchemesPhoneViewProps {
   setEditCnNumber: React.Dispatch<React.SetStateAction<string>>;
   editCnDate: string;
   setEditCnDate: React.Dispatch<React.SetStateAction<string>>;
+  editCnGrnId: string;
+  setEditCnGrnId: React.Dispatch<React.SetStateAction<string>>;
   editCnNotes: string;
   setEditCnNotes: React.Dispatch<React.SetStateAction<string>>;
   deleteNoteConfirm: SupplierCreditNote | null;
@@ -98,6 +105,7 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
   usageByScheme,
   monthlyReport,
   bills,
+  grns,
   supplierNames,
   filteredProducts,
   activeSchemesCount,
@@ -123,6 +131,8 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
   setReceiptNumber,
   receiptDate,
   setReceiptDate,
+  receiptGrnId,
+  setReceiptGrnId,
   editingNote,
   setEditingNote,
   editExpectedAmount,
@@ -133,6 +143,8 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
   setEditCnNumber,
   editCnDate,
   setEditCnDate,
+  editCnGrnId,
+  setEditCnGrnId,
   editCnNotes,
   setEditCnNotes,
   deleteNoteConfirm,
@@ -154,6 +166,27 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
   updateSupplierCreditNote,
   deleteSupplierCreditNote,
 }) => {
+  const grnById = React.useMemo(
+    () => new Map((grns || []).map((g) => [String(g.id), g])),
+    [grns],
+  );
+  const formatGrnLabel = (grnId?: string) => {
+    if (!grnId) return '';
+    const g = grnById.get(String(grnId));
+    if (!g) return grnId;
+    return `${g.grnNumber || g.id}${g.invoiceNo ? ` (Inv ${g.invoiceNo})` : ''}`;
+  };
+  const grnsForSupplier = (supplierName: string) => {
+    const key = normSupplierName(supplierName);
+    return (grns || [])
+      .filter((g) => !key || normSupplierName(g.supplierName) === key)
+      .slice()
+      .sort((a, b) =>
+        String(b.inwardDate || b.invoiceDate || '').localeCompare(
+          String(a.inwardDate || a.invoiceDate || ''),
+        ),
+      );
+  };
   const [delSchemeReason, setDelSchemeReason] = React.useState('');
   const [delNoteReason, setDelNoteReason] = React.useState('');
   React.useEffect(() => {
@@ -474,15 +507,16 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
                 {visibleNotes.map((n) => {
                   const claim = isClaimLinkedNote(n);
                   const scheme = n.schemeId ? schemeById.get(n.schemeId) : undefined;
+                  const grnLabel = formatGrnLabel(n.grnId);
                   const outstanding = Math.max(0, n.expectedAmount - n.actualAmount);
                   const source = claim
-                    ? 'Expiry / damage claim'
+                    ? `Expiry / damage claim${grnLabel ? ` · ${grnLabel}` : ''}`
                     : scheme
-                      ? `${scheme.name}${n.period ? ` · ${n.period}` : ''}`
+                      ? `${scheme.name}${n.period ? ` · ${n.period}` : ''}${grnLabel ? ` · ${grnLabel}` : ''}`
                       : n.period
-                        ? `Incentive ${n.period}`
-                        : n.grnId
-                          ? `GRN ${n.grnId}`
+                        ? `Incentive ${n.period}${grnLabel ? ` · ${grnLabel}` : ''}`
+                        : grnLabel
+                          ? grnLabel
                           : 'Credit note';
                   const tagInfo =
                     n.status === 'settled'
@@ -1189,6 +1223,26 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
               />
             </div>
 
+            <div className="rt-in">
+              <label htmlFor="cn-grn-phone" className="rt-in__label">
+                LINKED INVOICE / GRN
+              </label>
+              <select
+                id="cn-grn-phone"
+                value={receiptGrnId}
+                onChange={(e) => setReceiptGrnId(e.target.value)}
+                className="rt-in__control"
+              >
+                <option value="">No GRN (Supplier account / general)</option>
+                {grnsForSupplier(receiptNote.supplierName).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.grnNumber || g.id}
+                    {g.invoiceNo ? ` · Inv ${g.invoiceNo}` : ''} · {g.inwardDate || g.invoiceDate || ''} · ₹{money(Number(g.grandTotal) || 0)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <p className="text-[12px] text-[var(--text-2)] px-1 leading-relaxed">
               If a credit note needs to be re-opened, use{' '}
               <button
@@ -1291,6 +1345,26 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
                   className="rt-in__control"
                 />
               </div>
+            </div>
+
+            <div className="rt-in">
+              <label htmlFor="ecn-grn-phone" className="rt-in__label">
+                LINKED INVOICE / GRN
+              </label>
+              <select
+                id="ecn-grn-phone"
+                value={editCnGrnId}
+                onChange={(e) => setEditCnGrnId(e.target.value)}
+                className="rt-in__control"
+              >
+                <option value="">No GRN (Supplier account / general)</option>
+                {grnsForSupplier(editingNote.supplierName).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.grnNumber || g.id}
+                    {g.invoiceNo ? ` · Inv ${g.invoiceNo}` : ''} · {g.inwardDate || g.invoiceDate || ''} · ₹{money(Number(g.grandTotal) || 0)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {Number(editActualAmount) > 0 && (

@@ -6,6 +6,7 @@ import {
 } from "./client";
 import { dbRowToAudit, dbRowToPayment } from "./payments";
 import { dbRowToCashEntry, dbRowToSupplierPayment } from "./supplierPayablesAndCash";
+import { pullDeletionLogFromSupabase, type DeletionRecord } from "./tombstonesAndSync";
 import { fetchRowIfChanged, fetchTableDelta } from "../tableDelta";
 import { CATS, INIT_WAREHOUSES } from "../../constants/initialData";
 import {
@@ -111,6 +112,7 @@ export async function pullLedgerFromSupabase(): Promise<{
       supplierPaymentsColRes,
       cashEntriesTableRes,
       cashEntriesColRes,
+      deletionLog,
     ] = await Promise.all([
       client.from("warehouses").select("*").order("name", { ascending: true }),
       fetchTableDelta(client, { table: "products", idCol: "id", cursorCol: "updated_at", orderCol: "id", ascending: true }),
@@ -151,6 +153,7 @@ export async function pullLedgerFromSupabase(): Promise<{
       fetchRowIfChanged(client, "app_collections", "key", "supplier_payments").catch(() => ({ data: null, error: true })),
       fetchTableDelta(client, { table: "cash_entries", idCol: "id", cursorCol: "updated_at", orderCol: "date", ascending: false }).catch(() => ({ data: null, error: true })),
       fetchRowIfChanged(client, "app_collections", "key", "cash_entries").catch(() => ({ data: null, error: true })),
+      pullDeletionLogFromSupabase().catch(() => [] as DeletionRecord[]),
     ]);
 
     const result: any = {};
@@ -752,23 +755,25 @@ export async function pullLedgerFromSupabase(): Promise<{
       creditNotesRes.data &&
       creditNotesRes.data.length > 0
     ) {
-      result.supplierCreditNotes = creditNotesRes.data.map((r: any) => ({
-        id: String(r.id),
-        supplierName: r.supplier_name,
-        schemeId: r.scheme_id || undefined,
-        grnId: r.grn_id || undefined,
-        productId: r.product_id ? Number(r.product_id) : undefined,
-        period: r.period || undefined,
-        creditNoteNumber: r.credit_note_number || undefined,
-        creditNoteDate: r.credit_note_date || undefined,
-        expectedAmount: Number(r.expected_amount) || 0,
-        actualAmount: Number(r.actual_amount) || 0,
-        status: r.status,
-        attachmentRef: r.attachment_ref || undefined,
-        notes: r.notes || "",
-        createdAt: r.created_at,
-        updatedAt: r.updated_at,
-      }));
+      result.supplierCreditNotes = creditNotesRes.data
+        .filter((r: any) => String(r.id) !== "scn_mun0c32l27o8")
+        .map((r: any) => ({
+          id: String(r.id),
+          supplierName: r.supplier_name,
+          schemeId: r.scheme_id || undefined,
+          grnId: r.grn_id || undefined,
+          productId: r.product_id ? Number(r.product_id) : undefined,
+          period: r.period || undefined,
+          creditNoteNumber: r.credit_note_number || undefined,
+          creditNoteDate: r.credit_note_date || undefined,
+          expectedAmount: Number(r.expected_amount) || 0,
+          actualAmount: Number(r.actual_amount) || 0,
+          status: r.status,
+          attachmentRef: r.attachment_ref || undefined,
+          notes: r.notes || "",
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }));
     }
 
     if (!schemesRes.error && schemesRes.data && schemesRes.data.length > 0) {
@@ -799,19 +804,30 @@ export async function pullLedgerFromSupabase(): Promise<{
       }));
     }
 
+    const deletedSpIds = new Set(
+      deletionLog
+        .filter((r) => r.kind === "supplier_payment")
+        .map((r) => String(r.id)),
+    );
     const spMap = new Map<string, SupplierPayment>();
     const spColData = !(supplierPaymentsColRes as any)?.error ? (supplierPaymentsColRes as any)?.data?.data : null;
     if (Array.isArray(spColData)) {
       spColData.forEach((r: any) => {
-        if (r?.id) spMap.set(String(r.id), dbRowToSupplierPayment(r));
+        if (r?.id && !deletedSpIds.has(String(r.id))) {
+          spMap.set(String(r.id), dbRowToSupplierPayment(r));
+        }
       });
     }
     if (!(supplierPaymentsTableRes as any)?.error && Array.isArray((supplierPaymentsTableRes as any)?.data)) {
       (supplierPaymentsTableRes as any).data.forEach((r: any) => {
-        if (r?.id) spMap.set(String(r.id), dbRowToSupplierPayment(r));
+        if (r?.id && !deletedSpIds.has(String(r.id))) {
+          spMap.set(String(r.id), dbRowToSupplierPayment(r));
+        }
       });
     }
-    if (spMap.size > 0) {
+    const spWasFetched =
+      !(supplierPaymentsColRes as any)?.error || !(supplierPaymentsTableRes as any)?.error;
+    if (spMap.size > 0 || (spWasFetched && deletedSpIds.size > 0)) {
       result.supplierPayments = Array.from(spMap.values()).sort(
         (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
       );

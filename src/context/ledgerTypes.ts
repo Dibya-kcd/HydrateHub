@@ -21,6 +21,8 @@ import type {
   CashAccount,
   CashBookEntry,
   CashBookKind,
+  CashBoxEntry,
+  CashBoxSourceType,
   CategoryKey,
   Customer,
   DemoPresetId,
@@ -280,6 +282,7 @@ export interface LedgerContextType {
       actualAmount: number;
       creditNoteNumber?: string;
       creditNoteDate?: string;
+      grnId?: string;
       attachmentRef?: string;
       notes?: string;
     },
@@ -308,6 +311,14 @@ export interface LedgerContextType {
     paymentId: string,
     reason?: string,
   ) => { ok: true; reversal: SupplierPayment } | { ok: false; error: string };
+  deleteSupplierPayment: (
+    paymentId: string,
+    reason?: string,
+  ) => { ok: true; deleted: SupplierPayment[] } | { ok: false; error: string };
+  deleteSupplierPaymentsForSupplier: (
+    supplierName: string,
+    reason?: string,
+  ) => { ok: true; deleted: SupplierPayment[] } | { ok: false; error: string };
   cashEntries: CashBookEntry[];
   addCashBookEntry: (input: {
     date: string;
@@ -320,6 +331,23 @@ export interface LedgerContextType {
     entryId: string,
     reason?: string,
   ) => { ok: true; reversal: CashBookEntry } | { ok: false; error: string };
+  cashBoxEntries: CashBoxEntry[];
+  addCashBoxEntry: (input: {
+    date: string;
+    sourceType: CashBoxSourceType;
+    salesmanId?: string;
+    sourceName: string;
+    amount: number;
+    note?: string;
+  }) => { ok: true; entry: CashBoxEntry } | { ok: false; error: string };
+  updateCashBoxEntry: (
+    entryId: string,
+    patch: Partial<Omit<CashBoxEntry, "id" | "createdAt">>,
+  ) => { ok: true; entry: CashBoxEntry } | { ok: false; error: string };
+  deleteCashBoxEntry: (
+    entryId: string,
+    reason?: string,
+  ) => { ok: true } | { ok: false; error: string };
   addInventoryDisposition: (
     d: Omit<
       InventoryDisposition,

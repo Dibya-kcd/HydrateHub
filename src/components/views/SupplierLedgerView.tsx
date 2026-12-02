@@ -7,6 +7,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
@@ -44,9 +45,12 @@ export const SupplierLedgerView: React.FC = () => {
   const {
     grns,
     supplierPayments,
+    supplierCreditNotes,
     orgProfile,
     currentRole,
     reverseSupplierPayment,
+    deleteSupplierPayment,
+    deleteSupplierPaymentsForSupplier,
     setTab,
   } = useLedger();
 
@@ -59,16 +63,19 @@ export const SupplierLedgerView: React.FC = () => {
     amount?: number;
   } | null>(null);
   const [paymentToReverse, setPaymentToReverse] = useState<SupplierPayment | null>(null);
-  const [phoneDetailTab, setPhoneDetailTab] = useState<'grns' | 'payments'>('grns');
+  const [paymentToDelete, setPaymentToDelete] = useState<SupplierPayment | null>(null);
+  const [supplierToDeleteAll, setSupplierToDeleteAll] = useState<SupplierLedgerRow | null>(null);
+  const [phoneDetailTab, setPhoneDetailTab] = useState<'grns' | 'payments' | 'credits'>('grns');
 
   const ledger = useMemo(
     () =>
       computeSupplierLedger({
         grns,
         supplierPayments,
+        supplierCreditNotes,
         openingPosition: orgProfile,
       }),
-    [grns, supplierPayments, orgProfile],
+    [grns, supplierPayments, supplierCreditNotes, orgProfile],
   );
 
   const reversedIds = useMemo(
@@ -112,6 +119,29 @@ export const SupplierLedgerView: React.FC = () => {
     setPaymentToReverse(null);
   };
 
+  const handleDeletePayment = (p: SupplierPayment, reason?: string) => {
+    const res = deleteSupplierPayment(p.id, reason);
+    if (res.ok === false) {
+      notify('error' in res ? res.error : 'Could not delete supplier payment.', 'error');
+      return;
+    }
+    notify(`Deleted ₹${money(Math.abs(p.amount))} payment record for ${p.supplierName}`, 'success');
+    setPaymentToDelete(null);
+  };
+
+  const handleDeleteAllForSupplier = (s: SupplierLedgerRow, reason?: string) => {
+    const res = deleteSupplierPaymentsForSupplier(s.supplierName, reason);
+    if (res.ok === false) {
+      notify('error' in res ? res.error : 'Could not delete supplier payments.', 'error');
+      return;
+    }
+    notify(
+      `Cleared all ${res.deleted.length} payment record(s) for ${s.supplierName}. GRNs are now unpaid.`,
+      'success',
+    );
+    setSupplierToDeleteAll(null);
+  };
+
   const renderSupplierBalanceBadge = (s: SupplierLedgerRow) => {
     if (s.due > 0.004) {
       return (
@@ -141,7 +171,7 @@ export const SupplierLedgerView: React.FC = () => {
       variant="warning"
       title="Reverse Supplier Payment?"
       subtitle={`${paymentToReverse.supplierName} · ₹${money(Math.abs(paymentToReverse.amount))} (${paymentToReverse.mode.toUpperCase()})`}
-      message="Supplier payments are never deleted. Reversing adds a negative audit entry and restores the supplier / GRN due and cash/bank balance."
+      message="Reversing adds a negative audit entry and restores the supplier / GRN due and cash/bank balance."
       impactItems={[
         {
           label: 'Original Payment',
@@ -157,6 +187,56 @@ export const SupplierLedgerView: React.FC = () => {
       confirmIcon={<RotateCcw className="w-3.5 h-3.5" />}
       onConfirm={() => {}}
       onConfirmWithComment={(reason) => handleReversePayment(paymentToReverse, reason)}
+    />
+  );
+
+  const deletePaymentModal = paymentToDelete && (
+    <ConfirmModal
+      isOpen={true}
+      onClose={() => setPaymentToDelete(null)}
+      variant="danger"
+      title="Delete Supplier Payment?"
+      subtitle={`${paymentToDelete.supplierName} · ₹${money(Math.abs(paymentToDelete.amount))} (${paymentToDelete.mode.toUpperCase()})`}
+      message="Permanently removes this payment record (and any linked reversal), restores the GRN due, and removes the Cash/Bank Movement entry."
+      impactItems={[
+        {
+          label: `${paymentToDelete.date} · ${paymentToDelete.mode.toUpperCase()}`,
+          detail: paymentToDelete.grnId ? 'GRN-linked payment' : paymentToDelete.isAdvance ? 'Supplier advance' : 'On-account payment',
+          qtyChange: `₹${money(Math.abs(paymentToDelete.amount))}`,
+        },
+      ]}
+      rectificationPrompt="Reason for deletion *"
+      rectificationPlaceholder="e.g. Mistaken paid GRN, start from scratch, duplicate entry"
+      reasonPresets={['Start from scratch', 'Mistaken paid GRN', 'Duplicate entry', 'Wrong amount']}
+      commentMinLength={4}
+      confirmButtonLabel="Delete Permanently"
+      confirmIcon={<Trash2 className="w-3.5 h-3.5" />}
+      onConfirm={() => {}}
+      onConfirmWithComment={(reason) => handleDeletePayment(paymentToDelete, reason)}
+    />
+  );
+
+  const deleteAllForSupplierModal = supplierToDeleteAll && (
+    <ConfirmModal
+      isOpen={true}
+      onClose={() => setSupplierToDeleteAll(null)}
+      variant="danger"
+      title={`Delete All Payments for ${supplierToDeleteAll.supplierName}?`}
+      subtitle={`${supplierToDeleteAll.allPaymentsWithReversals.length} payment record(s) · ₹${money(supplierToDeleteAll.paidTotal)} net paid`}
+      message="Permanently deletes all payment records and Cash/Bank Movements for this supplier so you can start from scratch. All GRNs will return to Unpaid."
+      impactItems={supplierToDeleteAll.allPaymentsWithReversals.slice(0, 8).map((p) => ({
+        label: `${p.date} · ${p.mode.toUpperCase()}${p.grnId ? ' (GRN linked)' : ''}`,
+        detail: p.note || p.reference || undefined,
+        qtyChange: `₹${money(Math.abs(p.amount))}`,
+      }))}
+      rectificationPrompt="Reason for clearing all payments *"
+      rectificationPlaceholder="e.g. Start payment records from scratch"
+      reasonPresets={['Start from scratch', 'Re-enter GRN payments cleanly']}
+      commentMinLength={4}
+      confirmButtonLabel="Delete All & Start Fresh"
+      confirmIcon={<Trash2 className="w-3.5 h-3.5" />}
+      onConfirm={() => {}}
+      onConfirmWithComment={(reason) => handleDeleteAllForSupplier(supplierToDeleteAll, reason)}
     />
   );
 
@@ -222,6 +302,11 @@ export const SupplierLedgerView: React.FC = () => {
                 </div>
               </div>
             </div>
+            {ledger.totalCredited > 0.004 && (
+              <div className="text-[11.5px] font-bold text-teal-700 pt-1">
+                Settled Credit Notes deducted: −₹{money(ledger.totalCredited)}
+              </div>
+            )}
             {ledger.totalAdvancePool > 0.004 && (
               <div className="text-[11.5px] font-bold text-sky-700 pt-1">
                 Advance / Unallocated supplier credit: ₹{money(ledger.totalAdvancePool)}
@@ -309,6 +394,7 @@ export const SupplierLedgerView: React.FC = () => {
                     </div>
                     <div className="text-[12px] text-slate-500 truncate mt-0.5">
                       {s.grns.length} GRN{s.grns.length === 1 ? '' : 's'} · Paid ₹{money(s.paidTotal)}
+                      {s.creditedTotal > 0.004 ? ` · CN ₹${money(s.creditedTotal)}` : ''}
                     </div>
                   </div>
                   <div className="text-right shrink-0 flex items-center gap-1.5">
@@ -376,6 +462,12 @@ export const SupplierLedgerView: React.FC = () => {
                   <span className="text-slate-500">Total Paid</span>
                   <span className="font-bold tabular-nums text-emerald-700">₹{money(activeSupplier.paidTotal)}</span>
                 </div>
+                {activeSupplier.creditedTotal > 0.004 && (
+                  <div className="rt-ln">
+                    <span className="text-slate-500">Credits (CN)</span>
+                    <span className="font-bold tabular-nums text-teal-700">−₹{money(activeSupplier.creditedTotal)}</span>
+                  </div>
+                )}
                 <div className="rt-ln">
                   <span className="text-slate-500">Advance Credit</span>
                   <span className="font-bold tabular-nums text-sky-700">₹{money(activeSupplier.advancePool)}</span>
@@ -395,7 +487,7 @@ export const SupplierLedgerView: React.FC = () => {
                 <IndianRupee size={15} /> Record Payment to {activeSupplier.supplierName}
               </button>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid ${activeSupplier.settledCreditNotes.length > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
                 <button
                   type="button"
                   className="hh-set-seg2__btn"
@@ -412,6 +504,16 @@ export const SupplierLedgerView: React.FC = () => {
                 >
                   Payments ({activeSupplier.allPaymentsWithReversals.length})
                 </button>
+                {activeSupplier.settledCreditNotes.length > 0 && (
+                  <button
+                    type="button"
+                    className="hh-set-seg2__btn"
+                    aria-pressed={phoneDetailTab === 'credits'}
+                    onClick={() => setPhoneDetailTab('credits')}
+                  >
+                    CN ({activeSupplier.settledCreditNotes.length})
+                  </button>
+                )}
               </div>
 
               {phoneDetailTab === 'grns' ? (
@@ -435,12 +537,25 @@ export const SupplierLedgerView: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center justify-between text-slate-600">
+                        <div className="flex items-center justify-between text-slate-600 gap-2 flex-wrap">
                           <span>{row.grnDate}</span>
                           <span className="tabular-nums font-bold text-slate-900">
                             Total ₹{money(row.grandTotal)} · Paid ₹{money(row.paid)}
+                            {row.credited > 0.004 ? ` · CN −₹${money(row.credited)}` : ''}
                           </span>
                         </div>
+                        {row.linkedCreditNotes.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {row.linkedCreditNotes.map((cn) => (
+                              <span
+                                key={cn.id}
+                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[10.5px] font-bold tabular-nums"
+                              >
+                                CN {cn.creditNoteNumber || 'Settled'} · −₹{money(cn.actualAmount)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {!row.isPreOpening && row.due > 0.004 && (
                           <button
                             type="button"
@@ -460,8 +575,44 @@ export const SupplierLedgerView: React.FC = () => {
                     ))
                   )}
                 </div>
+              ) : phoneDetailTab === 'credits' ? (
+                <div className="space-y-2">
+                  {activeSupplier.settledCreditNotes.map((cn) => {
+                    const linkedGrn = cn.grnId ? ledger.grnById.get(String(cn.grnId)) : undefined;
+                    return (
+                      <div key={cn.id} className="rounded-xl border border-teal-200 bg-teal-50/40 p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">
+                            CN {cn.creditNoteNumber || 'Settled'}
+                          </span>
+                          <span className="font-black tabular-nums text-teal-700">
+                            −₹{money(cn.actualAmount)}
+                          </span>
+                        </div>
+                        <div className="text-slate-600">
+                          {cn.creditNoteDate || String(cn.updatedAt || cn.createdAt || '').slice(0, 10)}
+                          {linkedGrn
+                            ? ` · Applied to ${linkedGrn.grn.grnNumber || linkedGrn.grn.id}${linkedGrn.grn.invoiceNo ? ` (Inv ${linkedGrn.grn.invoiceNo})` : ''}`
+                            : ' · On Account (unlinked to GRN)'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="space-y-2">
+                  {activeSupplier.allPaymentsWithReversals.length > 0 && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setSupplierToDeleteAll(activeSupplier)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold text-[11px] cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                        Delete All Payments
+                      </button>
+                    </div>
+                  )}
                   {activeSupplier.allPaymentsWithReversals.length === 0 ? (
                     <p className="text-xs text-slate-500 py-3 text-center">No payments recorded yet.</p>
                   ) : (
@@ -495,7 +646,7 @@ export const SupplierLedgerView: React.FC = () => {
                               {[p.reference, p.note].filter(Boolean).join(' · ')}
                             </p>
                           )}
-                          <div className="flex items-center justify-between pt-1">
+                          <div className="flex items-center justify-between gap-2 pt-1">
                             {isRevRow ? (
                               <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold text-[11px]">
                                 Reversal Entry
@@ -505,19 +656,29 @@ export const SupplierLedgerView: React.FC = () => {
                                 Reversed
                               </span>
                             ) : (
-                              <>
-                                <span className="text-[11px] text-slate-400">
-                                  By {p.recordedBy || 'Admin'}
-                                </span>
+                              <span className="text-[11px] text-slate-400">
+                                By {p.recordedBy || 'Admin'}
+                              </span>
+                            )}
+                            <div className="flex items-center gap-1.5">
+                              {!isRevRow && !isReversedOrig && (
                                 <button
                                   type="button"
                                   onClick={() => setPaymentToReverse(p)}
-                                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold text-[11px] cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 font-bold text-[11px] cursor-pointer"
                                 >
                                   Reverse
                                 </button>
-                              </>
-                            )}
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setPaymentToDelete(p)}
+                                className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold text-[11px] cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Trash2 size={11} />
+                                Delete
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -537,6 +698,8 @@ export const SupplierLedgerView: React.FC = () => {
           initialAmount={payModal?.amount}
         />
         {reverseModal}
+        {deletePaymentModal}
+        {deleteAllForSupplierModal}
       </div>
     );
   }
@@ -596,6 +759,11 @@ export const SupplierLedgerView: React.FC = () => {
             <div className="mt-1 text-xl font-black tabular-nums text-emerald-800">
               ₹{money(ledger.totalPaid)}
             </div>
+            {ledger.totalCredited > 0.004 && (
+              <div className="text-[11px] font-bold text-teal-700 mt-0.5 tabular-nums">
+                + CN Credits: ₹{money(ledger.totalCredited)}
+              </div>
+            )}
           </div>
           <div data-card-tone="due" className="rounded-2xl border p-4 shadow-xs">
             <div className="text-xs font-bold uppercase tracking-wide text-rose-800">Still Due</div>
@@ -690,7 +858,7 @@ export const SupplierLedgerView: React.FC = () => {
                         </span>
                         {renderSupplierBalanceBadge(s)}
                       </div>
-                      <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs text-slate-600">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                         <div>
                           <span className="text-slate-400">Open:</span>{' '}
                           <span className="font-semibold tabular-nums">₹{money(s.openingDue)}</span>
@@ -703,6 +871,12 @@ export const SupplierLedgerView: React.FC = () => {
                           <span className="text-slate-400">Paid:</span>{' '}
                           <span className="font-semibold text-emerald-700 tabular-nums">₹{money(s.paidTotal)}</span>
                         </div>
+                        {s.creditedTotal > 0.004 && (
+                          <div>
+                            <span className="text-slate-400">CN:</span>{' '}
+                            <span className="font-semibold text-teal-700 tabular-nums">−₹{money(s.creditedTotal)}</span>
+                          </div>
+                        )}
                       </div>
                     </button>
 
@@ -779,7 +953,7 @@ export const SupplierLedgerView: React.FC = () => {
               </div>
 
               {/* Breakdown formula strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs bg-slate-50 rounded-2xl p-3 border border-slate-200/80">
+              <div className={`grid grid-cols-2 ${activeSupplier.creditedTotal > 0.004 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5 text-xs bg-slate-50 rounded-2xl p-3 border border-slate-200/80`}>
                 <div>
                   <div className="text-slate-500">Opening Due</div>
                   <div className="font-black text-sm tabular-nums">₹{money(activeSupplier.openingDue)}</div>
@@ -792,6 +966,12 @@ export const SupplierLedgerView: React.FC = () => {
                   <div className="text-slate-500">− Paid</div>
                   <div className="font-black text-sm tabular-nums text-emerald-700">₹{money(activeSupplier.paidTotal)}</div>
                 </div>
+                {activeSupplier.creditedTotal > 0.004 && (
+                  <div>
+                    <div className="text-slate-500">− Credits (CN)</div>
+                    <div className="font-black text-sm tabular-nums text-teal-700">₹{money(activeSupplier.creditedTotal)}</div>
+                  </div>
+                )}
                 <div>
                   <div className="text-slate-500">= Net Balance</div>
                   <div
@@ -843,8 +1023,21 @@ export const SupplierLedgerView: React.FC = () => {
                           </div>
                           <div className="text-slate-500 mt-0.5">
                             {row.grnDate} · Total ₹{money(row.grandTotal)} · Paid ₹{money(row.paid)}
+                            {row.credited > 0.004 ? ` · CN −₹${money(row.credited)}` : ''}
                             {row.overpaid > 0.004 ? ` · Overpaid +₹${money(row.overpaid)}` : ''}
                           </div>
+                          {row.linkedCreditNotes.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {row.linkedCreditNotes.map((cn) => (
+                                <span
+                                  key={cn.id}
+                                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold tabular-nums"
+                                >
+                                  CN {cn.creditNoteNumber || 'Settled'} · −₹{money(cn.actualAmount)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           {!row.isPreOpening && row.due > 0.004 && (
@@ -869,11 +1062,56 @@ export const SupplierLedgerView: React.FC = () => {
                 )}
               </div>
 
+              {/* Settled Credit Notes linked to this supplier */}
+              {activeSupplier.settledCreditNotes.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-teal-800">
+                    Settled Credit Notes ({activeSupplier.settledCreditNotes.length})
+                  </h3>
+                  <div className="rounded-2xl border border-teal-200/80 bg-teal-50/30 divide-y divide-teal-100 overflow-hidden">
+                    {activeSupplier.settledCreditNotes.map((cn) => {
+                      const linkedGrn = cn.grnId ? ledger.grnById.get(String(cn.grnId)) : undefined;
+                      return (
+                        <div key={cn.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900">
+                              CN {cn.creditNoteNumber || 'Settled'}
+                            </div>
+                            <div className="text-slate-600 mt-0.5">
+                              {cn.creditNoteDate || String(cn.updatedAt || cn.createdAt || '').slice(0, 10)}
+                              {linkedGrn
+                                ? ` · Applied to ${linkedGrn.grn.grnNumber || linkedGrn.grn.id}${linkedGrn.grn.invoiceNo ? ` (Inv ${linkedGrn.grn.invoiceNo})` : ''}`
+                                : ' · On Account (not linked to a specific GRN)'}
+                            </div>
+                          </div>
+                          <span className="text-sm font-black tabular-nums text-teal-700 shrink-0">
+                            −₹{money(cn.actualAmount)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Payment History */}
               <div className="space-y-2">
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-600">
-                  Supplier Payment History ({activeSupplier.allPaymentsWithReversals.length})
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-600">
+                    Supplier Payment History ({activeSupplier.allPaymentsWithReversals.length})
+                  </h3>
+                  {activeSupplier.allPaymentsWithReversals.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSupplierToDeleteAll(activeSupplier)}
+                      className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      title="Delete all payments for this supplier and start from scratch"
+                    >
+                      <Trash2 size={12} />
+                      Delete All Payments
+                    </button>
+                  )}
+                </div>
                 {activeSupplier.allPaymentsWithReversals.length === 0 ? (
                   <p className="text-xs text-slate-500 py-2">No supplier payments recorded yet.</p>
                 ) : (
@@ -916,7 +1154,7 @@ export const SupplierLedgerView: React.FC = () => {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
                             <span
                               className={`text-sm font-black tabular-nums ${
                                 p.amount < 0 ? 'text-rose-700' : 'text-emerald-700'
@@ -928,13 +1166,22 @@ export const SupplierLedgerView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setPaymentToReverse(p)}
-                                className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer inline-flex items-center gap-1"
+                                className="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer inline-flex items-center gap-1"
                                 title="Reverse this payment"
                               >
                                 <RotateCcw size={12} />
                                 Reverse
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setPaymentToDelete(p)}
+                              className="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer inline-flex items-center gap-1"
+                              title="Delete this payment record permanently"
+                            >
+                              <Trash2 size={12} />
+                              Delete
+                            </button>
                           </div>
                         </div>
                       );
@@ -955,6 +1202,8 @@ export const SupplierLedgerView: React.FC = () => {
         initialAmount={payModal?.amount}
       />
       {reverseModal}
+      {deletePaymentModal}
+      {deleteAllForSupplierModal}
     </div>
   );
 };

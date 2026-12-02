@@ -822,11 +822,17 @@ export function registerSyncAndActivityRoutes(
         }
         if (!isSalesman && !(spTableRes as any)?.error && Array.isArray((spTableRes as any)?.data)) {
           const spLocal = await getCollectionData("supplier_payments").catch(() => []);
+          const delRecsSp = await readListFresh("deleted_records").catch(() => []);
+          const deadSpIds = new Set(
+            (Array.isArray(delRecsSp) ? delRecsSp : [])
+              .filter((r: any) => r?.kind === "supplier_payment" && r?.id)
+              .map((r: any) => String(r.id)),
+          );
           const mergedSp = mergeNewestRowsById(
             Array.isArray(spLocal) ? spLocal.map(mapDbSupplierPaymentToApp) : [],
             (spTableRes as any).data.map(mapDbSupplierPaymentToApp),
-          );
-          if (mergedSp.length > 0) result.supplierPayments = mergedSp;
+          ).filter((p) => !deadSpIds.has(String(p.id)));
+          result.supplierPayments = mergedSp;
         }
 
         if (!isSalesman && !(ceTableRes as any)?.error && Array.isArray((ceTableRes as any)?.data)) {
@@ -868,7 +874,22 @@ export function registerSyncAndActivityRoutes(
         await maybeFillArr("stockLedgerEntries", "stock_ledger_entries");
         await maybeFillArr("supplierCreditNotes", "supplier_credit_notes");
         await maybeFillArr("supplierSchemes", "supplier_schemes");
-        await maybeFillArr("supplierPayments", "supplier_payments", (xs) => xs.map(mapDbSupplierPaymentToApp));
+        if (!Array.isArray(result.supplierPayments)) {
+          await maybeFillArr("supplierPayments", "supplier_payments", (xs) => xs.map(mapDbSupplierPaymentToApp));
+        }
+        if (Array.isArray(result.supplierPayments) && result.supplierPayments.length > 0) {
+          const delRecsSp2 = await readListFresh("deleted_records").catch(() => []);
+          const deadSp2 = new Set(
+            (Array.isArray(delRecsSp2) ? delRecsSp2 : [])
+              .filter((r: any) => r?.kind === "supplier_payment" && r?.id)
+              .map((r: any) => String(r.id)),
+          );
+          if (deadSp2.size > 0) {
+            result.supplierPayments = result.supplierPayments.filter(
+              (p: any) => !deadSp2.has(String(p?.id)),
+            );
+          }
+        }
         await maybeFillArr("cashEntries", "cash_entries", (xs) => xs.map(mapDbCashEntryToApp));
       }
       if (!result.orgProfile) {
@@ -966,10 +987,16 @@ export function registerSyncAndActivityRoutes(
       if (payments) await setCollectionData("payments", payments);
       if (incomingSupplierPayments) {
         const existingSp = await getCollectionData("supplier_payments").catch(() => []);
+        const delRecsPush = await readListFresh("deleted_records").catch(() => []);
+        const deadSpPush = new Set(
+          (Array.isArray(delRecsPush) ? delRecsPush : [])
+            .filter((r: any) => r?.kind === "supplier_payment" && r?.id)
+            .map((r: any) => String(r.id)),
+        );
         const mergedSp = mergeNewestRowsById(
           Array.isArray(existingSp) ? existingSp.map(mapDbSupplierPaymentToApp) : [],
           incomingSupplierPayments,
-        );
+        ).filter((p) => !deadSpPush.has(String(p.id)));
         await setCollectionData("supplier_payments", mergedSp);
       }
       if (incomingCashEntries) {

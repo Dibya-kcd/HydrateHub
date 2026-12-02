@@ -115,6 +115,7 @@ export {
   cashEntryToDbRow,
   dbRowToCashEntry,
   dbRowToSupplierPayment,
+  deleteSupplierPaymentsInSupabase,
   pushCashEntriesToSupabase,
   pushSupplierPaymentsToSupabase,
   supplierPaymentToDbRow,

@@ -1,11 +1,14 @@
 import React from 'react';
 import { Search } from 'lucide-react';
 import {
+  GRN,
   Product,
   SupplierCreditNote,
   SupplierIncentiveCalcMethod,
   SupplierSchemeType,
 } from '../../../types';
+import { money } from '../../../utils/billing';
+import { normSupplierName } from '../../../utils/supplierLedger';
 import { Button, ConfirmModal, Modal } from '../../ui';
 import { InfoTip } from '../../common/InfoTip';
 import {
@@ -28,6 +31,7 @@ interface SupplierSchemesModalsProps {
   setProductSearch: React.Dispatch<React.SetStateAction<string>>;
   supplierNames: string[];
   filteredProducts: Product[];
+  grns: GRN[];
   saveScheme: () => void;
   toggleProduct: (id: number) => void;
   receiptNote: SupplierCreditNote | null;
@@ -38,6 +42,8 @@ interface SupplierSchemesModalsProps {
   setReceiptNumber: React.Dispatch<React.SetStateAction<string>>;
   receiptDate: string;
   setReceiptDate: React.Dispatch<React.SetStateAction<string>>;
+  receiptGrnId: string;
+  setReceiptGrnId: React.Dispatch<React.SetStateAction<string>>;
   submitReceipt: () => void;
   editingNote: SupplierCreditNote | null;
   setEditingNote: React.Dispatch<React.SetStateAction<SupplierCreditNote | null>>;
@@ -49,6 +55,8 @@ interface SupplierSchemesModalsProps {
   setEditCnNumber: React.Dispatch<React.SetStateAction<string>>;
   editCnDate: string;
   setEditCnDate: React.Dispatch<React.SetStateAction<string>>;
+  editCnGrnId: string;
+  setEditCnGrnId: React.Dispatch<React.SetStateAction<string>>;
   editCnNotes: string;
   setEditCnNotes: React.Dispatch<React.SetStateAction<string>>;
   saveEditedNote: () => void;
@@ -71,6 +79,7 @@ export const SupplierSchemesModals: React.FC<SupplierSchemesModalsProps> = ({
   setProductSearch,
   supplierNames,
   filteredProducts,
+  grns,
   saveScheme,
   toggleProduct,
   receiptNote,
@@ -81,6 +90,8 @@ export const SupplierSchemesModals: React.FC<SupplierSchemesModalsProps> = ({
   setReceiptNumber,
   receiptDate,
   setReceiptDate,
+  receiptGrnId,
+  setReceiptGrnId,
   submitReceipt,
   editingNote,
   setEditingNote,
@@ -92,6 +103,8 @@ export const SupplierSchemesModals: React.FC<SupplierSchemesModalsProps> = ({
   setEditCnNumber,
   editCnDate,
   setEditCnDate,
+  editCnGrnId,
+  setEditCnGrnId,
   editCnNotes,
   setEditCnNotes,
   saveEditedNote,
@@ -102,6 +115,18 @@ export const SupplierSchemesModals: React.FC<SupplierSchemesModalsProps> = ({
   setDeleteNoteConfirm,
   deleteSupplierCreditNote,
 }) => {
+  const grnsForSupplier = (supplierName: string) => {
+    const key = normSupplierName(supplierName);
+    return (grns || [])
+      .filter((g) => !key || normSupplierName(g.supplierName) === key)
+      .slice()
+      .sort((a, b) =>
+        String(b.inwardDate || b.invoiceDate || '').localeCompare(
+          String(a.inwardDate || a.invoiceDate || ''),
+        ),
+      );
+  };
+
   return (
     <>
       {/* Create / Edit Scheme */}
@@ -364,6 +389,21 @@ export const SupplierSchemesModals: React.FC<SupplierSchemesModalsProps> = ({
                 <input type="date" className={inputCls} value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} />
               </Field>
             </div>
+            <Field
+              label="Linked Invoice / GRN"
+              infoTitle="Linked Invoice / GRN"
+              info="When this credit note settles, the received amount reduces the payable balance of the selected GRN in Supplier Ledger."
+            >
+              <select className={inputCls} value={receiptGrnId} onChange={(e) => setReceiptGrnId(e.target.value)}>
+                <option value="">No GRN (Supplier account / general)</option>
+                {grnsForSupplier(receiptNote.supplierName).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.grnNumber || g.id}
+                    {g.invoiceNo ? ` · Inv ${g.invoiceNo}` : ''} · {g.inwardDate || g.invoiceDate || ''} · ₹{money(Number(g.grandTotal) || 0)}
+                  </option>
+                ))}
+              </select>
+            </Field>
           </div>
         )}
       </Modal>
@@ -408,6 +448,22 @@ export const SupplierSchemesModals: React.FC<SupplierSchemesModalsProps> = ({
                 <input type="date" className={inputCls} value={editCnDate} onChange={(e) => setEditCnDate(e.target.value)} />
               </Field>
             </div>
+
+            <Field
+              label="Linked Invoice / GRN"
+              infoTitle="Linked Invoice / GRN"
+              info="Once settled, this credit note automatically deducts from the linked GRN's payable due in Supplier Ledger."
+            >
+              <select className={inputCls} value={editCnGrnId} onChange={(e) => setEditCnGrnId(e.target.value)}>
+                <option value="">No GRN (Supplier account / general)</option>
+                {grnsForSupplier(editingNote.supplierName).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.grnNumber || g.id}
+                    {g.invoiceNo ? ` · Inv ${g.invoiceNo}` : ''} · {g.inwardDate || g.invoiceDate || ''} · ₹{money(Number(g.grandTotal) || 0)}
+                  </option>
+                ))}
+              </select>
+            </Field>
 
             {Number(editActualAmount) > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2">

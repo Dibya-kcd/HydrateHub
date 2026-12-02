@@ -37,7 +37,7 @@ export const InventoryConsignmentsTab: React.FC<InventoryConsignmentsTabProps> =
   setIsBulkModalOpen,
   setGrnToDelete,
 }) => {
-  const { supplierPayments, orgProfile, currentRole } = useLedger();
+  const { supplierPayments, supplierCreditNotes, orgProfile, currentRole } = useLedger();
   const isAdmin = currentRole !== 'salesman';
   const [payModalTarget, setPayModalTarget] = useState<{
     supplierName: string;
@@ -50,9 +50,10 @@ export const InventoryConsignmentsTab: React.FC<InventoryConsignmentsTabProps> =
       computeSupplierLedger({
         grns,
         supplierPayments,
+        supplierCreditNotes,
         openingPosition: orgProfile,
       }),
-    [grns, supplierPayments, orgProfile],
+    [grns, supplierPayments, supplierCreditNotes, orgProfile],
   );
 
   const statusBadgeClass = (status: GrnPaymentStatus) => {
@@ -177,6 +178,11 @@ export const InventoryConsignmentsTab: React.FC<InventoryConsignmentsTabProps> =
                               Paid ₹{money(payable.paid)}
                             </div>
                           )}
+                          {payable && !payable.isPreOpening && payable.credited > 0.004 && (
+                            <div className="text-[11px] font-semibold text-teal-700 tabular-nums">
+                              CN −₹{money(payable.credited)}
+                            </div>
+                          )}
                         </div>
                       </div>
                       {idx === 0 && !isNew && !expanded && (
@@ -235,6 +241,11 @@ export const InventoryConsignmentsTab: React.FC<InventoryConsignmentsTabProps> =
                             <div className="text-[13px] font-bold text-slate-900 tabular-nums">₹{money(taxable)}</div>
                           </div>
                         </div>
+                        {payable && !payable.isPreOpening && payable.credited > 0.004 && (
+                          <div className="text-[11.5px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5">
+                            Credit Note Applied: −₹{money(payable.credited)}
+                          </div>
+                        )}
 
                         {(g.items || []).length > 0 && (
                           <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
@@ -433,7 +444,8 @@ export const InventoryConsignmentsTab: React.FC<InventoryConsignmentsTabProps> =
                             {grnLabel} · Inv {invLabel} · {dateLabel}
                             {payable && !payable.isPreOpening && (
                               <span className="ml-2 font-semibold">
-                                · Paid ₹{money(payable.paid)} · Due ₹{money(payable.due)}
+                                · Paid ₹{money(payable.paid)}
+                                {payable.credited > 0.004 ? ` · CN −₹${money(payable.credited)}` : ''} · Due ₹{money(payable.due)}
                                 {payable.overpaid > 0 ? ` (+₹${money(payable.overpaid)} adv)` : ''}
                               </span>
                             )}

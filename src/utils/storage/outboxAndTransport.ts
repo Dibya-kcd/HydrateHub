@@ -315,6 +315,7 @@ const STATIC_API_COLLECTIONS: Record<string, string> = {
     "supplier_scheme_applications",
   "/api/collections/supplier_credit_notes": "supplier_credit_notes",
   "/api/collections/business_expenses": "business_expenses",
+  "/api/collections/cash_box_entries": "cash_box_entries",
   "/api/collections/audit_sessions": "audit_sessions",
   "/api/collections/reconciliation_transactions": "reconciliation_transactions",
   "/api/collections/stock_ledger_entries": "stock_ledger_entries",

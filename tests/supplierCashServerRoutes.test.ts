@@ -294,6 +294,67 @@ test("Supplier payments & cash book Express routes + salesman isolation", async 
     assert.equal(ownerPull.data.cashEntries.length, 4);
     assert.equal(ownerPull.data.orgProfile?.openingCash, 15000);
     assert.equal(ownerPull.data.orgProfile?.supplierOpeningDues?.["Aqua Spring"], 22000);
+
+    // 5. Salesman blocked on supplier payment delete endpoints
+    assert.equal(
+      (await fetch(`${baseUrl}/api/supplier-payments/sp-seed-1`, { method: "DELETE", headers: salesmanHeaders })).status,
+      403,
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/supplier-payments/delete`, {
+          method: "POST",
+          headers: salesmanHeaders,
+          body: JSON.stringify({ supplierName: "Aqua Spring" }),
+        })
+      ).status,
+      403,
+    );
+
+    // 6. Delete single supplier payment removes both original & linked reversal and blocks PUT resurrection
+    const delSingle = await fetch(`${baseUrl}/api/supplier-payments/sp-new-1`, {
+      method: "DELETE",
+      headers: adminHeaders,
+      body: JSON.stringify({ reason: "Start from scratch" }),
+    });
+    assert.equal(delSingle.status, 200);
+    const delSingleJson = await delSingle.json();
+    assert.equal(delSingleJson.success, true);
+    assert.equal(delSingleJson.deletedIds.includes("sp-new-1"), true);
+    assert.equal(delSingleJson.remainingCount, 2); // sp-seed-1 and sp-put-1 remain
+
+    // Attempting to PUT the deleted ID back is ignored by tombstones
+    const resurrectPut = await fetch(`${baseUrl}/api/supplier-payments`, {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        supplierPayments: [
+          {
+            id: "sp-new-1",
+            supplierName: "Aqua Spring",
+            date: "2026-11-15",
+            amount: 2500.56,
+            mode: "upi",
+          },
+        ],
+      }),
+    });
+    assert.equal(resurrectPut.status, 200);
+    const resurrectJson = await resurrectPut.json();
+    assert.equal(resurrectJson.count, 2);
+    assert.equal(resurrectJson.data.some((p: any) => p.id === "sp-new-1"), false);
+
+    // 7. Delete all payments for a supplier via POST /api/supplier-payments/delete
+    const delBySupplier = await fetch(`${baseUrl}/api/supplier-payments/delete`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ supplierName: "Aqua Spring", reason: "Reset Aqua Spring" }),
+    });
+    assert.equal(delBySupplier.status, 200);
+    const delBySupplierJson = await delBySupplier.json();
+    assert.equal(delBySupplierJson.success, true);
+    assert.deepEqual(delBySupplierJson.deletedIds, ["sp-seed-1"]);
+    assert.equal(delBySupplierJson.remainingCount, 1); // only Blue Drop sp-put-1 remains
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

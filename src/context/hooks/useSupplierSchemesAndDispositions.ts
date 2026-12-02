@@ -206,6 +206,7 @@ export function useSupplierSchemesAndDispositions({
                 creditNoteNumber:
                   updated.creditNoteNumber || d.creditNoteNumber,
                 creditNoteDate: updated.creditNoteDate || d.creditNoteDate,
+                ...(updated.grnId !== undefined ? { grnId: updated.grnId || undefined } : {}),
                 updatedAt: new Date().toISOString(),
               };
               cloud(
@@ -290,6 +291,7 @@ export function useSupplierSchemesAndDispositions({
       actualAmount: number;
       creditNoteNumber?: string;
       creditNoteDate?: string;
+      grnId?: string;
       attachmentRef?: string;
       notes?: string;
     },
@@ -298,6 +300,7 @@ export function useSupplierSchemesAndDispositions({
       actualAmount: Math.max(0, Number(params.actualAmount) || 0),
       creditNoteNumber: params.creditNoteNumber,
       creditNoteDate: params.creditNoteDate,
+      ...(params.grnId !== undefined ? { grnId: params.grnId || undefined } : {}),
       attachmentRef: params.attachmentRef,
       notes: params.notes,
     });
@@ -569,6 +572,7 @@ export function useSupplierSchemesAndDispositions({
           actualAmount: amt,
           creditNoteNumber: normalizedCnNo || undefined,
           creditNoteDate: cnDate,
+          grnId: row.grnId || existing.grnId || undefined,
           notes: notePayload.notes,
           attachmentRef: notePayload.attachmentRef,
         });

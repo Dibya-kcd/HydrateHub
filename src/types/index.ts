@@ -1626,3 +1626,23 @@ export interface CashBookEntry {
   reversalOf?: string;
 }
 
+export type CashBoxSourceType = 'salesman' | 'other';
+
+/**
+ * Temporary manual cash-box tracking entry (cash periodically received from a salesman or other source).
+ * Stored separately and never alters Cash in Hand, Bank Balance, Bills, Trips, or Ledger balances.
+ */
+export interface CashBoxEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  sourceType: CashBoxSourceType;
+  salesmanId?: string;
+  sourceName: string;
+  /** Strictly positive amount received into the physical cash box. */
+  amount: number;
+  note?: string;
+  recordedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+

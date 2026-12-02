@@ -54,6 +54,7 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
   const {
     grns,
     supplierPayments,
+    supplierCreditNotes,
     orgProfile,
     palette,
     recordSupplierPayment,
@@ -88,9 +89,10 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
       computeSupplierLedger({
         grns,
         supplierPayments,
+        supplierCreditNotes,
         openingPosition: orgProfile,
       }),
-    [grns, supplierPayments, orgProfile],
+    [grns, supplierPayments, supplierCreditNotes, orgProfile],
   );
 
   const supplierOptions = useMemo(() => {
@@ -197,6 +199,7 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
       amount: numericAmount,
       grns: grns || [],
       supplierPayments: supplierPayments || [],
+      supplierCreditNotes: supplierCreditNotes || [],
       openingPosition: orgProfile,
       targetGrnId: allocMode === 'specific' && targetGrnId ? targetGrnId : undefined,
       asAdvanceOnly: allocMode === 'advance',
@@ -207,6 +210,7 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
     numericAmount,
     grns,
     supplierPayments,
+    supplierCreditNotes,
     orgProfile,
     allocMode,
     targetGrnId,
@@ -393,7 +397,7 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
                         : 'Settled'}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-slate-200/80 text-[11px]">
+                <div className={`grid grid-cols-2 ${selectedSupplier.creditedTotal > 0.004 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2 pt-1 border-t border-slate-200/80 text-[11px]`}>
                   <div>
                     <span className="text-slate-500 block">Opening Due</span>
                     <span className="font-bold tabular-nums text-slate-800">
@@ -412,6 +416,14 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
                       ₹{money(selectedSupplier.paidTotal)}
                     </span>
                   </div>
+                  {selectedSupplier.creditedTotal > 0.004 && (
+                    <div>
+                      <span className="text-slate-500 block">Credits (CN)</span>
+                      <span className="font-bold tabular-nums text-teal-700">
+                        −₹{money(selectedSupplier.creditedTotal)}
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <span className="text-slate-500 block">Advance Credit</span>
                     <span className="font-bold tabular-nums text-sky-700">
@@ -485,7 +497,8 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
                         <option value="">Choose a GRN...</option>
                         {unpaidGrns.map((r) => (
                           <option key={r.grn.id} value={r.grn.id}>
-                            {r.grn.grnNumber || r.grn.id} · Inv {r.grn.invoiceNo || '—'} · {r.grnDate} · Due ₹{money(r.due)}
+                            {r.grn.grnNumber || r.grn.id} · Inv {r.grn.invoiceNo || '—'} · {r.grnDate}
+                            {r.credited > 0.004 ? ` · CN -₹${money(r.credited)}` : ''} · Due ₹{money(r.due)}
                           </option>
                         ))}
                       </select>

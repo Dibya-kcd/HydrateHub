@@ -18,6 +18,7 @@ export const PAYMENT_TOMBSTONE_KEY = "payment_deleted_ids_v1";
 export const PAYMENT_AUDIT_KEY = "payment_audit_log_v1";
 export const CUSTOMER_TOMBSTONE_KEY = "customer_deleted_ids_v1";
 export const EXPENSE_TOMBSTONE_KEY = "expense_deleted_ids_v1";
+export const CASH_BOX_TOMBSTONE_KEY = "cash_box_deleted_ids_v1";
 export const BILL_TOMBSTONE_KEY = "bill_deleted_ids_v1";
 
 export function readExpenseTombstones(): Set<string> {
@@ -37,6 +38,30 @@ export function addExpenseTombstones(ids: string[]) {
     ids.forEach((id) => set.add(id));
     localStorage.setItem(
       EXPENSE_TOMBSTONE_KEY,
+      JSON.stringify(Array.from(set).slice(-20000)),
+    );
+  } catch {
+    /* storage unavailable: nothing to remember */
+  }
+}
+
+export function readCashBoxTombstones(): Set<string> {
+  try {
+    const raw = localStorage.getItem(CASH_BOX_TOMBSTONE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function addCashBoxTombstones(ids: string[]) {
+  if (!ids.length) return;
+  try {
+    const set = readCashBoxTombstones();
+    ids.forEach((id) => set.add(id));
+    localStorage.setItem(
+      CASH_BOX_TOMBSTONE_KEY,
       JSON.stringify(Array.from(set).slice(-20000)),
     );
   } catch {

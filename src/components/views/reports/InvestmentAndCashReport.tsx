@@ -69,6 +69,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
     salesmen,
     expenses,
     supplierPayments,
+    supplierCreditNotes,
     cashEntries,
     grns,
     products,
@@ -102,6 +103,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
         salesmen,
         expenses,
         supplierPayments,
+        supplierCreditNotes,
         cashEntries,
         grns,
         products,
@@ -118,6 +120,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
       salesmen,
       expenses,
       supplierPayments,
+      supplierCreditNotes,
       cashEntries,
       grns,
       products,
@@ -133,12 +136,13 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
       computeSupplierLedger({
         grns,
         supplierPayments,
+        supplierCreditNotes,
         openingPosition: orgProfile,
         asOfDate: periodEnd,
         periodStart,
         periodEnd,
       }),
-    [grns, supplierPayments, orgProfile, periodStart, periodEnd],
+    [grns, supplierPayments, supplierCreditNotes, orgProfile, periodStart, periodEnd],
   );
 
   // Drill-down datasets
@@ -151,6 +155,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
       supplierName: string;
       grandTotal: number;
       paid: number;
+      credited: number;
       due: number;
       status: string;
       stockPosted: boolean;
@@ -171,6 +176,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
           supplierName: sup.supplierName,
           grandTotal: r.grandTotal,
           paid: r.paid,
+          credited: r.credited,
           due: r.due,
           status: r.status,
           stockPosted: r.grn.stockPosted !== false,
@@ -306,6 +312,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
     ['Opening Owner Capital', summary.openingCapital, ''],
     ['Total Purchased (since opening)', summary.purchasedTotal, `In period: ${summary.purchasedInPeriod}`],
     ['Paid to Suppliers (since opening)', summary.paidToSuppliersTotal, `In period: ${summary.paidToSuppliersInPeriod}`],
+    ['Supplier Credit Notes Settled (since opening)', summary.creditedToSuppliersTotal, `In period: ${summary.creditedToSuppliersInPeriod}`],
     ['Still Due to Suppliers', summary.supplierPayables, `Advance pool: ${summary.supplierAdvances}`],
     ['Cash Deposited to Bank (period)', summary.cashDepositedToBankInPeriod, `Withdrawn: ${summary.cashWithdrawnFromBankInPeriod}`],
     ['Live Cash in Hand', summary.cashBalance, ''],
@@ -326,12 +333,13 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
       },
       {
         name: 'Supplier Payables',
-        header: ['Supplier', 'Opening Due (Rs)', 'Purchased (Rs)', 'Paid (Rs)', 'Due Now (Rs)', 'Advance (Rs)'],
+        header: ['Supplier', 'Opening Due (Rs)', 'Purchased (Rs)', 'Paid (Rs)', 'Credits CN (Rs)', 'Due Now (Rs)', 'Advance (Rs)'],
         rows: supplierLedger.suppliers.map((s) => [
           s.supplierName,
           s.openingDue,
           s.purchasedTotal,
           s.paidTotal,
+          s.creditedTotal,
           s.due,
           s.advance,
         ]),
@@ -340,6 +348,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
           supplierLedger.totalOpeningDue,
           supplierLedger.totalPurchased,
           supplierLedger.totalPaid,
+          supplierLedger.totalCredited,
           supplierLedger.totalDue,
           supplierLedger.totalAdvance,
         ],
@@ -370,12 +379,13 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
         },
         {
           title: 'Supplier Payables Breakdown',
-          header: ['Supplier', 'Opening', 'Purchased', 'Paid', 'Due Now'],
+          header: ['Supplier', 'Opening', 'Purchased', 'Paid', 'Credits (CN)', 'Due Now'],
           rows: supplierLedger.suppliers.map((s) => [
             s.supplierName,
             money(s.openingDue),
             money(s.purchasedTotal),
             money(s.paidTotal),
+            money(s.creditedTotal),
             money(s.due),
           ]),
           total: [
@@ -383,9 +393,10 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
             money(supplierLedger.totalOpeningDue),
             money(supplierLedger.totalPurchased),
             money(supplierLedger.totalPaid),
+            money(supplierLedger.totalCredited),
             money(supplierLedger.totalDue),
           ],
-          rightAlign: [1, 2, 3, 4],
+          rightAlign: [1, 2, 3, 4, 5],
         },
       ],
     });
@@ -450,7 +461,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
       case 'opening_balances':
         return 'Opening Balances';
       case 'cash_balance':
-        return 'Office Cash in Hand Ledger';
+        return 'Cash in Hand Ledger';
       case 'bank_balance':
         return 'Bank Balance Ledger';
       case 'stock_value':
@@ -816,7 +827,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
               {fmtRs(summary.cashBalance)}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              Opening {fmtRs(summary.openingCash)} · Office + trip hand-ins
+              Opening {fmtRs(summary.openingCash)} · Cash receipts &amp; bank withdrawals
             </div>
           </button>
 
@@ -883,7 +894,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
         {/* Period Flow Breakdown Line */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-600">
           <span>
-            Period flows ({periodLabel}): Office Cash Receipts {fmtRs(summary.customerCashIntoOfficeInPeriod)} · Bank Receipts{' '}
+            Period flows ({periodLabel}): Cash Receipts {fmtRs(summary.customerCashIntoOfficeInPeriod)} · Bank Receipts{' '}
             {fmtRs(summary.customerBankInPeriod)} · Cash Expenses {fmtRs(summary.expensesCashInPeriod)} · Bank Expenses{' '}
             {fmtRs(summary.expensesBankInPeriod)}
           </span>
@@ -916,8 +927,8 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
                   topic: 'cash_balance' as DrillTopic,
                   icon: Banknote,
                   tone: 'text-emerald-700 bg-emerald-50',
-                  label: 'Cash in Hand (Office + Trip Hand-ins)',
-                  sub: 'Opening cash + office cash & closed trip hand-ins - cash payouts',
+                  label: 'Cash in Hand',
+                  sub: 'Opening cash + customer cash receipts & bank withdrawals - cash payouts',
                   amount: summary.cashBalance,
                   amountClass: summary.cashBalance >= 0 ? 'text-emerald-700' : 'text-rose-700',
                 },
@@ -1159,7 +1170,8 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
                           <div className="text-right shrink-0">
                             <div className="font-extrabold text-slate-900 tabular-nums">{fmtRs(g.grandTotal)}</div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
-                              Paid {fmtRs(g.paid)} · {g.status}
+                              Paid {fmtRs(g.paid)}
+                              {g.credited > 0.004 ? ` · CN −${fmtRs(g.credited)}` : ''} · {g.status}
                             </div>
                           </div>
                         </div>
@@ -1239,6 +1251,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
                             <div className="font-bold text-slate-900 truncate">{s.supplierName}</div>
                             <div className="text-slate-500 truncate">
                               Open {fmtRs(s.openingDue)} + Bought {fmtRs(s.purchasedTotal)} − Paid {fmtRs(s.paidTotal)}
+                              {s.creditedTotal > 0.004 ? ` − CN ${fmtRs(s.creditedTotal)}` : ''}
                             </div>
                           </div>
                           <div className="text-right shrink-0">
@@ -1557,9 +1570,9 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
         >
           <ExplainBox tone="emerald" title={`Cash in Hand: ${fmtRs(summary.cashBalance)}`}>
             <p>
-              Opening cash + office customer cash + closed trip cash hand-ins &amp; recoveries + bank withdrawals +
-              owner capital (cash) − cash supplier payments − cash expenses − bank deposits − owner drawings (cash).
-              Open delivery trips do not enter office cash until closed.
+              Opening cash + customer cash receipts + bank withdrawals + owner capital (cash) − cash supplier payments
+              − cash expenses − bank deposits − owner drawings (cash). Trip cash hand-ins are symbolic only and not
+              linked to Cash Book.
             </p>
           </ExplainBox>
           <ExplainBox tone="slate" title={`Bank Balance: ${fmtRs(summary.bankBalance)}`}>
@@ -1571,7 +1584,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
           <ExplainBox tone="amber" title={`Supplier Due: ${fmtRs(summary.supplierPayables)}`}>
             <p>
               Supplier opening due + GRNs dated on/after opening date (including accounting-only no-stock GRNs) − live
-              supplier payments (linked or advance). Reversed entries are excluded automatically.
+              supplier payments (linked or advance) − settled supplier credit notes. Reversed entries are excluded automatically.
             </p>
           </ExplainBox>
           <ExplainBox tone="rose" title={`Net Business Position: ${fmtRs(summary.businessPosition)}`}>

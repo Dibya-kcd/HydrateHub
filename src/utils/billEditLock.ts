@@ -19,11 +19,18 @@ export function gstr1DueDate(billDate: string): string | null {
   return `${y}-${String(m).padStart(2, "0")}-11`;
 }
 
+/**
+ * Temporarily disabled so bills from previous months remain editable for quarterly GST filing.
+ * Flip to `true` to re-enable the GSTR-1 monthly cutoff lock (11th of the following month).
+ */
+export const GST_MONTH_EDIT_LOCK_ENABLED = false;
+
 /** Plain-language reason why this invoice can no longer be edited, or null when it still can. */
 export function billEditLockReason(
   bill: { date?: string; docNo?: string; id?: number },
   today: string,
-  allowOverride: boolean = (import.meta as any).env?.VITE_ALLOW_LOCKED_BILL_EDIT === "true",
+  allowOverride: boolean = !GST_MONTH_EDIT_LOCK_ENABLED ||
+    (import.meta as any).env?.VITE_ALLOW_LOCKED_BILL_EDIT === "true",
 ): string | null {
   if (allowOverride) return null;
   const due = gstr1DueDate(String(bill.date || ""));

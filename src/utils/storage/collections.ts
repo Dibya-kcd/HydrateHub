@@ -2,6 +2,7 @@ import {
   AuditSession,
   AuthUser,
   CashBookEntry,
+  CashBoxEntry,
   Customer,
   InventoryDisposition,
   PaymentRecord,
@@ -38,7 +39,7 @@ async function loadList<T>(
   cacheKey: string,
   opts?: {
     seenKind?: "bills" | "trips" | "customers" | "payments";
-    tombstoneKind?: "payment" | "customer";
+    tombstoneKind?: "payment" | "supplier_payment" | "customer";
   },
 ): Promise<T[]> {
   const raw = await fetchFromServer<T[]>(url);
@@ -409,27 +410,78 @@ export function mergeSupplierPaymentLists(
   );
 }
 
+const SUPPLIER_PAYMENT_TOMBSTONE_KEY = "deleted_supplier_payment_ids";
+
+export function readSupplierPaymentTombstones(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SUPPLIER_PAYMENT_TOMBSTONE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function addSupplierPaymentTombstones(ids: string[]): void {
+  const clean = ids.map((x) => String(x || "").trim()).filter(Boolean);
+  if (clean.length === 0) return;
+  try {
+    const set = readSupplierPaymentTombstones();
+    clean.forEach((id) => set.add(id));
+    localStorage.setItem(
+      SUPPLIER_PAYMENT_TOMBSTONE_KEY,
+      JSON.stringify(Array.from(set).slice(-5000)),
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function withoutDeletedSupplierPayments<T extends { id?: string }>(
+  list: T[],
+): T[] {
+  const dead = readSupplierPaymentTombstones();
+  if (dead.size === 0) return list;
+  return (list || []).filter((r) => !(r?.id && dead.has(String(r.id))));
+}
+
 export function loadCachedSupplierPayments(): SupplierPayment[] {
-  return readLocalCache<SupplierPayment[]>(STORAGE_KEYS.supplier_payments, []);
+  return withoutDeletedSupplierPayments(
+    readLocalCache<SupplierPayment[]>(STORAGE_KEYS.supplier_payments, []),
+  );
 }
 
 export async function loadSupplierPayments(): Promise<SupplierPayment[]> {
-  return loadList<SupplierPayment>(
+  const list = await loadList<SupplierPayment>(
     "/api/supplier-payments",
     STORAGE_KEYS.supplier_payments,
+    { tombstoneKind: "supplier_payment" },
   );
+  const filtered = withoutDeletedSupplierPayments(list);
+  if (filtered.length !== list.length) {
+    writeLocalCache(STORAGE_KEYS.supplier_payments, filtered);
+  }
+  return filtered;
 }
 
 export async function saveSupplierPayments(
   rows: SupplierPayment[],
 ): Promise<SupplierPayment[]> {
-  let merged = mergeSupplierPaymentLists(rows);
+  const localAlive = withoutDeletedSupplierPayments(rows);
+  let merged = mergeSupplierPaymentLists(localAlive);
   try {
     const server = await fetchFromServer<SupplierPayment[]>("/api/supplier-payments");
-    if (Array.isArray(server)) merged = mergeSupplierPaymentLists(server, rows);
+    if (Array.isArray(server)) {
+      merged = mergeSupplierPaymentLists(server, localAlive);
+    }
   } catch {
     /* keep local list */
   }
+  merged = await dropDeletedFromList(
+    "supplier_payment",
+    withoutDeletedSupplierPayments(merged),
+  );
   writeLocalCache(STORAGE_KEYS.supplier_payments, merged);
   postOrPutServer("/api/supplier-payments", "PUT", { supplierPayments: merged });
   return merged;
@@ -475,6 +527,56 @@ export async function saveCashEntries(
   }
   writeLocalCache(STORAGE_KEYS.cash_entries, merged);
   postOrPutServer("/api/cash-book", "PUT", { cashEntries: merged });
+  return merged;
+}
+
+export function mergeCashBoxEntryLists(
+  dead: Set<string>,
+  ...lists: CashBoxEntry[][]
+): CashBoxEntry[] {
+  const map = new Map<string, CashBoxEntry>();
+  for (const list of lists) {
+    for (const r of list || []) {
+      if (!r || !r.id || dead.has(String(r.id))) continue;
+      const cur = map.get(String(r.id));
+      if (!cur || stampOfDatedRow(r) >= stampOfDatedRow(cur)) {
+        map.set(String(r.id), r);
+      }
+    }
+  }
+  return Array.from(map.values()).sort(
+    (a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) ||
+      String(b.createdAt || "").localeCompare(String(a.createdAt || "")),
+  );
+}
+
+export function loadCachedCashBoxEntries(): CashBoxEntry[] {
+  return readLocalCache<CashBoxEntry[]>(STORAGE_KEYS.cash_box_entries, []);
+}
+
+export async function loadCashBoxEntries(): Promise<CashBoxEntry[]> {
+  return loadList<CashBoxEntry>(
+    "/api/collections/cash_box_entries",
+    STORAGE_KEYS.cash_box_entries,
+  );
+}
+
+export async function saveCashBoxEntries(
+  rows: CashBoxEntry[],
+  dead: Set<string> = new Set(),
+): Promise<CashBoxEntry[]> {
+  let merged = mergeCashBoxEntryLists(dead, rows);
+  try {
+    const server = await fetchFromServer<CashBoxEntry[]>(
+      "/api/collections/cash_box_entries",
+    );
+    if (Array.isArray(server)) merged = mergeCashBoxEntryLists(dead, server, rows);
+  } catch {
+    /* keep local list */
+  }
+  writeLocalCache(STORAGE_KEYS.cash_box_entries, merged);
+  postOrPutServer("/api/collections/cash_box_entries", "PUT", { data: merged });
   return merged;
 }
 

@@ -1,6 +1,7 @@
 import type {
   GRN,
   OrganizationProfile,
+  SupplierCreditNote,
   SupplierPayment,
   SupplierPaymentMode,
 } from '../types';
@@ -15,6 +16,58 @@ const dayOf = (s?: string | null): string => String(s || '').trim().slice(0, 10)
 
 export const grnEffectiveDate = (g: Pick<GRN, 'inwardDate' | 'invoiceDate' | 'createdAt'>): string =>
   dayOf(g.inwardDate || g.invoiceDate || g.createdAt);
+
+/** Known orphaned duplicate credit note record excluded during sync. */
+const LEGACY_DUPLICATE_CREDIT_NOTE_ID = 'scn_mun0c32l27o8';
+
+/** Returns true only when a credit note is marked settled and has a positive credited amount. */
+export const isSettledSupplierCreditNote = (
+  n?: Pick<SupplierCreditNote, 'id' | 'status' | 'actualAmount'> | null,
+): boolean => {
+  if (!n) return false;
+  if (String(n.id || '') === LEGACY_DUPLICATE_CREDIT_NOTE_ID) return false;
+  const status = String(n.status || '').trim().toLowerCase();
+  const amt = round2(Number(n.actualAmount) || 0);
+  return status === 'settled' && amt > 0.004;
+};
+
+/**
+ * Keeps only settled, positive-amount credit notes and deduplicates mirror/duplicate
+ * disposition or CN-number records so a single credit note never double-credits a GRN.
+ */
+export function settledSupplierCreditNotes(
+  notes: SupplierCreditNote[] | undefined | null,
+): SupplierCreditNote[] {
+  const dedup = new Map<string, SupplierCreditNote>();
+  for (const n of notes || []) {
+    if (!isSettledSupplierCreditNote(n)) continue;
+    const dispMatch = String(n.notes || '').match(/Linked disposition (disp_[a-z0-9]+)/i);
+    const cnNo = String(n.creditNoteNumber || '').trim().toLowerCase();
+    const supKey = normSupplierName(n.supplierName);
+    const key = dispMatch
+      ? `disp_${dispMatch[1].toLowerCase()}`
+      : cnNo
+        ? `cn_${supKey}_${cnNo}`
+        : String(n.id);
+    const prev = dedup.get(key);
+    if (!prev) {
+      dedup.set(key, n);
+      continue;
+    }
+    const nAmt = round2(Number(n.actualAmount) || 0);
+    const prevAmt = round2(Number(prev.actualAmount) || 0);
+    const preferNew =
+      (n.grnId && !prev.grnId) ||
+      nAmt > prevAmt ||
+      (nAmt === prevAmt && String(n.updatedAt || '') > String(prev.updatedAt || ''));
+    if (preferNew) dedup.set(key, n);
+  }
+  return Array.from(dedup.values());
+}
+
+export const creditNoteEffectiveDate = (
+  n: Pick<SupplierCreditNote, 'creditNoteDate' | 'updatedAt' | 'createdAt'>,
+): string => dayOf(n.creditNoteDate || n.updatedAt || n.createdAt);
 
 export const isSupplierPaymentReversal = (p: Pick<SupplierPayment, 'reversalOf'>): boolean =>
   Boolean(p?.reversalOf);
@@ -95,19 +148,23 @@ export interface GrnPayableRow {
   grnDate: string;
   supplierName: string;
   grandTotal: number;
-  /** Sum of live payments linked directly to this GRN. */
+  /** Sum of live cash/bank/UPI payments linked directly to this GRN. */
   paid: number;
+  /** Sum of settled supplier credit notes linked directly to this GRN. */
+  credited: number;
   /** Remaining due on this GRN (0 when Paid or Overpaid). */
   due: number;
-  /** Signed difference round2(grandTotal - paid). Negative when Overpaid. */
+  /** Signed difference round2(grandTotal - paid - credited). Negative when Overpaid. */
   rawDue: number;
-  /** Excess paid above current grandTotal (moved into supplier advance). */
+  /** Excess settled (paid + credited) above current grandTotal (moved into supplier advance). */
   overpaid: number;
   status: GrnPaymentStatus;
   /** True when dated strictly before openingDate (covered by openingDue). */
   isPreOpening: boolean;
   /** Live linked payments for this GRN. */
   linkedPayments: SupplierPayment[];
+  /** Settled credit notes linked directly to this GRN. */
+  linkedCreditNotes: SupplierCreditNote[];
 }
 
 export interface SupplierLedgerRow {
@@ -122,19 +179,26 @@ export interface SupplierLedgerRow {
   paidTotal: number;
   /** Sum of live payments within the active period (and on/after openingDate). */
   paidInPeriod: number;
-  /** Net due to supplier: max(0, openingDue + purchasedTotal - paidTotal). */
+  /** Sum of settled supplier credit notes on/after openingDate (up to asOfDate). */
+  creditedTotal: number;
+  /** Sum of settled supplier credit notes within the active period (and on/after openingDate). */
+  creditedInPeriod: number;
+  /** Net due to supplier: max(0, openingDue + purchasedTotal - paidTotal - creditedTotal). */
   due: number;
-  /** Net overall advance credit when paidTotal > openingDue + purchasedTotal. */
+  /** Net overall advance credit when paidTotal + creditedTotal > openingDue + purchasedTotal. */
   advance: number;
-  /** Total advance/unallocated credit sitting outside GRNs (unlinked advances + overpaid GRN excess). */
+  /** Total advance/unallocated credit sitting outside GRNs (unlinked advances + unlinked credits + overpaid GRN excess). */
   advancePool: number;
   /** Sum of live unlinked (grnId absent) payments on/after openingDate. */
   unlinkedAdvance: number;
-  /** Sum of excesses from Overpaid GRNs where paid > grandTotal after edits. */
+  /** Sum of settled credit notes not linked to a post-opening GRN. */
+  unlinkedCredit: number;
+  /** Sum of excesses from Overpaid GRNs where paid + credited > grandTotal. */
   overpaidExcess: number;
   grns: GrnPayableRow[];
   payments: SupplierPayment[];
   allPaymentsWithReversals: SupplierPayment[];
+  settledCreditNotes: SupplierCreditNote[];
 }
 
 export interface SupplierLedgerSummary {
@@ -145,6 +209,8 @@ export interface SupplierLedgerSummary {
   totalPurchasedInPeriod: number;
   totalPaid: number;
   totalPaidInPeriod: number;
+  totalCredited: number;
+  totalCreditedInPeriod: number;
   totalDue: number;
   totalAdvance: number;
   totalAdvancePool: number;
@@ -155,6 +221,7 @@ export interface SupplierLedgerSummary {
 export interface SupplierLedgerInput {
   grns?: GRN[] | null;
   supplierPayments?: SupplierPayment[] | null;
+  supplierCreditNotes?: SupplierCreditNote[] | null;
   openingPosition?: Pick<OrganizationProfile, 'openingDate' | 'supplierOpeningDues'> | null;
   /** Cutoff date for balances (inclusive, YYYY-MM-DD). Omit for all dates. */
   asOfDate?: string;
@@ -187,6 +254,7 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
 
   const allPayments = input.supplierPayments || [];
   const live = liveSupplierPayments(allPayments);
+  const settledNotes = settledSupplierCreditNotes(input.supplierCreditNotes);
 
   // Collect canonical display names and aggregate opening dues case-insensitively.
   const displayNames = new Map<string, string>();
@@ -208,8 +276,13 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
     const key = normSupplierName(p.supplierName);
     if (key && !displayNames.has(key)) displayNames.set(key, (p.supplierName || '').trim());
   }
+  for (const n of settledNotes) {
+    const key = normSupplierName(n.supplierName);
+    if (key && !displayNames.has(key)) displayNames.set(key, (n.supplierName || '').trim());
+  }
 
   const grnsBySupplier = new Map<string, GRN[]>();
+  const grnSupplierKeyById = new Map<string, string>();
   for (const g of input.grns || []) {
     const key = normSupplierName(g.supplierName);
     if (!key) continue;
@@ -218,6 +291,7 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
     const arr = grnsBySupplier.get(key) || [];
     arr.push(g);
     grnsBySupplier.set(key, arr);
+    grnSupplierKeyById.set(String(g.id), key);
   }
 
   const liveBySupplier = new Map<string, SupplierPayment[]>();
@@ -238,6 +312,26 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
     }
   }
 
+  const cnBySupplier = new Map<string, SupplierCreditNote[]>();
+  const cnByGrnId = new Map<string, SupplierCreditNote[]>();
+  for (const n of settledNotes) {
+    const nDate = creditNoteEffectiveDate(n);
+    if (!inAsOf(nDate)) continue;
+    const key =
+      (n.grnId && grnSupplierKeyById.get(String(n.grnId))) ||
+      normSupplierName(n.supplierName);
+    if (key) {
+      const arr = cnBySupplier.get(key) || [];
+      arr.push(n);
+      cnBySupplier.set(key, arr);
+    }
+    if (n.grnId) {
+      const garr = cnByGrnId.get(String(n.grnId)) || [];
+      garr.push(n);
+      cnByGrnId.set(String(n.grnId), garr);
+    }
+  }
+
   const allBySupplier = new Map<string, SupplierPayment[]>();
   for (const p of allPayments) {
     const key = normSupplierName(p.supplierName);
@@ -255,6 +349,8 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
   let totalPurchasedInPeriod = 0;
   let totalPaid = 0;
   let totalPaidInPeriod = 0;
+  let totalCredited = 0;
+  let totalCreditedInPeriod = 0;
   let totalDue = 0;
   let totalAdvance = 0;
   let totalAdvancePool = 0;
@@ -281,16 +377,22 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
         if (isPreOpening) return true;
         return onOrAfterOpening(dayOf(p.date || p.createdAt));
       });
+      const linkedCns = (cnByGrnId.get(String(g.id)) || []).filter((n) => {
+        if (isPreOpening) return true;
+        return onOrAfterOpening(creditNoteEffectiveDate(n));
+      });
       const paid = round2(linked.reduce((s, p) => s + round2(Number(p.amount) || 0), 0));
-      const rawDue = round2(grandTotal - paid);
-      const overpaid = paid > grandTotal + 0.004 ? round2(paid - grandTotal) : 0;
+      const credited = round2(linkedCns.reduce((s, n) => s + round2(Number(n.actualAmount) || 0), 0));
+      const settledOnGrn = round2(paid + credited);
+      const rawDue = round2(grandTotal - settledOnGrn);
+      const overpaid = settledOnGrn > grandTotal + 0.004 ? round2(settledOnGrn - grandTotal) : 0;
       const due = rawDue > 0.004 ? rawDue : 0;
       const status: GrnPaymentStatus =
         overpaid > 0.004
           ? 'Overpaid'
           : due <= 0.004
             ? 'Paid'
-            : paid > 0.004
+            : paid > 0.004 || credited > 0.004
               ? 'Partial'
               : 'Unpaid';
 
@@ -306,12 +408,14 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
         supplierName: displayName,
         grandTotal,
         paid,
+        credited,
         due,
         rawDue,
         overpaid,
         status,
         isPreOpening,
         linkedPayments: linked,
+        linkedCreditNotes: linkedCns,
       };
       grnRows.push(row);
       grnById.set(String(g.id), row);
@@ -335,15 +439,40 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
       const pDate = dayOf(p.date || p.createdAt);
       supPaid = round2(supPaid + amt);
       if (inPeriod(pDate)) supPaidInPeriod = round2(supPaidInPeriod + amt);
-      if (!p.grnId || p.isAdvance || !grnById.has(String(p.grnId))) {
+      const targetRow = p.grnId ? grnById.get(String(p.grnId)) : undefined;
+      if (!p.grnId || p.isAdvance || !targetRow || targetRow.isPreOpening) {
         supUnlinkedAdvance = round2(supUnlinkedAdvance + amt);
       }
     }
 
-    const netBalance = round2(openingDue + supPurchased - supPaid);
+    const supSettledCns = (cnBySupplier.get(key) || [])
+      .filter((n) => onOrAfterOpening(creditNoteEffectiveDate(n)))
+      .slice()
+      .sort((a, b) => {
+        const da = creditNoteEffectiveDate(a);
+        const db = creditNoteEffectiveDate(b);
+        if (da !== db) return db.localeCompare(da);
+        return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+      });
+
+    let supCredited = 0;
+    let supCreditedInPeriod = 0;
+    let supUnlinkedCredit = 0;
+    for (const n of supSettledCns) {
+      const amt = round2(Number(n.actualAmount) || 0);
+      const nDate = creditNoteEffectiveDate(n);
+      supCredited = round2(supCredited + amt);
+      if (inPeriod(nDate)) supCreditedInPeriod = round2(supCreditedInPeriod + amt);
+      const targetRow = n.grnId ? grnById.get(String(n.grnId)) : undefined;
+      if (!n.grnId || !targetRow || targetRow.isPreOpening) {
+        supUnlinkedCredit = round2(supUnlinkedCredit + amt);
+      }
+    }
+
+    const netBalance = round2(openingDue + supPurchased - supPaid - supCredited);
     const due = netBalance > 0.004 ? netBalance : 0;
     const advance = netBalance < -0.004 ? round2(-netBalance) : 0;
-    const advancePool = round2(supUnlinkedAdvance + supOverpaidExcess);
+    const advancePool = round2(supUnlinkedAdvance + supUnlinkedCredit + supOverpaidExcess);
 
     const allSupPayments = (allBySupplier.get(key) || []).slice().sort((a, b) => {
       const da = dayOf(a.date || a.createdAt);
@@ -360,14 +489,18 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
       purchasedInPeriod: supPurchasedInPeriod,
       paidTotal: supPaid,
       paidInPeriod: supPaidInPeriod,
+      creditedTotal: supCredited,
+      creditedInPeriod: supCreditedInPeriod,
       due,
       advance,
       advancePool,
       unlinkedAdvance: supUnlinkedAdvance,
+      unlinkedCredit: supUnlinkedCredit,
       overpaidExcess: supOverpaidExcess,
       grns: grnRows,
       payments: supLivePayments,
       allPaymentsWithReversals: allSupPayments,
+      settledCreditNotes: supSettledCns,
     });
 
     totalOpeningDue = round2(totalOpeningDue + openingDue);
@@ -375,6 +508,8 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
     totalPurchasedInPeriod = round2(totalPurchasedInPeriod + supPurchasedInPeriod);
     totalPaid = round2(totalPaid + supPaid);
     totalPaidInPeriod = round2(totalPaidInPeriod + supPaidInPeriod);
+    totalCredited = round2(totalCredited + supCredited);
+    totalCreditedInPeriod = round2(totalCreditedInPeriod + supCreditedInPeriod);
     totalDue = round2(totalDue + due);
     totalAdvance = round2(totalAdvance + advance);
     totalAdvancePool = round2(totalAdvancePool + advancePool);
@@ -393,6 +528,8 @@ export function computeSupplierLedger(input: SupplierLedgerInput): SupplierLedge
     totalPurchasedInPeriod,
     totalPaid,
     totalPaidInPeriod,
+    totalCredited,
+    totalCreditedInPeriod,
     totalDue,
     totalAdvance,
     totalAdvancePool,
@@ -428,6 +565,7 @@ export function previewSupplierPaymentAllocation(args: {
   amount: number;
   grns: GRN[];
   supplierPayments: SupplierPayment[];
+  supplierCreditNotes?: SupplierCreditNote[] | null;
   openingPosition?: Pick<OrganizationProfile, 'openingDate' | 'supplierOpeningDues'> | null;
   targetGrnId?: string;
   asAdvanceOnly?: boolean;
@@ -443,6 +581,7 @@ export function previewSupplierPaymentAllocation(args: {
   const ledger = computeSupplierLedger({
     grns: args.grns,
     supplierPayments: args.supplierPayments,
+    supplierCreditNotes: args.supplierCreditNotes,
     openingPosition: args.openingPosition,
   });
   const supplier = ledger.suppliers.find((s) => s.supplierKey === key);
@@ -508,6 +647,7 @@ export function buildSupplierPaymentRows(args: {
   recordedBy?: string;
   grns: GRN[];
   supplierPayments: SupplierPayment[];
+  supplierCreditNotes?: SupplierCreditNote[] | null;
   openingPosition?: Pick<OrganizationProfile, 'openingDate' | 'supplierOpeningDues'> | null;
   targetGrnId?: string;
   asAdvanceOnly?: boolean;
@@ -520,6 +660,7 @@ export function buildSupplierPaymentRows(args: {
     amount: args.amount,
     grns: args.grns,
     supplierPayments: args.supplierPayments,
+    supplierCreditNotes: args.supplierCreditNotes,
     openingPosition: args.openingPosition,
     targetGrnId: args.targetGrnId,
     asAdvanceOnly: args.asAdvanceOnly,

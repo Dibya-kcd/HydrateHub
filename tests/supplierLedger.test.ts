@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { GRN, OrganizationProfile, SupplierPayment } from '../src/types';
+import type { GRN, OrganizationProfile, SupplierCreditNote, SupplierPayment } from '../src/types';
 import {
   buildSupplierPaymentReversal,
   buildSupplierPaymentRows,
@@ -285,3 +285,125 @@ test('Scenario 7a: Paise rounding with round2 across multiple GRNs and partial p
   assert.equal(res.grnById.get('g2')!.due, round2(200.67 - 100.12));
   assert.equal(res.totalDue, 100.55);
 });
+
+test('Scenario 8: Settled credit note linked via grnId reduces GRN due, supplier net balance, and payment allocation', () => {
+  const g1 = makeGrn({
+    id: 'grn_mumqm9e6dxya',
+    grnNumber: 'GRN-2026-010',
+    supplierName: 'RADHIKA ENTERPRISES',
+    invoiceNo: '5',
+    inwardDate: '2026-09-26',
+    grandTotal: 141616.38,
+  });
+  const g2 = makeGrn({
+    id: 'grn_2',
+    grnNumber: 'GRN-2026-011',
+    supplierName: 'RADHIKA ENTERPRISES',
+    invoiceNo: '49/26-27',
+    inwardDate: '2026-10-16',
+    grandTotal: 10000,
+  });
+
+  const settledCn: SupplierCreditNote = {
+    id: 'scn_mun5g5yf09n2',
+    supplierName: 'RADHIKA ENTERPRISES',
+    grnId: 'grn_mumqm9e6dxya',
+    creditNoteNumber: '2/26-27',
+    creditNoteDate: '2026-09-28',
+    expectedAmount: 3996,
+    actualAmount: 3996,
+    status: 'settled',
+    notes: 'Linked disposition disp_mun04zc0l8oc',
+    createdAt: '2026-09-28T10:00:00.000Z',
+    updatedAt: '2026-09-28T10:00:00.000Z',
+  };
+
+  // Unsettled, zero-amount legacy, and known duplicate scn_mun0c32l27o8 must be ignored
+  const pendingCn: SupplierCreditNote = {
+    id: 'scn_pending',
+    supplierName: 'RADHIKA ENTERPRISES',
+    grnId: 'grn_2',
+    creditNoteNumber: '3/26-27',
+    expectedAmount: 1000,
+    actualAmount: 500,
+    status: 'partially_credited',
+    notes: '',
+    createdAt: '2026-10-18T10:00:00.000Z',
+    updatedAt: '2026-10-18T10:00:00.000Z',
+  };
+  const zeroLegacyCn: SupplierCreditNote = {
+    id: 'scn_mugr_zero',
+    supplierName: 'RADHIKA ENTERPRISES',
+    grnId: 'grn_2',
+    expectedAmount: 0,
+    actualAmount: 0,
+    status: 'Settled' as unknown as SupplierCreditNote['status'],
+    notes: '',
+    createdAt: '2026-10-18T10:00:00.000Z',
+    updatedAt: '2026-10-18T10:00:00.000Z',
+  };
+  const duplicateLegacyCn: SupplierCreditNote = {
+    ...settledCn,
+    id: 'scn_mun0c32l27o8',
+  };
+  const duplicateDispCn: SupplierCreditNote = {
+    ...settledCn,
+    id: 'scn_dup_2',
+  };
+
+  const ledger = computeSupplierLedger({
+    grns: [g1, g2],
+    supplierPayments: [],
+    supplierCreditNotes: [settledCn, pendingCn, zeroLegacyCn, duplicateLegacyCn, duplicateDispCn],
+  });
+
+  const g1Row = ledger.grnById.get('grn_mumqm9e6dxya')!;
+  assert.equal(g1Row.credited, 3996);
+  assert.equal(g1Row.due, 137620.38);
+  assert.equal(g1Row.status, 'Partial');
+  assert.equal(g1Row.linkedCreditNotes.length, 1);
+
+  const g2Row = ledger.grnById.get('grn_2')!;
+  assert.equal(g2Row.credited, 0);
+  assert.equal(g2Row.due, 10000);
+  assert.equal(g2Row.status, 'Unpaid');
+
+  assert.equal(ledger.totalCredited, 3996);
+  assert.equal(ledger.totalDue, round2(137620.38 + 10000));
+  assert.equal(ledger.suppliers[0].creditedTotal, 3996);
+  assert.equal(ledger.suppliers[0].settledCreditNotes.length, 1);
+
+  // Payment allocation respects reduced GRN due (only allocates remaining 137620.38 to g1, spillover goes to g2)
+  const preview = previewSupplierPaymentAllocation({
+    supplierName: 'RADHIKA ENTERPRISES',
+    amount: 140000,
+    grns: [g1, g2],
+    supplierPayments: [],
+    supplierCreditNotes: [settledCn],
+  });
+  assert.deepEqual(
+    preview.allocations.map((a) => ({ id: a.grnId, amt: a.amount })),
+    [
+      { id: 'grn_mumqm9e6dxya', amt: 137620.38 },
+      { id: 'grn_2', amt: 2379.62 },
+    ],
+  );
+  assert.equal(preview.advance, 0);
+
+  let seq = 0;
+  const rows = buildSupplierPaymentRows({
+    supplierName: 'RADHIKA ENTERPRISES',
+    amount: 140000,
+    date: '2026-10-20',
+    mode: 'bank',
+    grns: [g1, g2],
+    supplierPayments: [],
+    supplierCreditNotes: [settledCn],
+    nowIso: '2026-10-20T10:00:00.000Z',
+    newId: (tag) => `${tag}_${++seq}`,
+  });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].amount, 137620.38);
+  assert.equal(rows[1].amount, 2379.62);
+});
+

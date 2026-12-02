@@ -575,6 +575,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     currentUser: auth.currentUser,
     currentUserRef: auth.currentUserRef,
     grns,
+    supplierCreditNotes,
     orgProfile,
     notify,
   });
@@ -664,6 +665,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     setCashEntries: payablesCashApi.setCashEntries,
     refreshSupplierPaymentsFromCloud: payablesCashApi.refreshSupplierPaymentsFromCloud,
     refreshCashEntriesFromCloud: payablesCashApi.refreshCashEntriesFromCloud,
+    refreshCashBoxEntriesFromCloud: payablesCashApi.refreshCashBoxEntriesFromCloud,
     reconcilePaymentsFromBills: customerPayments.reconcilePaymentsFromBills,
     productDeletionKey,
   });
@@ -1263,6 +1265,40 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     return res;
   };
 
+  const deleteSupplierPaymentAudited: LedgerContextType["deleteSupplierPayment"] = (paymentId, reason) => {
+    const before = payablesCashApi.supplierPaymentsRef.current.find((p) => p.id === paymentId);
+    const res = payablesCashApi.deleteSupplierPayment(paymentId, reason);
+    if (res.ok && before) {
+      activityLogApi.recordActivity({
+        entityType: "supplier_payment",
+        entityId: paymentId,
+        entityLabel: `${before.supplierName} · ₹${before.amount}`,
+        action: "delete",
+        reason,
+        summary: `Deleted ${before.mode} supplier payment of ₹${before.amount} to ${before.supplierName}`,
+        before: { supplierName: before.supplierName, amount: before.amount, mode: before.mode, date: before.date },
+      });
+    }
+    return res;
+  };
+
+  const deleteSupplierPaymentsForSupplierAudited: LedgerContextType["deleteSupplierPaymentsForSupplier"] = (supplierName, reason) => {
+    const res = payablesCashApi.deleteSupplierPaymentsForSupplier(supplierName, reason);
+    if (res.ok) {
+      const totalAmt = res.deleted.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      activityLogApi.recordActivity({
+        entityType: "supplier_payment",
+        entityId: supplierName,
+        entityLabel: `${supplierName} · ${res.deleted.length} payment(s)`,
+        action: "delete",
+        reason,
+        summary: `Deleted all ${res.deleted.length} payment record(s) (net ₹${Math.round(totalAmt * 100) / 100}) for ${supplierName}`,
+        before: { supplierName, count: res.deleted.length, totalAmount: totalAmt },
+      });
+    }
+    return res;
+  };
+
   const addCashBookEntryAudited: LedgerContextType["addCashBookEntry"] = (input) => {
     const res = payablesCashApi.addCashBookEntry(input);
     if (res.ok) {
@@ -1730,9 +1766,15 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
         supplierPayments: payablesCashApi.supplierPayments,
         recordSupplierPayment: recordSupplierPaymentAudited,
         reverseSupplierPayment: reverseSupplierPaymentAudited,
+        deleteSupplierPayment: deleteSupplierPaymentAudited,
+        deleteSupplierPaymentsForSupplier: deleteSupplierPaymentsForSupplierAudited,
         cashEntries: payablesCashApi.cashEntries,
         addCashBookEntry: addCashBookEntryAudited,
         reverseCashBookEntry: reverseCashBookEntryAudited,
+        cashBoxEntries: payablesCashApi.cashBoxEntries,
+        addCashBoxEntry: payablesCashApi.addCashBoxEntry,
+        updateCashBoxEntry: payablesCashApi.updateCashBoxEntry,
+        deleteCashBoxEntry: payablesCashApi.deleteCashBoxEntry,
         addInventoryDisposition:
           supplierDispositionsActions.addInventoryDisposition,
         updateInventoryDisposition:

@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckCircle2, ExternalLink, FilePlus2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { MonthlyIncentiveRow, SupplierCreditNote, SupplierScheme } from '../../../types';
+import { GRN, MonthlyIncentiveRow, SupplierCreditNote, SupplierScheme } from '../../../types';
 import { isClaimLinkedNote } from '../../../utils/supplierSchemes';
 import {
   Badge,
@@ -29,6 +29,7 @@ interface SupplierSchemesTabsSectionProps {
   schemeById: Map<string, SupplierScheme>;
   usageByScheme: Map<string, { lines: number; freeCases: number; expected: number }>;
   monthlyReport: MonthlyIncentiveRow[];
+  grns: GRN[];
   openCreate: () => void;
   openEdit: (s: SupplierScheme) => void;
   openReceipt: (n: SupplierCreditNote) => void;
@@ -56,6 +57,7 @@ export const SupplierSchemesTabsSection: React.FC<SupplierSchemesTabsSectionProp
   schemeById,
   usageByScheme,
   monthlyReport,
+  grns,
   openCreate,
   openEdit,
   openReceipt,
@@ -70,6 +72,17 @@ export const SupplierSchemesTabsSection: React.FC<SupplierSchemesTabsSectionProp
   updateSupplierScheme,
   updateSupplierCreditNote,
 }) => {
+  const grnById = React.useMemo(
+    () => new Map((grns || []).map((g) => [String(g.id), g])),
+    [grns],
+  );
+  const formatGrnLabel = (grnId?: string) => {
+    if (!grnId) return '';
+    const g = grnById.get(String(grnId));
+    if (!g) return grnId;
+    return `${g.grnNumber || g.id}${g.invoiceNo ? ` (Inv ${g.invoiceNo})` : ''}`;
+  };
+
   return (
     <>
       {/* ------------------------------------------------------------------ */}
@@ -340,13 +353,19 @@ export const SupplierSchemesTabsSection: React.FC<SupplierSchemesTabsSectionProp
                     {visibleNotes.map((n) => {
                       const claim = isClaimLinkedNote(n);
                       const scheme = n.schemeId ? schemeById.get(n.schemeId) : undefined;
+                      const grnLabel = formatGrnLabel(n.grnId);
                       const outstanding = Math.max(0, n.expectedAmount - n.actualAmount);
                       return (
                         <TableRow key={n.id}>
                           <TableCell className="font-medium text-slate-900 min-w-[150px]">{n.supplierName}</TableCell>
                           <TableCell className="text-xs text-slate-600 min-w-[140px]">
-                            {claim ? 'Expiry / damage claim' : scheme?.name || (n.period ? `Incentive ${n.period}` : n.grnId || '—')}
+                            {claim ? 'Expiry / damage claim' : scheme?.name || (n.period ? `Incentive ${n.period}` : grnLabel || '—')}
                             {!claim && n.period && scheme ? ` · ${n.period}` : ''}
+                            {grnLabel && (claim || scheme || n.period) ? (
+                              <div className="text-[11px] text-teal-700 font-semibold mt-0.5">
+                                Linked: {grnLabel}
+                              </div>
+                            ) : null}
                           </TableCell>
                           <TableCell className="text-xs font-mono whitespace-nowrap text-slate-700">{n.creditNoteNumber || '—'}</TableCell>
                           <TableCell className="text-right whitespace-nowrap tabular-nums font-medium">{inr(n.expectedAmount)}</TableCell>
@@ -390,15 +409,16 @@ export const SupplierSchemesTabsSection: React.FC<SupplierSchemesTabsSectionProp
                 {visibleNotes.map((n) => {
                   const claim = isClaimLinkedNote(n);
                   const scheme = n.schemeId ? schemeById.get(n.schemeId) : undefined;
+                  const grnLabel = formatGrnLabel(n.grnId);
                   const outstanding = Math.max(0, n.expectedAmount - n.actualAmount);
                   const source = claim
-                    ? 'Expiry / damage claim'
+                    ? `Expiry / damage claim${grnLabel ? ` · ${grnLabel}` : ''}`
                     : scheme
-                    ? `${scheme.name}${n.period ? ` · ${n.period}` : ''}`
+                    ? `${scheme.name}${n.period ? ` · ${n.period}` : ''}${grnLabel ? ` · ${grnLabel}` : ''}`
                     : n.period
-                    ? `Incentive ${n.period}`
-                    : n.grnId
-                    ? `GRN ${n.grnId}`
+                    ? `Incentive ${n.period}${grnLabel ? ` · ${grnLabel}` : ''}`
+                    : grnLabel
+                    ? grnLabel
                     : 'Credit note';
                   const cnTone =
                     n.status === 'settled' ? 'received' : outstanding > 0 ? 'warning' : 'sales';

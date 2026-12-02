@@ -4,6 +4,7 @@ import { DEFAULT_BILLING_SETTINGS } from "../../constants/initialData";
 import { openSyncEventStream } from "../../lib/authFetch";
 import {
   clearSupabaseCustomConfig,
+  fetchInventoryDispositionsFromSupabase,
   getSupabaseClient,
   getSupabaseConfig,
   isServerProxyMode,
@@ -94,9 +95,9 @@ import {
   saveTrips,
   saveWarehouses,
   saveBillingSettings,
+  withoutDeletedSupplierPayments,
   type InventoryItem,
 } from "../../utils/storage";
-import { fetchInventoryDispositionsFromSupabase } from "../../lib/supabase";
 import {
   canCheckNow,
   createGateState,
@@ -200,6 +201,7 @@ export interface UseCloudSyncParams {
   setCashEntries: React.Dispatch<React.SetStateAction<CashBookEntry[]>>;
   refreshSupplierPaymentsFromCloud: () => Promise<void>;
   refreshCashEntriesFromCloud: () => Promise<void>;
+  refreshCashBoxEntriesFromCloud?: () => Promise<void>;
   reconcilePaymentsFromBills: (currentPayments: PaymentRecord[], billsList: Bill[]) => PaymentRecord[];
   productDeletionKey: (p: { id: number; name?: string }) => string;
 }
@@ -262,6 +264,7 @@ export function useCloudSync({
   setCashEntries,
   refreshSupplierPaymentsFromCloud,
   refreshCashEntriesFromCloud,
+  refreshCashBoxEntriesFromCloud,
   reconcilePaymentsFromBills,
   productDeletionKey,
 }: UseCloudSyncParams) {
@@ -788,8 +791,19 @@ export function useCloudSync({
             const map = new Map<string, PaymentRecord>();
             prev.forEach((p) => map.set(p.id, p));
             withoutDeletedPayments<PaymentRecord>(remote.payments!).forEach((p) => {
-              // Newest copy wins; a copy with the same stamp keeps what this device already has.
-              if (isNewerPayment(p, map.get(p.id))) map.set(p.id, p);
+              // Newest copy wins; a copy with the same stamp keeps what this device already has,
+              // but never drop reversalOf if either copy carries it.
+              const cur = map.get(p.id);
+              if (isNewerPayment(p, cur)) {
+                map.set(
+                  p.id,
+                  cur?.reversalOf && !p.reversalOf
+                    ? { ...p, reversalOf: cur.reversalOf }
+                    : p,
+                );
+              } else if (cur && p.reversalOf && !cur.reversalOf) {
+                map.set(p.id, { ...cur, reversalOf: p.reversalOf });
+              }
             });
             return reconcilePaymentsFromBills(
               Array.from(map.values()),
@@ -979,11 +993,32 @@ export function useCloudSync({
         }
 
         if (currentRole !== "salesman") {
-          if (Array.isArray(remote.supplierPayments) && remote.supplierPayments.length > 0) {
+          const deadSpIds = new Set(
+            delLog
+              .filter((r) => r.kind === "supplier_payment")
+              .map((r) => String(r.id)),
+          );
+          if (Array.isArray(remote.supplierPayments)) {
+            const aliveRemoteSp = withoutDeletedSupplierPayments<SupplierPayment>(
+              remote.supplierPayments as SupplierPayment[],
+            ).filter((p) => !deadSpIds.has(String(p.id)));
             setSupplierPayments((prev) => {
-              const merged = mergeSupplierPaymentLists(prev, remote.supplierPayments!);
+              const filteredPrev = withoutDeletedSupplierPayments<SupplierPayment>(prev).filter(
+                (p) => !deadSpIds.has(String(p.id)),
+              );
+              const merged = mergeSupplierPaymentLists(filteredPrev, aliveRemoteSp);
               saveSupplierPayments(merged).catch(() => {});
               return merged;
+            });
+          } else if (deadSpIds.size > 0) {
+            setSupplierPayments((prev) => {
+              const filtered = withoutDeletedSupplierPayments<SupplierPayment>(prev).filter(
+                (p) => !deadSpIds.has(String(p.id)),
+              );
+              if (filtered.length !== prev.length) {
+                saveSupplierPayments(filtered).catch(() => {});
+              }
+              return filtered.length !== prev.length ? filtered : prev;
             });
           }
           if (Array.isArray(remote.cashEntries) && remote.cashEntries.length > 0) {
@@ -1283,8 +1318,13 @@ export function useCloudSync({
             refreshExpensesFromCloud().catch(() => {});
           } else if (ev.topic === "supplier_payments" && currentRole !== "salesman") {
             refreshSupplierPaymentsFromCloud().catch(() => {});
+          } else if (ev.topic === "deletions" && currentRole !== "salesman") {
+            refreshSupplierPaymentsFromCloud().catch(() => {});
+            refreshCashBoxEntriesFromCloud?.().catch(() => {});
           } else if (ev.topic === "cash_entries" && currentRole !== "salesman") {
             refreshCashEntriesFromCloud().catch(() => {});
+          } else if (ev.key === "cash_box_entries" && currentRole !== "salesman") {
+            refreshCashBoxEntriesFromCloud?.().catch(() => {});
           } else if (ev.topic === "schemes") {
             loadSchemes()
               .then((remote) => {
@@ -1351,6 +1391,8 @@ export function useCloudSync({
                   .catch(() => {});
               } else if (key === "business_expenses") {
                 refreshExpensesFromCloud().catch(() => {});
+              } else if (key === "cash_box_entries") {
+                refreshCashBoxEntriesFromCloud?.().catch(() => {});
               } else if (key === "schemes") {
                 loadSchemes()
                   .then((remote) => {

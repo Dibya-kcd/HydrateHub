@@ -2,16 +2,17 @@ import type {
   Bill,
   CashBookEntry,
   CashBookKind,
+  CashBoxEntry,
   ExistingCustomer,
   GRN,
   OrganizationProfile,
   PaymentRecord,
   Product,
   Salesman,
+  SupplierCreditNote,
   SupplierPayment,
   Trip,
 } from '../types';
-import { billBelongsToTrip } from './billing';
 import { totalDueOf } from './dueSummary';
 import { isAdvanceAdjustmentRow, isRefundRow, signedPaymentAmount } from './paymentAllocation';
 import { isReversalRow, reversedPaymentIds } from './paymentReversal';
@@ -21,8 +22,6 @@ import type { BusinessExpenseRecord } from './storage/types';
 import { computeSupplierLedger, liveSupplierPayments, round2 } from './supplierLedger';
 
 const dayOf = (s?: string | null): string => String(s || '').trim().slice(0, 10);
-const norm = (s?: string | null): string =>
-  String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
 export const isCashBookReversal = (e: Pick<CashBookEntry, 'reversalOf'>): boolean =>
   Boolean(e?.reversalOf);
@@ -153,6 +152,8 @@ export interface InvestmentAndCashSummary {
   paidToSuppliersBankInPeriod: number;
   paidToSuppliersInPeriod: number;
   paidToSuppliersTotal: number;
+  creditedToSuppliersInPeriod: number;
+  creditedToSuppliersTotal: number;
   cashDepositedToBankInPeriod: number;
   cashWithdrawnFromBankInPeriod: number;
   ownerCapitalInPeriod: number;
@@ -185,6 +186,7 @@ export interface CashAndInvestmentInput {
   salesmen?: Salesman[] | null;
   expenses?: BusinessExpenseRecord[] | null;
   supplierPayments?: SupplierPayment[] | null;
+  supplierCreditNotes?: SupplierCreditNote[] | null;
   cashEntries?: CashBookEntry[] | null;
   grns?: GRN[] | null;
   products?: Product[] | null;
@@ -199,30 +201,13 @@ const isLiveBill = (b: Bill): boolean =>
   b.status !== 'cancelled' && !b.cancelled && !b.cancellation;
 
 /**
- * Identifies the expense marker created by `useCloseTrip` for fuel/toll/loading paid directly out of trip cash
- * before handing over `trip.cashHandedIn`. Those are already netted out of `trip.cashHandedIn` and must not be
- * subtracted a second time from office cash.
- */
-const isTripCloseDeductedExpense = (
-  e: BusinessExpenseRecord,
-  closedTripById: Map<number, Trip>,
-): boolean => {
-  if (e.tripId == null) return false;
-  const note = String(e.note || '');
-  if (!note.startsWith('[Trip close]')) return false;
-  const t = closedTripById.get(Number(e.tripId));
-  return Boolean(t && t.cashHandedIn != null);
-};
-
-/**
- * ASSUMPTION (Trip vs Office Customer Cash):
- * - Customer cash collected on a trip's bills (dated on/before `closedDate || trip.date` when closed, or any date
- *   while the trip is still `'out'`) and same-day cash collections by that trip's salesman are collected on the van.
- * - That van cash enters office cash ONLY when the trip is closed via `trip.cashHandedIn` (on `trip.closedDate || trip.date`)
- *   plus later `trip.cashRecoveries` (on each recovery's `date`). Open trips contribute ₹0 to office cash.
- * - Cash payments recorded at the office on non-trip bills, advances without a salesman trip, or receipts dated after a
- *   closed trip's close date enter office cash directly on `paymentDate`.
- * - Non-cash customer receipts (upi/bank/cheque/other) enter bank balance directly on `paymentDate`.
+ * Customer Cash & Bank Rules:
+ * - All live customer cash receipts (`mode === 'cash'`) and non-credit cash legacy bills enter Cash in Hand
+ *   directly on `paymentDate` / `bill.date`, regardless of whether the bill or payment is linked to a trip.
+ * - Trip `cashHandedIn` and `cashRecoveries` are kept strictly as symbolic/confirmation records on Trips and
+ *   are NOT linked or validated in Cash Book.
+ * - Non-cash customer receipts (`upi` / `bank` / `cheque` / `other`) enter Bank Balance directly on `paymentDate`.
+ * - Business cash expenses (including `[Trip close]` expenses) deduct from Cash in Hand normally.
  */
 export function summarizeCashAndInvestment(
   input: CashAndInvestmentInput,
@@ -247,72 +232,7 @@ export function summarizeCashAndInvestment(
   };
 
   const bills = (input.bills || []).filter(isLiveBill);
-  const trips = input.trips || [];
-  const salesmen = input.salesmen || [];
   const payments = input.payments || [];
-
-  // Map closed trips with cashHandedIn so [Trip close] fuel/toll expenses aren't double-subtracted.
-  const closedTripWithCashById = new Map<number, Trip>();
-  for (const t of trips) {
-    if (t.status === 'closed' && t.cashHandedIn != null) {
-      closedTripWithCashById.set(Number(t.id), t);
-    }
-  }
-
-  // Build trip ownership sets so van-collected cash is NOT double-counted with trip.cashHandedIn
-  // and uncollected open-trip cash NEVER enters office cash prematurely.
-  const tripBillCutoffs = new Map<number, string>(); // billId -> max cutoff ('9999-12-31' if trip still out)
-  const tripDayMatchers: { tripDay: string; matcher: ReturnType<typeof makeSalesmanMatcher> }[] = [];
-
-  for (const t of trips) {
-    const tripDay = dayOf(t.date);
-    const closedDay = t.status === 'closed' ? dayOf(t.closedDate) : '';
-    const cutoff =
-      t.status === 'closed'
-        ? closedDay && (!tripDay || closedDay >= tripDay)
-          ? closedDay
-          : tripDay || '9999-12-31'
-        : '9999-12-31';
-
-    for (const b of bills) {
-      if (billBelongsToTrip(t, b)) {
-        const prev = tripBillCutoffs.get(Number(b.id));
-        if (!prev || cutoff > prev) {
-          tripBillCutoffs.set(Number(b.id), cutoff);
-        }
-      }
-    }
-
-    if (tripDay) {
-      const byName = t.salesmanId ? [] : salesmen.filter((s) => norm(s.name) === norm(t.salesman));
-      const me = {
-        id: t.salesmanId || (byName.length === 1 ? byName[0].id : undefined),
-        name: t.salesman,
-        phone: t.salesmanPhone,
-      };
-      if (me.id || me.name || me.phone) {
-        tripDayMatchers.push({ tripDay, matcher: makeSalesmanMatcher(me, salesmen) });
-      }
-    }
-  }
-
-  const isCoveredByTripVanCash = (p: PaymentRecord, pDate: string): boolean => {
-    if (p.mode !== 'cash') return false;
-    if (p.isAdvance || isRefundRow(p) || isAdvanceAdjustmentRow(p)) return false;
-    if (p.billId != null) {
-      const cutoff = tripBillCutoffs.get(Number(p.billId));
-      if (cutoff && (!pDate || pDate <= cutoff)) return true;
-    }
-    // Check salesman oldDue rule from computeTripMoney (cash payment collected on tripDay by trip's salesman)
-    if (pDate) {
-      for (const tm of tripDayMatchers) {
-        if (tm.tripDay === pDate && tm.matcher({ salesmanId: p.salesmanId, salesman: p.recordedBy })) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
 
   let cashDelta = 0;
   let bankDelta = 0;
@@ -346,51 +266,7 @@ export function summarizeCashAndInvestment(
     if (countInPeriod) bankMovementsInPeriod.push(item);
   };
 
-  // 1. Closed trip cash hand-ins & cash shortage recoveries
-  for (const t of trips) {
-    if (t.status !== 'closed') continue;
-    const handDate = dayOf(t.closedDate || t.date);
-    if (inAsOf(handDate) && t.cashHandedIn != null) {
-      const amt = round2(Number(t.cashHandedIn) || 0);
-      if (amt !== 0) {
-        const pIn = inPeriod(handDate);
-        if (pIn) customerCashIntoOfficeInPeriod = round2(customerCashIntoOfficeInPeriod + amt);
-        pushCash(
-          {
-            id: `trip_handin_${t.id}`,
-            date: handDate,
-            label: `Trip #${t.id} cash hand-in${t.salesman ? ` (${t.salesman})` : ''}`,
-            sublabel: t.vehicle || undefined,
-            account: 'cash',
-            amount: amt,
-            category: 'trip_hand_in',
-          },
-          pIn,
-        );
-      }
-    }
-    for (const rec of t.cashRecoveries || []) {
-      const rDate = dayOf(rec.date);
-      const amt = round2(Math.max(0, Number(rec.amount) || 0));
-      if (amt <= 0 || !inAsOf(rDate)) continue;
-      const pIn = inPeriod(rDate);
-      if (pIn) customerCashIntoOfficeInPeriod = round2(customerCashIntoOfficeInPeriod + amt);
-      pushCash(
-        {
-          id: `trip_rec_${t.id}_${rec.id}`,
-          date: rDate,
-          label: `Trip #${t.id} shortfall recovery`,
-          sublabel: rec.note || t.salesman || undefined,
-          account: 'cash',
-          amount: amt,
-          category: 'trip_recovery',
-        },
-        pIn,
-      );
-    }
-  }
-
-  // 2. Customer PaymentRecords (excluding reversed/reversal rows and internal advance adjustments)
+  // 1. Customer PaymentRecords (excluding reversed/reversal rows and internal advance adjustments)
   const reversedPayIds = reversedPaymentIds(payments);
   const billsWithRows = new Set<number>();
 
@@ -451,13 +327,12 @@ export function summarizeCashAndInvestment(
     }
 
     if (mode === 'cash') {
-      if (isCoveredByTripVanCash(p, pDate)) continue;
       if (pIn) customerCashIntoOfficeInPeriod = round2(customerCashIntoOfficeInPeriod + signedAmt);
       pushCash(
         {
           id: `cust_cash_${p.id}`,
           date: pDate,
-          label: `${p.customerName} (Office cash)`,
+          label: `${p.customerName} (Cash)`,
           sublabel: p.billId ? `Inv #${p.billId}` : p.isAdvance ? 'Advance' : p.referenceNote,
           account: 'cash',
           amount: round2(signedAmt),
@@ -492,7 +367,6 @@ export function summarizeCashAndInvestment(
     if (paid <= 0 || mode === 'credit' || !inAsOf(bDate)) continue;
     const pIn = inPeriod(bDate);
     if (mode === 'cash') {
-      if (tripBillCutoffs.has(Number(b.id))) continue; // van bill settled via trip close
       if (pIn) customerCashIntoOfficeInPeriod = round2(customerCashIntoOfficeInPeriod + paid);
       pushCash(
         {
@@ -560,12 +434,11 @@ export function summarizeCashAndInvestment(
     }
   }
 
-  // 4. Business Expenses
+  // Business Expenses
   for (const ex of input.expenses || []) {
     if (!ex) continue;
     const eDate = dayOf(ex.date);
     if (!inAsOf(eDate)) continue;
-    if (isTripCloseDeductedExpense(ex, closedTripWithCashById)) continue;
     const amt = round2(Math.max(0, Number(ex.amount) || 0));
     if (amt <= 0) continue;
     const pIn = inPeriod(eDate);
@@ -716,10 +589,11 @@ export function summarizeCashAndInvestment(
     }
   }
 
-  // 6. Supplier ledger summary (total purchased, paid, due, advances)
+  // 6. Supplier ledger summary (total purchased, paid, settled credit notes, due, advances)
   const supplierLedger = computeSupplierLedger({
     grns: input.grns,
     supplierPayments: input.supplierPayments,
+    supplierCreditNotes: input.supplierCreditNotes,
     openingPosition: input.orgProfile,
     asOfDate: asOfDate || undefined,
     periodStart: periodStart || undefined,
@@ -777,6 +651,8 @@ export function summarizeCashAndInvestment(
     paidToSuppliersBankInPeriod,
     paidToSuppliersInPeriod: supplierLedger.totalPaidInPeriod,
     paidToSuppliersTotal: supplierLedger.totalPaid,
+    creditedToSuppliersInPeriod: supplierLedger.totalCreditedInPeriod,
+    creditedToSuppliersTotal: supplierLedger.totalCredited,
     cashDepositedToBankInPeriod,
     cashWithdrawnFromBankInPeriod,
     ownerCapitalInPeriod,
@@ -792,3 +668,251 @@ export function summarizeCashAndInvestment(
     allBankMovementsAsOf: allBankMovementsAsOf.sort(sortDesc),
   };
 }
+
+export interface CashBoxPersonSummary {
+  key: string;
+  sourceType: 'salesman' | 'other';
+  salesmanId?: string;
+  name: string;
+  phone?: string;
+  appReceivedTillDate: number;
+  appReceivedInPeriod: number;
+  boxReceivedTillDate: number;
+  boxReceivedInPeriod: number;
+  pendingTillDate: number;
+  lastBoxDate?: string;
+}
+
+export interface CashBoxSummary {
+  asOfDate: string;
+  openingDate: string;
+  totalAppCashTillDate: number;
+  totalAppCashInPeriod: number;
+  totalBoxReceivedTillDate: number;
+  totalBoxReceivedInPeriod: number;
+  totalPendingTillDate: number;
+  people: CashBoxPersonSummary[];
+  entriesInPeriod: CashBoxEntry[];
+  allEntriesTillDate: CashBoxEntry[];
+}
+
+export interface CashBoxReconciliationInput {
+  orgProfile?: Pick<OrganizationProfile, 'openingDate'> | null;
+  bills?: Bill[] | null;
+  payments?: PaymentRecord[] | null;
+  salesmen?: Salesman[] | null;
+  cashBoxEntries?: CashBoxEntry[] | null;
+  asOfDate?: string;
+  periodStart?: string;
+  periodEnd?: string;
+}
+
+/**
+ * Temporary Cash Box Reconciliation (Read-only link to Customer Cash Received Till Date).
+ * - Does NOT read from or affect `summarizeCashAndInvestment` (Cash in Hand / Bank / Business Position).
+ * - Compares cumulative live customer cash receipts till date (per Salesman & Other/Office)
+ *   against manual Cash Box entries logged periodically by the owner.
+ */
+export function summarizeCashBoxReconciliation(
+  input: CashBoxReconciliationInput,
+): CashBoxSummary {
+  const openingDate = dayOf(input.orgProfile?.openingDate);
+  const periodStart = dayOf(input.periodStart);
+  const periodEnd = dayOf(input.periodEnd);
+  const asOfDate = dayOf(input.asOfDate) || periodEnd;
+
+  const onOrAfterOpening = (d: string): boolean => !openingDate || !d || d >= openingDate;
+  const inAsOf = (d: string): boolean => onOrAfterOpening(d) && (!asOfDate || !d || d <= asOfDate);
+  const inBoxPeriod = (d: string): boolean => {
+    if (asOfDate && d && d > asOfDate) return false;
+    if (periodStart && d && d < periodStart) return false;
+    if (periodEnd && d && d > periodEnd) return false;
+    return true;
+  };
+  const inAppPeriod = (d: string): boolean => {
+    if (!inAsOf(d)) return false;
+    if (periodStart && d && d < periodStart) return false;
+    if (periodEnd && d && d > periodEnd) return false;
+    return true;
+  };
+
+  const salesmen = input.salesmen || [];
+  const salesmanMatchers = salesmen.map((s) => ({
+    salesman: s,
+    matcher: makeSalesmanMatcher({ id: s.id, name: s.name, phone: s.phone }, salesmen),
+  }));
+
+  const findSalesman = (rec: { salesmanId?: string | null; salesman?: string | null }): Salesman | null => {
+    for (const item of salesmanMatchers) {
+      if (item.matcher(rec)) return item.salesman;
+    }
+    return null;
+  };
+
+  const buckets = new Map<string, CashBoxPersonSummary>();
+  for (const s of salesmen) {
+    buckets.set(`salesman:${s.id}`, {
+      key: `salesman:${s.id}`,
+      sourceType: 'salesman',
+      salesmanId: s.id,
+      name: s.name,
+      phone: s.phone,
+      appReceivedTillDate: 0,
+      appReceivedInPeriod: 0,
+      boxReceivedTillDate: 0,
+      boxReceivedInPeriod: 0,
+      pendingTillDate: 0,
+    });
+  }
+  const otherBucket: CashBoxPersonSummary = {
+    key: 'other',
+    sourceType: 'other',
+    name: 'Other / Office Cash',
+    appReceivedTillDate: 0,
+    appReceivedInPeriod: 0,
+    boxReceivedTillDate: 0,
+    boxReceivedInPeriod: 0,
+    pendingTillDate: 0,
+  };
+  buckets.set('other', otherBucket);
+
+  const bills = (input.bills || []).filter(isLiveBill);
+  const billById = new Map<number, Bill>();
+  for (const b of bills) billById.set(Number(b.id), b);
+
+  const payments = input.payments || [];
+  const reversedPayIds = reversedPaymentIds(payments);
+  const billsWithRows = new Set<number>();
+
+  let totalAppCashTillDate = 0;
+  let totalAppCashInPeriod = 0;
+
+  const creditApp = (key: string, amt: number, countPeriod: boolean) => {
+    const b = buckets.get(key) || otherBucket;
+    b.appReceivedTillDate = round2(b.appReceivedTillDate + amt);
+    totalAppCashTillDate = round2(totalAppCashTillDate + amt);
+    if (countPeriod) {
+      b.appReceivedInPeriod = round2(b.appReceivedInPeriod + amt);
+      totalAppCashInPeriod = round2(totalAppCashInPeriod + amt);
+    }
+  };
+
+  for (const p of payments) {
+    if (!p) continue;
+    const signedAmt = signedPaymentAmount(p);
+    const isRef = isRefundRow(p);
+    if (!isRef && signedAmt > 0 && p.billId != null) {
+      billsWithRows.add(Number(p.billId));
+    }
+    if (
+      isReversalRow(p) ||
+      (p.id && reversedPayIds.has(String(p.id))) ||
+      signedAmt === 0 ||
+      p.mode === 'credit' ||
+      isAdvanceAdjustmentRow(p)
+    ) {
+      continue;
+    }
+    const mode = (p.mode || 'cash').toLowerCase();
+    if (mode !== 'cash') continue;
+
+    const pDate = dayOf(p.paymentDate || p.createdAt);
+    if (!inAsOf(pDate)) continue;
+
+    const delta = isRef ? round2(-Math.abs(signedAmt)) : round2(signedAmt);
+    let sm = findSalesman({ salesmanId: p.salesmanId, salesman: p.recordedBy });
+    if (!sm && !p.salesmanId && !String(p.recordedBy || '').trim() && p.billId != null) {
+      const linkedBill = billById.get(Number(p.billId));
+      if (linkedBill) {
+        sm = findSalesman({ salesmanId: linkedBill.salesmanId, salesman: linkedBill.salesman });
+      }
+    }
+    creditApp(sm ? `salesman:${sm.id}` : 'other', delta, inAppPeriod(pDate));
+  }
+
+  for (const b of bills) {
+    if (billsWithRows.has(Number(b.id))) continue;
+    const paid = round2(Math.min(billNetTotal(b), Math.max(0, Number(b.amountPaid) || 0)));
+    const mode = (b.paymentMode || 'cash').toLowerCase();
+    const bDate = dayOf(b.date);
+    if (paid <= 0 || mode !== 'cash' || !inAsOf(bDate)) continue;
+    const sm = findSalesman({ salesmanId: b.salesmanId, salesman: b.salesman });
+    creditApp(sm ? `salesman:${sm.id}` : 'other', paid, inAppPeriod(bDate));
+  }
+
+  let totalBoxReceivedTillDate = 0;
+  let totalBoxReceivedInPeriod = 0;
+  const allEntriesTillDate: CashBoxEntry[] = [];
+  const entriesInPeriod: CashBoxEntry[] = [];
+
+  const sortedBox = (input.cashBoxEntries || [])
+    .filter((e) => e && round2(Math.max(0, Number(e.amount) || 0)) > 0)
+    .slice()
+    .sort(
+      (a, b) =>
+        dayOf(b.date || b.createdAt).localeCompare(dayOf(a.date || a.createdAt)) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.id || '').localeCompare(String(a.id || '')),
+    );
+
+  for (const ce of sortedBox) {
+    const cDate = dayOf(ce.date || ce.createdAt);
+    if (asOfDate && cDate && cDate > asOfDate) continue;
+    const amt = round2(Math.max(0, Number(ce.amount) || 0));
+    if (amt <= 0) continue;
+
+    allEntriesTillDate.push(ce);
+    const countPeriod = inBoxPeriod(cDate);
+    if (countPeriod) entriesInPeriod.push(ce);
+
+    let bucketKey = 'other';
+    if (ce.sourceType === 'salesman') {
+      const byId = ce.salesmanId ? salesmen.find((s) => s.id === ce.salesmanId) : undefined;
+      const sm = byId || findSalesman({ salesmanId: ce.salesmanId, salesman: ce.sourceName });
+      if (sm) bucketKey = `salesman:${sm.id}`;
+    }
+    const target = buckets.get(bucketKey) || otherBucket;
+    target.boxReceivedTillDate = round2(target.boxReceivedTillDate + amt);
+    totalBoxReceivedTillDate = round2(totalBoxReceivedTillDate + amt);
+    if (countPeriod) {
+      target.boxReceivedInPeriod = round2(target.boxReceivedInPeriod + amt);
+      totalBoxReceivedInPeriod = round2(totalBoxReceivedInPeriod + amt);
+    }
+    if (cDate && (!target.lastBoxDate || cDate > target.lastBoxDate)) {
+      target.lastBoxDate = cDate;
+    }
+  }
+
+  const people: CashBoxPersonSummary[] = [];
+  for (const b of buckets.values()) {
+    b.pendingTillDate = round2(b.appReceivedTillDate - b.boxReceivedTillDate);
+    if (b.sourceType === 'other') continue;
+    const sm = salesmen.find((s) => s.id === b.salesmanId);
+    if (sm?.active !== false || b.appReceivedTillDate !== 0 || b.boxReceivedTillDate !== 0) {
+      people.push(b);
+    }
+  }
+  people.sort(
+    (a, b) =>
+      b.pendingTillDate - a.pendingTillDate ||
+      a.name.localeCompare(b.name),
+  );
+  otherBucket.pendingTillDate = round2(otherBucket.appReceivedTillDate - otherBucket.boxReceivedTillDate);
+  people.push(otherBucket);
+
+  const totalPendingTillDate = round2(totalAppCashTillDate - totalBoxReceivedTillDate);
+
+  return {
+    asOfDate,
+    openingDate,
+    totalAppCashTillDate,
+    totalAppCashInPeriod,
+    totalBoxReceivedTillDate,
+    totalBoxReceivedInPeriod,
+    totalPendingTillDate,
+    people,
+    entriesInPeriod,
+    allEntriesTillDate,
+  };
+}
+

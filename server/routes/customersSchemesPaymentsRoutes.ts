@@ -71,6 +71,7 @@ const mapPaymentToDb = (p: any) => {
     applied_amount: Number(p.appliedAmount) || 0,
     source_payment_id: p.sourcePaymentId || null,
     source_bill_id: p.sourceBillId ? Number(p.sourceBillId) : null,
+    ...(p.reversalOf ? { reversal_of: String(p.reversalOf) } : {}),
     reference_note: p.referenceNote || "",
     recorded_by: p.recordedBy || "",
     deleted_at: null,
@@ -108,6 +109,9 @@ const mapDbToPayment = (r: any) => {
       ? { sourceBillId: Number(r.source_bill_id) }
       : {}),
     ...(r.is_refund ? { isRefund: true } : {}),
+    ...(r.reversal_of || r.reversalOf
+      ? { reversalOf: String(r.reversal_of || r.reversalOf) }
+      : {}),
     createdAt,
     ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
   };
@@ -118,13 +122,19 @@ const syncPaymentsTableBestEffort = (rows: any[]) => {
     return;
   }
   const mapped = rows.filter((r) => r?.id).map(mapPaymentToDb);
-  for (let i = 0; i < mapped.length; i += 500) {
-    withSupabaseTimeout(
-      supabase
-        .from("payments")
-        .upsert(mapped.slice(i, i + 500), { onConflict: "id" }),
-      2500,
-    ).catch(() => {});
+  const groups = [
+    mapped.filter((r) => !("reversal_of" in r)),
+    mapped.filter((r) => "reversal_of" in r),
+  ];
+  for (const group of groups) {
+    for (let i = 0; i < group.length; i += 500) {
+      withSupabaseTimeout(
+        supabase
+          .from("payments")
+          .upsert(group.slice(i, i + 500), { onConflict: "id" }),
+        2500,
+      ).catch(() => {});
+    }
   }
 };
 
@@ -569,7 +579,12 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
               const mapped = mapDbToPayment(r);
               const cur = byId.get(id);
               if (!cur || payStamp(mapped) >= payStamp(cur)) {
-                byId.set(id, mapped);
+                byId.set(
+                  id,
+                  cur?.reversalOf && !mapped.reversalOf
+                    ? { ...mapped, reversalOf: cur.reversalOf }
+                    : mapped,
+                );
               }
             }
           }
@@ -667,7 +682,12 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
           if (gone(p)) continue;
           const cur = byId.get(String(p.id));
           if (cur && when(cur) > when(p)) continue;
-          byId.set(String(p.id), p);
+          byId.set(
+            String(p.id),
+            cur?.reversalOf && !p?.reversalOf
+              ? { ...p, reversalOf: cur.reversalOf }
+              : p,
+          );
         }
         const merged = Array.from(byId.values());
         await setCollectionData("payments", merged);
@@ -679,14 +699,19 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
       if (payload && payload.id) {
         const existing = await getCollectionData("payments");
         const list = Array.isArray(existing) ? existing : [];
+        const cur = list.find((p: any) => p.id === payload.id);
+        const safePayload =
+          cur?.reversalOf && !payload?.reversalOf
+            ? { ...payload, reversalOf: cur.reversalOf }
+            : payload;
         const updated = list.map((p: any) =>
-          p.id === payload.id ? { ...payload } : p,
+          p.id === payload.id ? { ...safePayload } : p,
         );
         if (!list.some((p: any) => p.id === payload.id)) {
-          updated.unshift(payload);
+          updated.unshift(safePayload);
         }
         await setCollectionData("payments", updated);
-        syncPaymentsTableBestEffort([payload]);
+        syncPaymentsTableBestEffort([safePayload]);
         emitSyncEvent({
           topic: "payments",
           salesmanId: payload?.salesmanId

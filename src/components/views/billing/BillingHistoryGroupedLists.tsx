@@ -1,7 +1,7 @@
 import { billEditLockReason } from '../../../utils/billEditLock';
 import { todayISO } from '../../../utils/dateLocal';
 import React from 'react';
-import { Ban, Calendar, ChevronDown, ChevronUp, Pencil, Share2 } from 'lucide-react';
+import { Ban, Calendar, ChevronDown, ChevronUp, Download, Pencil, Share2 } from 'lucide-react';
 import { Bill, BillingSettings, Product } from '../../../types';
 import { money } from '../../../utils/billing';
 import { billBalance } from '../../../utils/salesReturns';
@@ -37,6 +37,7 @@ interface GroupedBillRowProps {
   onViewInvoice: (bill: Bill, defaultFormat?: 'gst' | 'non_gst') => void;
   onEditBill: (bill: Bill) => void;
   onDeleteBill: (bill: Bill) => void;
+  onDownload80mm?: (bill: Bill) => void;
 }
 
 const GroupedBillRow: React.FC<GroupedBillRowProps> = ({
@@ -47,6 +48,7 @@ const GroupedBillRow: React.FC<GroupedBillRowProps> = ({
   onViewInvoice,
   onEditBill,
   onDeleteBill,
+  onDownload80mm,
 }) => {
   const due = billBalance(bill);
   const isPaid = due <= 0.01;
@@ -119,6 +121,18 @@ const GroupedBillRow: React.FC<GroupedBillRowProps> = ({
             <span>Edit</span>
           </button>
 
+          {onDownload80mm && (
+            <button
+              type="button"
+              onClick={() => onDownload80mm(bill)}
+              className="hh-history-action inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition-colors cursor-pointer"
+              title="Download 80 mm receipt PDF"
+            >
+              <Download size={12} />
+              <span>80mm</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onViewInvoice(bill)}
@@ -155,6 +169,7 @@ interface BillingHistoryGroupedListsProps {
   onViewInvoice: (bill: Bill, defaultFormat?: 'gst' | 'non_gst') => void;
   onEditBill: (bill: Bill) => void;
   onDeleteBill: (bill: Bill) => void;
+  onDownload80mm?: (bill: Bill) => void;
 }
 
 export const BillingHistoryGroupedLists: React.FC<BillingHistoryGroupedListsProps> = ({
@@ -169,6 +184,7 @@ export const BillingHistoryGroupedLists: React.FC<BillingHistoryGroupedListsProp
   onViewInvoice,
   onEditBill,
   onDeleteBill,
+  onDownload80mm,
 }) => {
   if (mode === 'date') {
     return (
@@ -246,6 +262,7 @@ export const BillingHistoryGroupedLists: React.FC<BillingHistoryGroupedListsProp
                       onViewInvoice={onViewInvoice}
                       onEditBill={onEditBill}
                       onDeleteBill={onDeleteBill}
+                    onDownload80mm={onDownload80mm}
                     />
                   ))}
                 </div>
@@ -331,6 +348,7 @@ export const BillingHistoryGroupedLists: React.FC<BillingHistoryGroupedListsProp
                     onViewInvoice={onViewInvoice}
                     onEditBill={onEditBill}
                     onDeleteBill={onDeleteBill}
+                    onDownload80mm={onDownload80mm}
                   />
                 ))}
               </div>

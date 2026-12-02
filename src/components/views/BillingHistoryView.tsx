@@ -1,7 +1,9 @@
 import { billEditLockReason } from '../../utils/billEditLock';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Ban, Pencil, Share2 } from 'lucide-react';
+import { AlertTriangle, Ban, ChevronDown, ChevronUp, Download, Pencil, Share2 } from 'lucide-react';
 import { Bill } from '../../types';
+import { isCancelledBillRecord } from '../../utils/billMerge';
+import { downloadInvoicePdf } from '../../utils/invoicePdfLazy';
 import { money } from '../../utils/billing';
 import { useLedger } from '../../context/LedgerContext';
 import { billBalance } from '../../utils/salesReturns';
@@ -39,17 +41,38 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
   onNewInvoiceClick,
 }) => {
   const {
-    bills,
+    bills: ledgerBills,
     products,
     salesmen,
     billingSettings,
     customers,
+    orgProfile,
     reassignBillDocNumber,
   } = useLedger();
 
+  // Cancelled invoices (incl. auto-registered "Cancelled Test Invoice" placeholders) are kept only for GST series
+  // continuity. They are hidden from the normal list and shown in a separate collapsible section.
+  const allBills = ledgerBills;
+  const bills = useMemo(() => allBills.filter((b) => !isCancelledBillRecord(b)), [allBills]);
+  const cancelledAll = useMemo(
+    () =>
+      allBills
+        .filter((b) => isCancelledBillRecord(b))
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.id - a.id),
+    [allBills],
+  );
+  const [showCancelled, setShowCancelled] = useState(false);
+
+  const download80mm = (b: Bill) => {
+    const fmt = isGstExcludedBill(b, products) ? 'non_gst' : undefined;
+    Promise.resolve(downloadInvoicePdf(b, orgProfile, billingSettings, fmt, { paper: '80mm' })).catch((err) =>
+      console.error('Error downloading 80mm invoice PDF:', err),
+    );
+  };
+
   const duplicateCheck = useMemo(
-    () => findDuplicateBillNumbers(bills, billingSettings, products),
-    [bills, billingSettings, products],
+    () => findDuplicateBillNumbers(ledgerBills, billingSettings, products),
+    [ledgerBills, billingSettings, products],
   );
 
   const { beats, activeBeats } = useBeats();
@@ -104,7 +127,7 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
 
   // Filter bills based on search, payment status, salesman, beat, and (on phone) date window
   const filteredBills = useMemo(() => {
-    return bills.filter((b) => {
+    const list = bills.filter((b) => {
       if (isPhone && dateWindow !== 'all') {
         const bDate = String(b.date || '').slice(0, 10);
         if (dateWindow === 'today' && bDate !== todayStr) return false;
@@ -138,6 +161,9 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
 
       return matchesSearch && matchesPayment && matchesSalesman && matchesBeat;
     });
+    return list.sort(
+      (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.id - a.id,
+    );
   }, [bills, salesmen, beatResolver, selectedBeatId, billingSettings, searchQuery, paymentFilter, salesmanFilter, beatFilter, isPhone, dateWindow, todayStr, sevenDaysCutoff]);
 
   // Overall statistics (respecting beat filter if active)
@@ -465,6 +491,15 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
                           </button>
                           <button
                             type="button"
+                            onClick={() => download80mm(b)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                            title="Download 80 mm receipt PDF"
+                          >
+                            <Download size={12} className="shrink-0" />
+                            <span>80mm</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => onViewInvoice(b)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                             title="Share or View invoice"
@@ -549,6 +584,15 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
                     </button>
                   )}
 
+                  <button
+                    type="button"
+                    onClick={() => download80mm(b)}
+                    className="rt-btn-outline w-full mt-2 !px-2 text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Download size={13} aria-hidden="true" />
+                    <span>80mm PDF</span>
+                  </button>
+
                   {isPartial ? (
                     <div className="rt-three mt-2.5 pt-2.5">
                       <div className="rt-three__item">
@@ -617,7 +661,48 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
           onViewInvoice={onViewInvoice}
           onEditBill={onEditBill}
           onDeleteBill={onDeleteBill}
+          onDownload80mm={download80mm}
         />
+      )}
+
+      {/* Cancelled / test invoices: hidden by default, collapsible */}
+      {cancelledAll.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            id="toggle-cancelled-invoices"
+            onClick={() => setShowCancelled((v) => !v)}
+            aria-expanded={showCancelled}
+            className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left cursor-pointer hover:bg-slate-50 transition-colors"
+          >
+            <span className="flex items-center gap-2 text-xs font-bold text-slate-600">
+              <Ban size={14} className="text-slate-400" />
+              Cancelled / test invoices ({cancelledAll.length})
+              <span className="font-medium text-slate-400">· kept for GST number series only</span>
+            </span>
+            {showCancelled ? <ChevronUp size={16} className="text-slate-400" /> : <ChevronDown size={16} className="text-slate-400" />}
+          </button>
+          {showCancelled && (
+            <ul className="divide-y divide-slate-100 border-t border-slate-100">
+              {cancelledAll.map((b) => (
+                <li key={b.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onViewInvoice(b)}
+                      className="font-mono font-bold text-slate-500 hover:underline cursor-pointer"
+                    >
+                      #{formatBillNumber(b, billingSettings)}
+                    </button>
+                    <span className="ml-2 text-slate-500 break-words">{b.retailer || 'Cancelled'}</span>
+                    <span className="ml-2 text-slate-400 tabular-nums">{b.date}</span>
+                  </div>
+                  <div className="shrink-0 font-mono tabular-nums text-slate-400 line-through">₹{money(b.total)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );

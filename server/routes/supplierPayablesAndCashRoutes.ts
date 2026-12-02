@@ -13,6 +13,7 @@ import {
 import { todayISO } from "../../src/utils/dateLocal";
 import {
   buildSupplierPaymentReversal,
+  normSupplierName,
   round2,
   supplierPaymentReversalBlocker,
 } from "../../src/utils/supplierLedger";
@@ -20,6 +21,7 @@ import {
   flushDiskCollectionsNow,
   getCollectionData,
   isSupabaseAvailable,
+  readListFresh,
   setCollectionData,
   supabase,
   syncNormalizedRows,
@@ -75,8 +77,20 @@ function mergeNewestById<T extends { id: string; updatedAt?: string; createdAt?:
   );
 }
 
+async function readDeletedSupplierPaymentIds(): Promise<Set<string>> {
+  const delRecs = await readListFresh("deleted_records").catch(() => []);
+  return new Set(
+    (Array.isArray(delRecs) ? delRecs : [])
+      .filter((r: any) => r?.kind === "supplier_payment" && r?.id)
+      .map((r: any) => String(r.id)),
+  );
+}
+
 async function readSupplierPaymentsMerged(): Promise<SupplierPayment[]> {
-  const local = await getCollectionData("supplier_payments").catch(() => []);
+  const [local, deadIds] = await Promise.all([
+    getCollectionData("supplier_payments").catch(() => []),
+    readDeletedSupplierPaymentIds(),
+  ]);
   const lists: SupplierPayment[][] = [
     Array.isArray(local) ? (local as SupplierPayment[]) : [],
   ];
@@ -97,7 +111,10 @@ async function readSupplierPaymentsMerged(): Promise<SupplierPayment[]> {
       // ignore if table not migrated yet
     }
   }
-  return mergeNewestById(...lists);
+  const merged = mergeNewestById(...lists);
+  return deadIds.size > 0
+    ? merged.filter((p) => !deadIds.has(String(p.id)))
+    : merged;
 }
 
 async function readCashEntriesMerged(): Promise<CashBookEntry[]> {
@@ -318,8 +335,14 @@ export function registerSupplierPayablesAndCashRoutes(
         normalized.push(parsed.value);
       }
 
-      const existing = await readSupplierPaymentsMerged();
-      const merged = mergeNewestById(existing, normalized);
+      const [existing, deadIds] = await Promise.all([
+        readSupplierPaymentsMerged(),
+        readDeletedSupplierPaymentIds(),
+      ]);
+      const aliveIncoming = normalized.filter((p) => !deadIds.has(String(p.id)));
+      const merged = mergeNewestById(existing, aliveIncoming).filter(
+        (p) => !deadIds.has(String(p.id)),
+      );
       await setCollectionData("supplier_payments", merged);
       if (isSupabaseAvailable() && merged.length > 0) {
         await syncNormalizedRows(
@@ -372,6 +395,158 @@ export function registerSupplierPayablesAndCashRoutes(
     } catch (err: any) {
       return res.status(500).json({
         error: err?.message || "Failed to reverse supplier payment",
+      });
+    }
+  });
+
+  async function performDeleteSupplierPayments(args: {
+    ids?: string[];
+    supplierName?: string;
+    by: string;
+    reason?: string;
+  }) {
+    const existing = await readSupplierPaymentsMerged();
+    const explicitIds = new Set(
+      (args.ids || []).map((x) => String(x || "").trim()).filter(Boolean),
+    );
+    const targetSupplierKey = args.supplierName
+      ? normSupplierName(args.supplierName)
+      : "";
+
+    const toDelete = existing.filter((p) => {
+      if (explicitIds.has(String(p.id))) return true;
+      if (p.reversalOf && explicitIds.has(String(p.reversalOf))) return true;
+      if (
+        explicitIds.size === 0 &&
+        targetSupplierKey &&
+        normSupplierName(p.supplierName) === targetSupplierKey
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    const deletedIdSet = new Set(toDelete.map((p) => String(p.id)));
+    // Include any explicit IDs even if already absent locally so tombstones are recorded
+    for (const id of explicitIds) deletedIdSet.add(id);
+
+    const remaining = existing.filter((p) => !deletedIdSet.has(String(p.id)));
+    await setCollectionData("supplier_payments", remaining);
+
+    const deletedIds = Array.from(deletedIdSet);
+    if (deletedIds.length > 0) {
+      if (isSupabaseAvailable()) {
+        await withSupabaseTimeout(
+          supabase.from("supplier_payments").delete().in("id", deletedIds),
+          2500,
+        ).catch(() => {});
+      }
+
+      const now = new Date().toISOString();
+      const log = await readListFresh("deleted_records").catch(() => []);
+      const existingKeys = new Set(
+        (Array.isArray(log) ? log : []).map((r: any) => `${r?.kind}:${r?.id}`),
+      );
+      const newEntries = deletedIds
+        .filter((id) => !existingKeys.has(`supplier_payment:${id}`))
+        .map((id) => {
+          const match = toDelete.find((p) => String(p.id) === id);
+          return {
+            kind: "supplier_payment",
+            id,
+            name: match?.supplierName || args.supplierName || undefined,
+            deletedAt: now,
+            by: args.by || "Admin",
+            ...(args.reason ? { reason: args.reason } : {}),
+          };
+        });
+
+      if (newEntries.length > 0) {
+        await setCollectionData(
+          "deleted_records",
+          [...(Array.isArray(log) ? log : []), ...newEntries].slice(-20000),
+        );
+        if (isSupabaseAvailable()) {
+          for (const delEntry of newEntries) {
+            withSupabaseTimeout(
+              supabase.from("app_collections").upsert(
+                {
+                  key: `deleted:supplier_payment:${delEntry.id}`,
+                  data: delEntry,
+                  updated_at: now,
+                },
+                { onConflict: "key" },
+              ),
+              2500,
+            ).catch(() => {});
+          }
+        }
+      }
+    }
+
+    flushDiskCollectionsNow();
+    emitSyncEvent({ topic: "supplier_payments" });
+    emitSyncEvent({ topic: "deletions" });
+    return { deletedIds, remaining };
+  }
+
+  app.delete("/api/supplier-payments/:id", async (req, res) => {
+    try {
+      const who = await requireAdmin(req, res);
+      if (!who) return;
+      const { id } = req.params;
+      const by = String(req.body?.by || who?.n || "Admin").trim() || "Admin";
+      const reason = String(req.body?.reason || req.body?.note || "").trim();
+      const result = await performDeleteSupplierPayments({
+        ids: [String(id)],
+        by,
+        reason,
+      });
+      return res.json({
+        success: true,
+        deletedIds: result.deletedIds,
+        remainingCount: result.remaining.length,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || "Failed to delete supplier payment",
+      });
+    }
+  });
+
+  app.post("/api/supplier-payments/delete", async (req, res) => {
+    try {
+      const who = await requireAdmin(req, res);
+      if (!who) return;
+      const ids = Array.isArray(req.body?.ids)
+        ? req.body.ids.map(String)
+        : req.body?.id
+          ? [String(req.body.id)]
+          : [];
+      const supplierName = req.body?.supplierName
+        ? String(req.body.supplierName)
+        : undefined;
+      if (ids.length === 0 && !supplierName) {
+        return res
+          .status(400)
+          .json({ error: "Provide payment ids or supplierName to delete." });
+      }
+      const by = String(req.body?.by || who?.n || "Admin").trim() || "Admin";
+      const reason = String(req.body?.reason || req.body?.note || "").trim();
+      const result = await performDeleteSupplierPayments({
+        ids,
+        supplierName,
+        by,
+        reason,
+      });
+      return res.json({
+        success: true,
+        deletedIds: result.deletedIds,
+        remainingCount: result.remaining.length,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || "Failed to delete supplier payments",
       });
     }
   });

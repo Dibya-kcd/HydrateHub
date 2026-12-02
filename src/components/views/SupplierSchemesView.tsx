@@ -63,6 +63,7 @@ export const SupplierSchemesView: React.FC = () => {
   const [receiptAmount, setReceiptAmount] = useState('');
   const [receiptNumber, setReceiptNumber] = useState('');
   const [receiptDate, setReceiptDate] = useState(todayIso());
+  const [receiptGrnId, setReceiptGrnId] = useState('');
 
   // Phone navigation states (does not alter desktop/tablet layout or core logic)
   const isPhone = useIsMobile(1023);
@@ -75,6 +76,7 @@ export const SupplierSchemesView: React.FC = () => {
   const [editActualAmount, setEditActualAmount] = useState('');
   const [editCnNumber, setEditCnNumber] = useState('');
   const [editCnDate, setEditCnDate] = useState('');
+  const [editCnGrnId, setEditCnGrnId] = useState('');
   const [editCnNotes, setEditCnNotes] = useState('');
   const [deleteNoteConfirm, setDeleteNoteConfirm] = useState<SupplierCreditNote | null>(null);
 
@@ -188,6 +190,7 @@ export const SupplierSchemesView: React.FC = () => {
     setReceiptAmount(String(Math.max(0, n.expectedAmount - n.actualAmount)));
     setReceiptNumber(n.creditNoteNumber || '');
     setReceiptDate(n.creditNoteDate || todayIso());
+    setReceiptGrnId(n.grnId || '');
   };
 
   /**
@@ -202,6 +205,7 @@ export const SupplierSchemesView: React.FC = () => {
       actualAmount: receiptNote.actualAmount + add,
       creditNoteNumber: receiptNumber.trim() || receiptNote.creditNoteNumber,
       creditNoteDate: receiptDate || todayIso(),
+      grnId: receiptGrnId || undefined,
       attachmentRef: receiptNote.attachmentRef,
       notes: receiptNote.notes,
     });
@@ -214,6 +218,7 @@ export const SupplierSchemesView: React.FC = () => {
     setEditActualAmount(String(n.actualAmount ?? 0));
     setEditCnNumber(n.creditNoteNumber || '');
     setEditCnDate(n.creditNoteDate || todayIso());
+    setEditCnGrnId(n.grnId || '');
     setEditCnNotes(n.notes || '');
   };
 
@@ -224,6 +229,7 @@ export const SupplierSchemesView: React.FC = () => {
       actualAmount: Math.max(0, Number(editActualAmount) || 0),
       creditNoteNumber: editCnNumber.trim() || undefined,
       creditNoteDate: editCnDate || undefined,
+      grnId: editCnGrnId || undefined,
       notes: editCnNotes.trim() || undefined,
     });
     setEditingNote(null);
@@ -308,6 +314,7 @@ export const SupplierSchemesView: React.FC = () => {
         usageByScheme={usageByScheme}
         monthlyReport={monthlyReport}
         bills={bills}
+        grns={grns}
         supplierNames={supplierNames}
         filteredProducts={filteredProducts}
         activeSchemesCount={activeSchemesCount}
@@ -333,6 +340,8 @@ export const SupplierSchemesView: React.FC = () => {
         setReceiptNumber={setReceiptNumber}
         receiptDate={receiptDate}
         setReceiptDate={setReceiptDate}
+        receiptGrnId={receiptGrnId}
+        setReceiptGrnId={setReceiptGrnId}
         editingNote={editingNote}
         setEditingNote={setEditingNote}
         editExpectedAmount={editExpectedAmount}
@@ -343,6 +352,8 @@ export const SupplierSchemesView: React.FC = () => {
         setEditCnNumber={setEditCnNumber}
         editCnDate={editCnDate}
         setEditCnDate={setEditCnDate}
+        editCnGrnId={editCnGrnId}
+        setEditCnGrnId={setEditCnGrnId}
         editCnNotes={editCnNotes}
         setEditCnNotes={setEditCnNotes}
         deleteNoteConfirm={deleteNoteConfirm}
@@ -473,6 +484,7 @@ export const SupplierSchemesView: React.FC = () => {
         schemeById={schemeById}
         usageByScheme={usageByScheme}
         monthlyReport={monthlyReport}
+        grns={grns}
         openCreate={openCreate}
         openEdit={openEdit}
         openReceipt={openReceipt}
@@ -499,6 +511,7 @@ export const SupplierSchemesView: React.FC = () => {
         setProductSearch={setProductSearch}
         supplierNames={supplierNames}
         filteredProducts={filteredProducts}
+        grns={grns}
         saveScheme={saveScheme}
         toggleProduct={toggleProduct}
         receiptNote={receiptNote}
@@ -509,6 +522,8 @@ export const SupplierSchemesView: React.FC = () => {
         setReceiptNumber={setReceiptNumber}
         receiptDate={receiptDate}
         setReceiptDate={setReceiptDate}
+        receiptGrnId={receiptGrnId}
+        setReceiptGrnId={setReceiptGrnId}
         submitReceipt={submitReceipt}
         editingNote={editingNote}
         setEditingNote={setEditingNote}
@@ -520,6 +535,8 @@ export const SupplierSchemesView: React.FC = () => {
         setEditCnNumber={setEditCnNumber}
         editCnDate={editCnDate}
         setEditCnDate={setEditCnDate}
+        editCnGrnId={editCnGrnId}
+        setEditCnGrnId={setEditCnGrnId}
         editCnNotes={editCnNotes}
         setEditCnNotes={setEditCnNotes}
         saveEditedNote={saveEditedNote}

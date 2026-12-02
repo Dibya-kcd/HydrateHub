@@ -1,5 +1,10 @@
 import { getSupabaseClient, isServerProxyMode, proxyFetch, sanitizeDate } from "./client";
-import { writeCollectionMerged } from "./tombstonesAndSync";
+import {
+  dropDeletedFromList,
+  pushDeletionRecordsToSupabase,
+  writeCollectionMerged,
+  type DeletionRecord,
+} from "./tombstonesAndSync";
 import { todayISO } from "../../utils/dateLocal";
 import { round2 } from "../../utils/supplierLedger";
 import type { CashAccount, CashBookEntry, CashBookKind, SupplierPayment, SupplierPaymentMode } from "../../types";
@@ -78,23 +83,88 @@ export function dbRowToCashEntry(r: any): CashBookEntry {
 
 export async function pushSupplierPaymentsToSupabase(payments: SupplierPayment[]): Promise<void> {
   if (!payments || payments.length === 0) return;
+  const alive = await dropDeletedFromList("supplier_payment", payments);
+  if (alive.length === 0) return;
   if (isServerProxyMode()) {
     await proxyFetch("/api/supplier-payments", {
       method: "PUT",
-      body: JSON.stringify({ supplierPayments: payments }),
+      body: JSON.stringify({ supplierPayments: alive }),
     });
     return;
   }
   const client = getSupabaseClient();
   if (!client) return;
   try {
-    const rows = payments.filter((p) => p?.id).map(supplierPaymentToDbRow);
+    const rows = alive.filter((p) => p?.id).map(supplierPaymentToDbRow);
     for (let i = 0; i < rows.length; i += 500) {
       await client.from("supplier_payments").upsert(rows.slice(i, i + 500), { onConflict: "id" });
     }
-    await writeCollectionMerged(client, "supplier_payments", payments).catch(() => {});
+    await writeCollectionMerged(client, "supplier_payments", alive).catch(() => {});
   } catch (e) {
     console.warn("Error persisting supplier payments to Supabase:", e);
+  }
+}
+
+export async function deleteSupplierPaymentsInSupabase(
+  ids: string[],
+  by = "Admin",
+  reason = "",
+  supplierName = "",
+): Promise<void> {
+  const cleanIds = Array.from(new Set(ids.map((x) => String(x || "").trim()).filter(Boolean)));
+  if (cleanIds.length === 0) return;
+
+  if (isServerProxyMode()) {
+    await proxyFetch("/api/supplier-payments/delete", {
+      method: "POST",
+      body: JSON.stringify({
+        ids: cleanIds,
+        by: by || "Admin",
+        reason: reason || "",
+        ...(supplierName ? { supplierName } : {}),
+      }),
+    });
+    return;
+  }
+
+  const client = getSupabaseClient();
+  if (!client) return;
+
+  const now = new Date().toISOString();
+  const records: DeletionRecord[] = cleanIds.map((id) => ({
+    kind: "supplier_payment",
+    id,
+    ...(supplierName ? { name: supplierName } : {}),
+    deletedAt: now,
+    by: by || "Admin",
+    ...(reason ? { reason } : {}),
+  }));
+  await pushDeletionRecordsToSupabase(records).catch(() => {});
+
+  try {
+    await client.from("supplier_payments").delete().in("id", cleanIds);
+  } catch {
+    // normalized table may not be migrated yet (020)
+  }
+
+  try {
+    const dead = new Set(cleanIds);
+    const { data: row } = await client
+      .from("app_collections")
+      .select("data")
+      .eq("key", "supplier_payments")
+      .maybeSingle();
+    if (row && Array.isArray((row as any).data)) {
+      const remaining = (row as any).data.filter((x: any) => !dead.has(String(x?.id || "")));
+      await client
+        .from("app_collections")
+        .upsert(
+          { key: "supplier_payments", data: remaining, updated_at: now },
+          { onConflict: "key" },
+        );
+    }
+  } catch {
+    // ignore app_collections failure
   }
 }
 

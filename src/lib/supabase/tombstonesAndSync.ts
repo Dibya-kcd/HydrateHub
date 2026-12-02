@@ -11,7 +11,7 @@ import { dedupeSameShopCustomers } from "../../utils/customerDedupe";
  * Each record also carries the owner's rectification comment.
  */
 export interface DeletionRecord {
-  kind: "payment" | "customer" | "expense" | "product" | "batch" | "warehouse" | "audit" | "promotion" | "salesman";
+  kind: "payment" | "supplier_payment" | "customer" | "expense" | "cash_box_entry" | "product" | "batch" | "warehouse" | "audit" | "promotion" | "salesman";
   id: string;
   /** Customer name (used to hide a customer that is only known from old bills). */
   name?: string;
@@ -272,6 +272,7 @@ const changeStamp = (x: any) => Date.parse(String(x?.updatedAt || x?.updated_at 
 async function dropDeletedForCollection(key: string, list: any[]): Promise<any[]> {
   try {
     if (key === "payments") return await dropDeletedFromList("payment", list);
+    if (key === "supplier_payments") return await dropDeletedFromList("supplier_payment", list);
     if (key === "customers") {
       const alive = await dropDeletedFromList("customer", list);
       return dedupeSameShopCustomers(alive).customers;

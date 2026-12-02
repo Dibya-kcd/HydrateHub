@@ -53,6 +53,11 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
       .catch((err) => console.error('Error downloading invoice PDF:', err));
   };
 
+  const handleDownload80mm = () => {
+    Promise.resolve(downloadInvoicePdf(bill, orgProfile, billingSettings, selectedFormat, { paper: '80mm' }))
+      .catch((err) => console.error('Error downloading 80mm invoice PDF:', err));
+  };
+
   const [sendingWa, setSendingWa] = useState(false);
   const handleSendWhatsApp = async () => {
     setSendingWa(true);
@@ -193,6 +198,15 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
               >
                 <Download size={15} />
                 <span>{t('sell.pdf')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownload80mm}
+                className="rt-btn-outline flex-1 text-xs"
+                aria-label={`80mm ${t('sell.pdf')} ${fmtLabel}`}
+              >
+                <Download size={15} />
+                <span>80mm</span>
               </button>
               {onOpenHistory && (
                 <button
@@ -336,6 +350,16 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
             >
               <Download size={17} />
               <span>PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownload80mm}
+              className="w-14 min-h-[46px] rounded-xl border-[1.5px] border-slate-300 bg-white text-slate-800 text-xs font-extrabold flex flex-col items-center justify-center cursor-pointer"
+              title={`Download ${fmtLabel} as 80 mm receipt PDF`}
+              aria-label={`Download ${fmtLabel} as 80 mm receipt PDF`}
+            >
+              <Download size={17} />
+              <span>80mm</span>
             </button>
             {onOpenInvoiceModal && (
               <button
