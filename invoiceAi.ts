@@ -18,7 +18,7 @@
  *   GEMINI_MODELS    comma separated model ids, best first
  *                    (default: gemini-3.8-flash, gemini-flash-latest, gemini-3.1-flash-lite)
  */
-import { GoogleGenAI, MediaResolution, Type } from '@google/genai';
+import { GoogleGenAI, MediaResolution, ThinkingLevel, Type } from '@google/genai';
 import {
   AiInvoice,
   AiIssue,
@@ -32,7 +32,7 @@ import {
 
 // Best quality FIRST. The lightest model is the last resort: it is the one most likely to
 // skip rows or misread small print, so it must not be the default.
-const DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const DEFAULT_MODELS = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-flash-latest'];
 
 const coolDownUntil: Record<string, number> = {};
 
@@ -234,6 +234,7 @@ async function generate(
       const { schema, hiRes } = ladder[rung];
       try {
         console.log(`[invoice-ai] ${model} (schema=${schema}, hiRes=${hiRes}, try ${transientTries + 1})`);
+        const isGemini4 = model.startsWith('gemini-4-');
         const response = await ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
@@ -242,7 +243,9 @@ async function generate(
             responseMimeType: 'application/json',
             ...(schema ? { responseSchema: RESPONSE_SCHEMA as any } : {}),
             ...(hiRes ? { mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH } : {}),
-            temperature: 0.1,
+            ...(isGemini4
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : { temperature: 0.1 }),
             // thinking tokens count against this limit, and a 60-row invoice is a long JSON
             maxOutputTokens: 32768,
           },
@@ -271,6 +274,12 @@ async function generate(
           break;
         }
         if (status === 400) {
+          if (/location is not supported|User location is not supported/i.test(msg)) {
+            throw new FatalAiError(
+              'Gemini API rejected the request because the server region is not supported ("User location is not supported for the API use"). Redeploy your Render service in a supported US region (such as Oregon or Ohio), or set GEMINI_BASE_URL on the server to a supported gateway.',
+              403,
+            );
+          }
           const configRelated = /schema|resolution|responseMimeType|response_mime|mime type|unsupported|not supported|thinking/i.test(msg);
           if (configRelated && rung < ladder.length - 1) {
             rung++; // retry the same model without the optional feature
@@ -383,9 +392,11 @@ export interface RecognizeResult {
 }
 
 export async function recognizeInvoiceWithGemini(input: RecognizeInput): Promise<RecognizeResult> {
+  const customBaseUrl = (process.env.GEMINI_BASE_URL || process.env.GOOGLE_GEMINI_BASE_URL || '').trim();
   const ai = new GoogleGenAI({
     apiKey: input.apiKey,
     httpOptions: {
+      ...(customBaseUrl ? { baseUrl: customBaseUrl } : {}),
       timeout: 90_000,
       headers: { 'User-Agent': 'aistudio-build' },
     },

@@ -294,14 +294,19 @@ export const BulkInwardModal: React.FC<BulkInwardModalProps> = ({
           loadInvoiceDataIntoReview(parsed, file.name);
         } catch (aiErr: any) {
           console.error('AI recognition failed:', aiErr);
+          const rawMsg = String(aiErr.message || 'Unable to recognize document').replace(/\.+$/, '');
+          const isLocationBlocked = /location is not supported|hosting location|server region/i.test(rawMsg);
           const isTemp =
-            aiErr.isTemporary ||
-            aiErr.status === 503 ||
-            /high demand|unavailable|temporar/i.test(aiErr.message || '');
+            !isLocationBlocked &&
+            (aiErr.isTemporary ||
+              aiErr.status === 503 ||
+              /high demand|unavailable|temporar/i.test(rawMsg));
           throw new Error(
-            isTemp
-              ? `${aiErr.message || 'Google Gemini is temporarily unavailable.'} You can click "Retry AI Vision", or open the review table and enter the lines manually.`
-              : `AI Vision recognition error: ${aiErr.message || 'Unable to recognize document'}. Please upload using our updated Excel/CSV template or proceed with manual entry.`
+            isLocationBlocked
+              ? `${rawMsg}. Please upload using our updated Excel/CSV template or proceed with manual entry.`
+              : isTemp
+                ? `${rawMsg || 'Google Gemini is temporarily unavailable'}. You can click "Retry AI Vision", or open the review table and enter the lines manually.`
+                : `AI Vision recognition error: ${rawMsg}. Please upload using our updated Excel/CSV template or proceed with manual entry.`
           );
         }
       } else {
