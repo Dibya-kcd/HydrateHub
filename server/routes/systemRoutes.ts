@@ -1,10 +1,32 @@
 import type { Express } from "express";
 import {
   FatalAiError,
+  checkGeminiConnection,
   getCandidateModels,
   recognizeInvoiceWithGemini,
 } from "../../invoiceAi";
 import { reloadDiskCollections } from "../supabaseStore";
+import { extractPdfLines, parseDigitalInvoiceLines } from "../localInvoiceParser";
+import { normalizeAiInvoice, validateInvoice } from "../../src/utils/invoiceAiValidation";
+
+/** AI-free reading of a digital (text-layer) PDF. Returns null if it is not a readable digital invoice. */
+async function tryLocalPdfRead(fileBase64?: string, mimeType?: string) {
+  if (!fileBase64 || mimeType !== "application/pdf") return null;
+  try {
+    const parsed = parseDigitalInvoiceLines(await extractPdfLines(fileBase64));
+    if (!parsed) return null;
+    const norm = normalizeAiInvoice(parsed.raw);
+    const check = validateInvoice(norm.invoice, norm.issues);
+    const warnings = check.issues.filter((i) => i.level !== "info").map((i) => i.message);
+    warnings.unshift(
+      "AI was unavailable, so this PDF was read directly from its text. Please check the rows against the invoice before saving.",
+    );
+    return { data: norm.invoice, warnings };
+  } catch (e) {
+    console.warn("[invoice-local] fallback failed:", (e as any)?.message || e);
+    return null;
+  }
+}
 
 export function registerSystemRoutes(
   app: Express,
@@ -21,6 +43,16 @@ export function registerSystemRoutes(
       aiModels: getCandidateModels(),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // Admin-only: sends one tiny request to Gemini through the same route invoice reads use.
+  app.post("/api/ai/check", async (req, res) => {
+    const who = await resolveAuth(req).catch(() => null);
+    if (!who || who.r !== "admin") {
+      return res.status(403).json({ error: "Only the owner/admin can run this check." });
+    }
+    const result = await checkGeminiConnection((process.env.GEMINI_API_KEY || "").trim());
+    return res.json({ ...result, localPdfFallback: true });
   });
 
   app.post("/api/admin/reload-disk", (_req, res) => {
@@ -45,6 +77,10 @@ export function registerSystemRoutes(
 
       const apiKey = (process.env.GEMINI_API_KEY || "").trim();
       if (!apiKey) {
+        const local = await tryLocalPdfRead(fileBase64, mimeType);
+        if (local) {
+          return res.json({ success: true, data: local.data, warnings: local.warnings, repaired: false, rawModel: "local-pdf-text" });
+        }
         return res.status(503).json({
           error:
             "GEMINI_API_KEY is not configured on the server. Please add your GEMINI_API_KEY in the environment settings.",
@@ -69,6 +105,11 @@ export function registerSystemRoutes(
       });
     } catch (error: any) {
       console.error("Invoice recognition error:", error);
+      // Gemini unreachable / blocked / busy: a digital PDF can still be read without AI.
+      const local = await tryLocalPdfRead(req.body?.fileBase64, req.body?.mimeType);
+      if (local) {
+        return res.json({ success: true, data: local.data, warnings: local.warnings, repaired: false, rawModel: "local-pdf-text" });
+      }
       const status = error instanceof FatalAiError ? error.status : 500;
       const isTemporary =
         status === 503 ||

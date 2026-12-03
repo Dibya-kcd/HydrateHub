@@ -17,6 +17,7 @@ import {
 } from './settings/SettingsMobileSystem';
 import { SettingsBusinessDesktop, SettingsBillingDesktop } from './settings/SettingsBusinessBillingDesktop';
 import { SettingsFleetDesktop, SettingsStaffDesktop } from './settings/SettingsFleetStaffDesktop';
+import { GeminiCheckCard } from './settings/GeminiCheckCard';
 import { SettingsDisplayDesktop, SettingsCloudDesktop, SettingsBackupsDesktop } from './settings/SettingsSystemDesktop';
 import { SettingsOpeningDesktop, SettingsOpeningMobile } from './settings/SettingsOpeningPosition';
 import { SettingsStaffModals } from './settings/SettingsStaffModals';
@@ -746,6 +747,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
 
     if (mobileSection === 'cloud') {
       return (
+        <>
         <SettingsCloudMobile
           setMobileSection={setMobileSection}
           supabaseConfig={supabaseConfig}
@@ -758,6 +760,12 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           toastMessage={toastMessage}
           setToastMessage={setToastMessage}
         />
+        {isOwnerAdmin && (
+          <div className="px-4 pb-24">
+            <GeminiCheckCard />
+          </div>
+        )}
+        </>
       );
     }
 
@@ -961,6 +969,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
         {/* CARD 6: DATABASE & SUPABASE CLOUD SYNC                                   */}
         {/* ========================================================================= */}
         {activeSection === 'cloud' && (
+          <>
           <SettingsCloudDesktop
             supabaseConfig={supabaseConfig}
             supabaseStatus={supabaseStatus}
@@ -968,6 +977,8 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
             checkSupabaseConnection={checkSupabaseConnection}
             setToastMessage={setToastMessage}
           />
+          {currentUser?.role === 'admin' && <GeminiCheckCard />}
+          </>
         )}
 
         {/* ========================================================================= */}
