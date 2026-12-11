@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   Building2,
@@ -12,17 +12,19 @@ import {
 } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import type { SupplierPayment } from '../../types';
+import type { CanonicalActionIntent, SupplierPayment } from '../../types';
 import { money } from '../../utils/billing';
 import { notify } from '../../utils/toast';
 import {
   computeSupplierLedger,
   isSupplierPaymentReversal,
+  normSupplierName,
   reversedSupplierPaymentIds,
   type GrnPaymentStatus,
   type SupplierLedgerRow,
 } from '../../utils/supplierLedger';
 import { PaySupplierModal } from '../common/PaySupplierModal';
+import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 import { ConfirmModal } from '../ui';
 
 type FilterMode = 'all' | 'due' | 'advance' | 'settled';
@@ -52,6 +54,9 @@ export const SupplierLedgerView: React.FC = () => {
     deleteSupplierPayment,
     deleteSupplierPaymentsForSupplier,
     setTab,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
 
   const [q, setQ] = useState('');
@@ -66,6 +71,7 @@ export const SupplierLedgerView: React.FC = () => {
   const [paymentToDelete, setPaymentToDelete] = useState<SupplierPayment | null>(null);
   const [supplierToDeleteAll, setSupplierToDeleteAll] = useState<SupplierLedgerRow | null>(null);
   const [phoneDetailTab, setPhoneDetailTab] = useState<'grns' | 'payments' | 'credits'>('grns');
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
 
   const ledger = useMemo(
     () =>
@@ -98,6 +104,24 @@ export const SupplierLedgerView: React.FC = () => {
     if (!selectedSupplierKey) return null;
     return ledger.suppliers.find((s) => s.supplierKey === selectedSupplierKey) || null;
   }, [ledger.suppliers, selectedSupplierKey]);
+
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== 'supplier_payment') return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    const matchedPayment = (supplierPayments || []).find(
+      (p) => String(p.id) === String(intent.entityId),
+    );
+    const targetSupplierKey = matchedPayment
+      ? normSupplierName(matchedPayment.supplierName)
+      : normSupplierName(String(intent.entityId || ''));
+    const matchedSupplier = ledger.suppliers.find((s) => s.supplierKey === targetSupplierKey);
+    if (matchedSupplier) {
+      setSelectedSupplierKey(matchedSupplier.supplierKey);
+      setPhoneDetailTab('payments');
+    }
+  }, [pendingCanonicalAction, supplierPayments, ledger.suppliers, clearPendingCanonicalAction]);
 
   if (currentRole === 'salesman') {
     return (
@@ -259,6 +283,17 @@ export const SupplierLedgerView: React.FC = () => {
         </header>
 
         <div className="space-y-3">
+          {activeReturnIntent && (
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          )}
           {/* KPI card */}
           <div className="rt-card space-y-2.5">
             <div className="flex items-start justify-between gap-3">
@@ -487,10 +522,10 @@ export const SupplierLedgerView: React.FC = () => {
                 <IndianRupee size={15} /> Record Payment to {activeSupplier.supplierName}
               </button>
 
-              <div className={`grid ${activeSupplier.settledCreditNotes.length > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 <button
                   type="button"
-                  className="hh-set-seg2__btn"
+                  className="hh-set-seg2__btn flex-1 min-w-max !px-2.5 !py-2 !text-[12px] whitespace-nowrap"
                   aria-pressed={phoneDetailTab === 'grns'}
                   onClick={() => setPhoneDetailTab('grns')}
                 >
@@ -498,7 +533,7 @@ export const SupplierLedgerView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  className="hh-set-seg2__btn"
+                  className="hh-set-seg2__btn flex-1 min-w-max !px-2.5 !py-2 !text-[12px] whitespace-nowrap"
                   aria-pressed={phoneDetailTab === 'payments'}
                   onClick={() => setPhoneDetailTab('payments')}
                 >
@@ -507,7 +542,7 @@ export const SupplierLedgerView: React.FC = () => {
                 {activeSupplier.settledCreditNotes.length > 0 && (
                   <button
                     type="button"
-                    className="hh-set-seg2__btn"
+                    className="hh-set-seg2__btn flex-1 min-w-max !px-2.5 !py-2 !text-[12px] whitespace-nowrap"
                     aria-pressed={phoneDetailTab === 'credits'}
                     onClick={() => setPhoneDetailTab('credits')}
                   >
@@ -708,6 +743,17 @@ export const SupplierLedgerView: React.FC = () => {
   return (
     <div className="w-full min-w-0 text-slate-900 pb-24">
       <div className="hh-view w-full min-w-0 max-w-6xl mx-auto space-y-5">
+        {activeReturnIntent && (
+          <CanonicalReturnBanner
+            intent={activeReturnIntent}
+            onReturn={() => {
+              const intent = activeReturnIntent;
+              setActiveReturnIntent(null);
+              returnFromCanonicalAction(intent);
+            }}
+            onDismiss={() => setActiveReturnIntent(null)}
+          />
+        )}
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>

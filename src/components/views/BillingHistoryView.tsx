@@ -4,9 +4,11 @@ import { AlertTriangle, Ban, ChevronDown, ChevronUp, Download, Pencil, Share2 } 
 import { Bill } from '../../types';
 import { isCancelledBillRecord } from '../../utils/billMerge';
 import { downloadInvoicePdf } from '../../utils/invoicePdfLazy';
+import { sendBillOnWhatsApp, whatsAppResultMessage } from '../../utils/whatsappBill';
+import { notify } from '../../utils/toast';
 import { money } from '../../utils/billing';
 import { useLedger } from '../../context/LedgerContext';
-import { billBalance } from '../../utils/salesReturns';
+import { billBalance, billNetTotal } from '../../utils/salesReturns';
 import { findDuplicateBillNumbers, formatBillNumber, isGstExcludedBill } from '../../utils/invoiceCommon';
 import { useBeats } from '../../hooks/useBeats';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -42,6 +44,7 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
 }) => {
   const {
     bills: ledgerBills,
+    cancelledBills = [],
     products,
     salesmen,
     billingSettings,
@@ -51,23 +54,41 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
   } = useLedger();
 
   // Cancelled invoices (incl. auto-registered "Cancelled Test Invoice" placeholders) are kept only for GST series
-  // continuity. They are hidden from the normal list and shown in a separate collapsible section.
+  // continuity / audit. They stay hidden by default on all viewports and only expand when explicitly requested.
   const allBills = ledgerBills;
   const bills = useMemo(() => allBills.filter((b) => !isCancelledBillRecord(b)), [allBills]);
-  const cancelledAll = useMemo(
-    () =>
-      allBills
-        .filter((b) => isCancelledBillRecord(b))
-        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.id - a.id),
-    [allBills],
-  );
+  const cancelledAll = useMemo(() => {
+    const byId = new Map<number, Bill>();
+    for (const b of cancelledBills) byId.set(b.id, b);
+    for (const b of allBills) {
+      if (isCancelledBillRecord(b) && !byId.has(b.id)) byId.set(b.id, b);
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) =>
+        String(b.cancellation?.date || b.date || '').localeCompare(String(a.cancellation?.date || a.date || '')) ||
+        b.id - a.id,
+    );
+  }, [cancelledBills, allBills]);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [sharingBillId, setSharingBillId] = useState<number | null>(null);
 
   const download80mm = (b: Bill) => {
     const fmt = isGstExcludedBill(b, products) ? 'non_gst' : undefined;
     Promise.resolve(downloadInvoicePdf(b, orgProfile, billingSettings, fmt, { paper: '80mm' })).catch((err) =>
       console.error('Error downloading 80mm invoice PDF:', err),
     );
+  };
+
+  const share80mm = async (b: Bill) => {
+    const fmt = isGstExcludedBill(b, products) ? 'non_gst' : undefined;
+    setSharingBillId(b.id);
+    try {
+      const res = await sendBillOnWhatsApp(b, orgProfile, billingSettings, fmt);
+      const msg = whatsAppResultMessage(res);
+      if (msg) notify(msg.text, msg.kind);
+    } finally {
+      setSharingBillId((cur) => (cur === b.id ? null : cur));
+    }
   };
 
   const duplicateCheck = useMemo(
@@ -171,23 +192,30 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
     const relevantBills = beatFilter === 'all' ? bills : bills.filter((b) => billMatchesBeat(b, beatFilter));
 
     const totalCount = relevantBills.length;
-    const totalBilled = relevantBills.reduce((sum, b) => sum + b.total, 0);
-    const totalPaid = relevantBills.reduce((sum, b) => sum + b.amountPaid, 0);
-    const totalDue = Math.max(0, totalBilled - totalPaid);
+    const totalBilled = relevantBills.reduce((sum, b) => sum + billNetTotal(b), 0);
+    const totalPaid = relevantBills.reduce((sum, b) => sum + (Number(b.amountPaid) || 0), 0);
+    const totalDue = Math.max(0, relevantBills.reduce((sum, b) => sum + billBalance(b), 0));
     const pendingCount = relevantBills.filter((b) => billBalance(b) > 0).length;
     const paidCount = relevantBills.filter((b) => billBalance(b) <= 0).length;
     return { totalCount, totalBilled, totalPaid, totalDue, pendingCount, paidCount };
   }, [bills, beatResolver, selectedBeatId, beatFilter]);
 
-  // Status breakdown counts (respecting search, salesman, and beat filters)
+  // Status breakdown counts (respecting search, salesman, beat, and phone date window filters)
   const statusCounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const base = bills.filter((b) => {
+      if (isPhone && dateWindow !== 'all') {
+        const bDate = String(b.date || '').slice(0, 10);
+        if (dateWindow === 'today' && bDate !== todayStr) return false;
+        if (dateWindow === '7d' && (!bDate || bDate < sevenDaysCutoff)) return false;
+      }
       const matchesSearch =
         !q ||
         b.retailer.toLowerCase().includes(q) ||
         (b.phone && b.phone.includes(q)) ||
         String(b.id).includes(q) ||
+        (b.docNo || '').toLowerCase().includes(q) ||
+        formatBillNumber(b, billingSettings).toLowerCase().includes(q) ||
         b.date.includes(q) ||
         b.items.some((i) => i.productName.toLowerCase().includes(q));
 
@@ -208,7 +236,7 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
     const pending = base.filter((b) => billBalance(b) > 0).length;
     const paid = base.filter((b) => billBalance(b) <= 0).length;
     return { all, pending, paid };
-  }, [bills, salesmen, beatResolver, selectedBeatId, searchQuery, salesmanFilter, beatFilter]);
+  }, [bills, salesmen, beatResolver, selectedBeatId, billingSettings, searchQuery, salesmanFilter, beatFilter, isPhone, dateWindow, todayStr, sevenDaysCutoff]);
 
   // Group by Date (Latest date on top)
   const dateGroups: DateGroupItem[] = useMemo(() => {
@@ -224,9 +252,9 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
 
     return sortedDates.map((date) => {
       const groupBills = (map.get(date) || []).sort((a, b) => b.id - a.id);
-      const totalBilled = groupBills.reduce((s, b) => s + b.total, 0);
-      const totalPaid = groupBills.reduce((s, b) => s + b.amountPaid, 0);
-      const totalDue = Math.max(0, totalBilled - totalPaid);
+      const totalBilled = groupBills.reduce((s, b) => s + billNetTotal(b), 0);
+      const totalPaid = groupBills.reduce((s, b) => s + (Number(b.amountPaid) || 0), 0);
+      const totalDue = Math.max(0, groupBills.reduce((s, b) => s + billBalance(b), 0));
       const totalItems = groupBills.reduce(
         (sum, b) => sum + (b.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0),
         0
@@ -584,16 +612,7 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => download80mm(b)}
-                    className="rt-btn-outline w-full mt-2 !px-2 text-xs inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Download size={13} aria-hidden="true" />
-                    <span>80mm PDF</span>
-                  </button>
-
-                  {isPartial ? (
+                  {isPartial && (
                     <div className="rt-three mt-2.5 pt-2.5">
                       <div className="rt-three__item">
                         <span className="rt-three__label">{t('sell.paid')}</span>
@@ -612,35 +631,50 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
                         <span className="rt-three__val">{totalCases}</span>
                       </div>
                     </div>
-                  ) : isPaid ? (
-                    <div className="mt-2">
-                      <span className="rt-tag rt-tag--paid">{t('sell.paid')}</span>
-                    </div>
-                  ) : (
-                    <div className="flex gap-1.5 mt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => onViewInvoice(b)}
-                        className="rt-btn-outline flex-1 !px-2 text-xs"
-                      >
-                        {t('sell.view')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onViewInvoice(b)}
-                        className="rt-btn-outline flex-1 !px-2 text-xs"
-                      >
-                        {t('sell.share')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => _onCancelBill(b)}
-                        className="rt-btn-outline rt-btn-outline--due flex-1 !px-2 text-xs"
-                      >
-                        {t('sell.cancel')}
-                      </button>
-                    </div>
                   )}
+
+                  <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100">
+                    {isPaid ? (
+                      <span className="rt-tag rt-tag--paid shrink-0">{t('sell.paid')}</span>
+                    ) : isPartial ? (
+                      <span className="rt-tag rt-tag--soon shrink-0">Partial</span>
+                    ) : (
+                      <span className="rt-tag rt-tag--due shrink-0">Due ₹{money(due)}</span>
+                    )}
+
+                    <div className="flex items-center justify-end gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => download80mm(b)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
+                        title="Download 80 mm receipt PDF"
+                      >
+                        <Download size={13} aria-hidden="true" className="shrink-0" />
+                        <span>80mm</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sharingBillId === b.id}
+                        onClick={() => share80mm(b)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                        title="Share 80 mm PDF file"
+                      >
+                        <Share2 size={13} aria-hidden="true" className="shrink-0" />
+                        <span>{sharingBillId === b.id ? 'Sharing…' : t('sell.share')}</span>
+                      </button>
+                      {!isPaid && (
+                        <button
+                          type="button"
+                          onClick={() => _onCancelBill(b)}
+                          aria-label={t('sell.cancel')}
+                          title={t('sell.cancel')}
+                          className="inline-flex items-center justify-center min-h-[34px] min-w-[34px] rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0 cursor-pointer"
+                        >
+                          <Ban size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               );
             })}
@@ -665,7 +699,7 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
         />
       )}
 
-      {/* Cancelled / test invoices: hidden by default, collapsible */}
+      {/* Cancelled / credit notes: always hidden by default, only shown when user clicks */}
       {cancelledAll.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
           <button
@@ -675,31 +709,59 @@ export const BillingHistoryView: React.FC<BillingHistoryViewProps> = ({
             aria-expanded={showCancelled}
             className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left cursor-pointer hover:bg-slate-50 transition-colors"
           >
-            <span className="flex items-center gap-2 text-xs font-bold text-slate-600">
-              <Ban size={14} className="text-slate-400" />
-              Cancelled / test invoices ({cancelledAll.length})
-              <span className="font-medium text-slate-400">· kept for GST number series only</span>
+            <span className="flex items-center gap-2 text-xs font-bold text-slate-600 min-w-0">
+              <Ban size={14} className="text-slate-400 shrink-0" />
+              <span className="truncate">
+                Cancelled invoices / credit notes ({cancelledAll.length})
+              </span>
             </span>
-            {showCancelled ? <ChevronUp size={16} className="text-slate-400" /> : <ChevronDown size={16} className="text-slate-400" />}
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] whitespace-nowrap shrink-0">
+              <span>{showCancelled ? 'Hide' : 'Show'}</span>
+              {showCancelled ? <ChevronUp size={15} className="shrink-0" /> : <ChevronDown size={15} className="shrink-0" />}
+            </span>
           </button>
           {showCancelled && (
             <ul className="divide-y divide-slate-100 border-t border-slate-100">
-              {cancelledAll.map((b) => (
-                <li key={b.id} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => onViewInvoice(b)}
-                      className="font-mono font-bold text-slate-500 hover:underline cursor-pointer"
-                    >
-                      #{formatBillNumber(b, billingSettings)}
-                    </button>
-                    <span className="ml-2 text-slate-500 break-words">{b.retailer || 'Cancelled'}</span>
-                    <span className="ml-2 text-slate-400 tabular-nums">{b.date}</span>
-                  </div>
-                  <div className="shrink-0 font-mono tabular-nums text-slate-400 line-through">₹{money(b.total)}</div>
-                </li>
-              ))}
+              {cancelledAll.map((b) => {
+                const billNo = formatBillNumber(b, billingSettings);
+                const cnNo = b.cancellation?.creditNoteNo;
+                const displayDate = b.cancellation?.date || b.date;
+                const refundDue = b.cancellation?.refundDue || 0;
+                const reason = b.cancellation?.reason;
+                const partyLabel = b.retailer || 'Cancelled';
+
+                return (
+                  <li key={b.id} className="px-4 py-2.5 flex items-start justify-between gap-3 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => onViewInvoice(b)}
+                          className="font-mono font-bold text-slate-600 hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          {cnNo ? `${cnNo} · #${billNo}` : `#${billNo}`}
+                        </button>
+                        <span className="text-slate-600 break-words">{partyLabel}</span>
+                      </div>
+                      {(displayDate || (reason && reason !== partyLabel)) && (
+                        <div className="text-slate-400 tabular-nums mt-0.5 break-words">
+                          {[displayDate, reason && reason !== partyLabel ? reason : ''].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="shrink-0 text-right space-y-1">
+                      <div className="font-mono tabular-nums text-slate-500 line-through">₹{money(b.total)}</div>
+                      <div>
+                        {refundDue > 0 ? (
+                          <span className="rt-tag rt-tag--due">{t('sell.refundDueAmt', { amt: money(refundDue) })}</span>
+                        ) : (
+                          <span className="rt-tag">{t('sell.settled')}</span>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

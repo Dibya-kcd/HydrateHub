@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Bill, ExistingCustomer, PaymentMode, PaymentRecord } from '../../types';
 import { money } from '../../utils/billing';
+import { formatBillNumber } from '../../utils/invoiceCommon';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { NumberPad } from '../ui/HomeKit';
 import { InvoicePicker } from './InvoicePicker';
@@ -46,6 +47,7 @@ interface RecordPaymentModalProps {
   initialMode?: PaymentMode;
   initialNote?: string;
   paymentToEdit?: PaymentRecord | null;
+  originalReversalDate?: string;
   existingCustomers: ExistingCustomer[];
   bills: Bill[];
   palette: any;
@@ -70,6 +72,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   initialMode = 'cash',
   initialNote = '',
   paymentToEdit,
+  originalReversalDate,
   existingCustomers,
   bills,
   palette,
@@ -122,7 +125,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     if (paymentToEdit) {
       setCustomerName(paymentToEdit.customerName || '');
       setBillId(paymentToEdit.billId);
-      setAmount(String(paymentToEdit.amount || ''));
+      setAmount(String(paymentToEdit.reversalOf ? Math.abs(Number(paymentToEdit.amount) || 0) : paymentToEdit.amount || ''));
       setPaymentDate(toStandardIsoDate(paymentToEdit.paymentDate));
       setPaymentMode(paymentToEdit.mode || 'cash');
       setReferenceNote(paymentToEdit.referenceNote || '');
@@ -187,9 +190,42 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     }
   };
 
+  const isReversalEdit = Boolean(paymentToEdit?.reversalOf && !paymentToEdit?.isRefund);
+  const resolvedOrigReversalDate = (() => {
+    if (!isReversalEdit) return '';
+    if (originalReversalDate && /^\d{4}-\d{2}-\d{2}$/.test(originalReversalDate.slice(0, 10))) {
+      return originalReversalDate.slice(0, 10);
+    }
+    const m = (paymentToEdit?.referenceNote || '').match(/dated\s+(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+  })();
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCustomer = customerName.trim();
+    if (isReversalEdit && paymentToEdit) {
+      const payErrors = validatePaymentForm({
+        amount: Math.abs(Number(paymentToEdit.amount) || 0) || 1,
+        paymentDate,
+        customerName: cleanCustomer || paymentToEdit.customerName,
+      });
+      if (Object.keys(payErrors).length > 0) {
+        setError(summarizeErrors(payErrors));
+        return;
+      }
+      onSavePayment({
+        paymentId: paymentToEdit.id,
+        customerName: paymentToEdit.customerName,
+        billId: paymentToEdit.billId || undefined,
+        amount: Number(paymentToEdit.amount) || 0,
+        paymentDate: paymentDate.trim(),
+        mode: paymentToEdit.mode,
+        referenceNote: referenceNote.trim() || undefined,
+      });
+      onClose();
+      return;
+    }
+
     const payErrors = validatePaymentForm({
       amount,
       paymentDate,
@@ -213,7 +249,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         const maxAllowed = billBalance(target) + ownOld;
         if (numAmount > maxAllowed + 0.009) {
           setError(
-            `Invoice #${billId} has only ₹${money(maxAllowed)} left to pay, but the amount is ₹${money(numAmount)}. ` +
+            `${formatBillNumber(target)} has only ₹${money(maxAllowed)} left to pay, but the amount is ₹${money(numAmount)}. ` +
               `Reduce the amount, or choose no invoice so the extra goes to the oldest unpaid invoices and then to advance.`,
           );
           return;
@@ -273,10 +309,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             <CreditCard size={20} className="text-amber-300" />
             <div>
               <h2 id="record-payment-title" className="font-bold text-base sm:text-lg text-white leading-tight">
-                {paymentToEdit ? 'Edit Payment Record' : 'Record Customer Payment'}
+                {isReversalEdit ? 'Edit Reversal Date' : paymentToEdit ? 'Edit Payment Record' : 'Record Customer Payment'}
               </h2>
               <p className="hidden sm:block text-xs text-blue-200">
-                Maintain accurate payment date, amount, mode & customer ledger
+                {isReversalEdit
+                  ? 'Align the reversal date with the original receipt so daily collections match'
+                  : 'Maintain accurate payment date, amount, mode & customer ledger'}
               </p>
             </div>
           </div>
@@ -392,7 +430,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               />
 
               {/* Quick Date Chips */}
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 flex-wrap">
+                {isReversalEdit && resolvedOrigReversalDate && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentDate(resolvedOrigReversalDate)}
+                    className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
+                      paymentDate === resolvedOrigReversalDate
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                    }`}
+                  >
+                    Original ({resolvedOrigReversalDate})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setPaymentDate(todayStr)}
@@ -418,32 +469,35 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               </div>
             </div>
             <p className="text-xs text-blue-800">
-              * Set the exact date this payment was collected or deposited so customer reports & daily registers remain 100% accurate.
+              {isReversalEdit
+                ? '* Only the date and note on a reversal can be edited. Amount and mode stay locked to match the reversed payment.'
+                : '* Set the exact date this payment was collected or deposited so customer reports & daily registers remain 100% accurate.'}
             </p>
           </div>
 
           {/* Amount Paid */}
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-slate-700">
-              Amount Received (₹) *
+              {isReversalEdit ? 'Reversal Amount (₹) — locked' : 'Amount Received (₹) *'}
             </label>
             <div className="relative">
               <IndianRupee size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="number" inputMode={showPad ? 'none' : 'decimal'}
                 step="0.01"
-                min="0.01"
+                min={isReversalEdit ? undefined : '0.01'}
                 placeholder="0.00"
                 value={amount}
+                disabled={isReversalEdit}
                 onChange={(e) => setAmount(e.target.value)}
-                className="hh-collect__amount w-full pl-9 pr-3 py-2.5 font-black border-2 rounded-xl"
+                className="hh-collect__amount w-full pl-9 pr-3 py-2.5 font-black border-2 rounded-xl disabled:bg-slate-100 disabled:text-slate-600"
                 style={{ borderColor: palette.line }}
                 required
               />
             </div>
 
             {/* Quick Amount Buttons */}
-            {matchedCustomer && matchedCustomer.balanceDue > 0 && (
+            {!isReversalEdit && matchedCustomer && matchedCustomer.balanceDue > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap pt-1">
                 <button
                   type="button"
@@ -463,6 +517,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             )}
           </div>
 
+          {!isReversalEdit && (
           <div className="lg:hidden">
             <button
               type="button"
@@ -479,11 +534,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Payment Mode */}
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-slate-700">
-              Payment Mode
+              {isReversalEdit ? 'Payment Mode (locked)' : 'Payment Mode'}
             </label>
             <div
               role="group"
@@ -496,9 +552,10 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   <button
                     key={m.id}
                     type="button"
+                    disabled={isReversalEdit}
                     aria-pressed={active}
                     onClick={() => setPaymentMode(m.id)}
-                    className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs sm:text-sm font-bold leading-tight text-center cursor-pointer transition-colors ${
+                    className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs sm:text-sm font-bold leading-tight text-center transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${
                       active
                         ? 'bg-[var(--primary)] text-white border-[var(--primary)] shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:border-blue-500 hover:text-slate-900'

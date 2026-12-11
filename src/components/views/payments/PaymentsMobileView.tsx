@@ -15,7 +15,8 @@ import { getInitials } from "../../ui/HomeKit";
 import { money } from "../../../utils/billing";
 import { PaymentAuditModal } from "../../common/PaymentAuditModal";
 import { formatPaymentId } from "../../../utils/beatReports";
-import { formatBillNumber } from "../../../utils/invoiceCommon";
+import { formatBillNumber, formatBillRef } from "../../../utils/invoiceCommon";
+import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import { PaymentReportsPanel } from "./PaymentReportsPanel";
 import { PaymentsPhoneBottomSheet } from "./PaymentsPhoneFlow";
 import {
@@ -46,6 +47,7 @@ interface PaymentsMobileViewProps {
   totalInwardSpend: number;
   totalBilledSales: number;
   getEffectiveBillBalance: (b: Bill) => number;
+  bills?: Bill[];
   billingSettings: BillingSettings;
   paymentAudit: PaymentAuditEntry[];
   showAuditLog: boolean;
@@ -62,6 +64,12 @@ interface PaymentsMobileViewProps {
   onEditPayment: (p: PaymentRecord) => void;
   onDeletePayment: (p: PaymentRecord) => void;
   getCustomerRawBalance?: (p: PaymentRecord) => number;
+  showReversedHistory: boolean;
+  setShowReversedHistory: React.Dispatch<React.SetStateAction<boolean>>;
+  hiddenReversedCount: number;
+  reversedOriginalIds?: Set<string>;
+  mismatchedReversals: DateMismatchedReversal[];
+  onAlignReversalDates: (items: DateMismatchedReversal[]) => void;
 }
 
 export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
@@ -85,6 +93,7 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
   totalInwardSpend,
   totalBilledSales,
   getEffectiveBillBalance,
+  bills,
   billingSettings,
   paymentAudit,
   showAuditLog,
@@ -101,6 +110,12 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
   onEditPayment,
   onDeletePayment,
   getCustomerRawBalance,
+  showReversedHistory,
+  setShowReversedHistory,
+  hiddenReversedCount,
+  reversedOriginalIds,
+  mismatchedReversals,
+  onAlignReversalDates,
 }) => {
   const { t } = useLanguage();
   const modeLabelText = (mode: PaymentMode, isRefund?: boolean) =>
@@ -171,6 +186,28 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
             </div>
           )}
 
+          {mismatchedReversals.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950">
+              <div className="min-w-0">
+                <strong className="block">
+                  {mismatchedReversals.length === 1
+                    ? `Reversal dated ${formatItemDate(mismatchedReversals[0].reversalDate)} (bill ${formatItemDate(mismatchedReversals[0].originalDate)})`
+                    : `${mismatchedReversals.length} reversals on newer dates`}
+                </strong>
+                <span className="text-amber-800">Move to original date to clear today&apos;s negative</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onAlignReversalDates(mismatchedReversals)}
+                className="px-3 py-1.5 rounded-xl bg-amber-700 text-white font-bold text-xs shrink-0 cursor-pointer"
+              >
+                {mismatchedReversals.length === 1
+                  ? `Move to ${formatItemDate(mismatchedReversals[0].originalDate)}`
+                  : "Move all"}
+              </button>
+            </div>
+          )}
+
           <div className="rt-search-bar">
             <Search size={16} style={{ color: "var(--text-2)", flexShrink: 0 }} />
             <input
@@ -200,6 +237,19 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
 
       {activeTab === "recent" && (
         <>
+          {hiddenReversedCount > 0 && (
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                aria-pressed={showReversedHistory}
+                onClick={() => setShowReversedHistory((v) => !v)}
+                className="rt-chip shrink-0"
+              >
+                {showReversedHistory ? "Hide reversed" : `Reversed (${hiddenReversedCount})`}
+              </button>
+            </div>
+          )}
+
           {filteredRecent.length === 0 ? (
             <div className="rt-card px-5 py-10 text-center text-[13px]" style={{ color: "var(--text-2)" }}>
               {recentAll.length === 0 ? "No receipts today yet. Older ones are in History." : "No payment receipts match your search"}
@@ -207,37 +257,68 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
           ) : (
             <div className="space-y-2.5 hh-tgrid-2">
               {filteredRecent.map((p, idx) => {
-                const isRefund = Boolean(p.isRefund || p.entryKind === "refund");
                 const isReversal = Boolean(p.reversalOf);
+                const isReversedOrig = !isReversal && Boolean(p.id && reversedOriginalIds?.has(String(p.id)));
+                const isRefund = !isReversal && Boolean(p.isRefund || p.entryKind === "refund");
                 const isNeg = isRefund || p.amount < 0;
+                const cardClass = isReversal
+                  ? "hh-hist-card--amber"
+                  : isReversedOrig
+                    ? "hh-hist-card--reversed"
+                    : isNeg
+                      ? "hh-hist-card--due"
+                      : "hh-hist-card--paid";
+                const icoClass = isReversal
+                  ? "rt-ico--amber"
+                  : isReversedOrig
+                    ? "rt-ico--reversed"
+                    : isNeg
+                      ? "rt-ico--neutral"
+                      : "rt-ico--paid";
                 return (
                   <button
                     key={p.id || idx}
                     type="button"
                     onClick={() => setPhoneSheetPayment(p)}
-                    className={`hh-hist-card ${isNeg ? "hh-hist-card--due" : "hh-hist-card--paid"} w-full text-left flex items-center gap-3 cursor-pointer`}
+                    className={`hh-hist-card ${cardClass} w-full text-left flex items-center gap-3 cursor-pointer`}
                   >
-                    <span className={`rt-ico shrink-0 ${isNeg ? "rt-ico--neutral" : "rt-ico--paid"}`}>
-                      {isNeg ? <ArrowLeftRight size={16} /> : <Banknote size={17} />}
+                    <span className={`rt-ico shrink-0 ${icoClass}`}>
+                      {isNeg || isReversal || isReversedOrig ? <ArrowLeftRight size={16} /> : <Banknote size={17} />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[14px] font-bold break-words" style={{ color: "var(--text)" }}>
                         {p.customerName}
                       </span>
                       <span className="block text-xs mt-0.5" style={{ color: "var(--text-2)" }}>
-                        {formatRecentDateMeta(p, todayStr)} · {isRefund ? "refund" : isReversal ? "reversed" : p.billId ? `INV-${p.billId}` : formatPaymentId(p.id, idx)}
+                        {formatRecentDateMeta(p, todayStr)} · {isRefund ? "refund" : isReversal ? "reversal entry" : isReversedOrig ? "money reversed" : p.billId ? formatBillRef(p.billId, bills, billingSettings) : formatPaymentId(p.id, idx)}
                       </span>
                     </span>
                     <span className="text-right shrink-0">
                       <span
-                        className="block text-[15px] font-extrabold tabular-nums"
-                        style={{ color: "var(--text)" }}
+                        className={`block text-[15px] font-extrabold tabular-nums ${
+                          isReversal
+                            ? "text-amber-800"
+                            : isReversedOrig
+                              ? "text-violet-700 line-through decoration-violet-400"
+                              : ""
+                        }`}
+                        style={!isReversal && !isReversedOrig ? { color: "var(--text)" } : undefined}
                       >
                         {isNeg ? "−" : ""}₹{money(Math.abs(p.amount))}
                       </span>
-                      <span className="rt-tag rt-tag--mode mt-0.5">
-                        {isReversal && !isRefund ? `Rev · ${modeLabelText(p.mode)}` : modeLabelText(p.mode, isRefund)}
-                      </span>
+                      {isReversal ? (
+                        <span className="rt-tag mt-0.5 !bg-amber-100 !text-amber-900 !border-amber-300">
+                          Reversed · {modeLabelText(p.mode)}
+                        </span>
+                      ) : isReversedOrig ? (
+                        <span className="rt-tag rt-tag--reversed mt-0.5">
+                          Reversed · {modeLabelText(p.mode)}
+                        </span>
+                      ) : (
+                        <span className="rt-tag rt-tag--mode mt-0.5">
+                          {modeLabelText(p.mode, isRefund)}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
@@ -336,6 +417,16 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
                 {chip.label}
               </button>
             ))}
+            {hiddenReversedCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={showReversedHistory}
+                onClick={() => setShowReversedHistory((v) => !v)}
+                className="rt-chip shrink-0"
+              >
+                {showReversedHistory ? "Hide reversed" : `Reversed (${hiddenReversedCount})`}
+              </button>
+            )}
           </div>
 
           {phoneFilteredHistory.length === 0 ? (
@@ -345,37 +436,68 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
           ) : (
             <div className="space-y-2.5 hh-tgrid-2">
               {phoneFilteredHistory.slice(0, historyVisible).map((p, idx) => {
-                const isRefund = Boolean(p.isRefund || p.entryKind === "refund");
                 const isReversal = Boolean(p.reversalOf);
+                const isReversedOrig = !isReversal && Boolean(p.id && reversedOriginalIds?.has(String(p.id)));
+                const isRefund = !isReversal && Boolean(p.isRefund || p.entryKind === "refund");
                 const isNeg = isRefund || p.amount < 0;
+                const cardClass = isReversal
+                  ? "hh-hist-card--amber"
+                  : isReversedOrig
+                    ? "hh-hist-card--reversed"
+                    : isNeg
+                      ? "hh-hist-card--due"
+                      : "hh-hist-card--paid";
+                const icoClass = isReversal
+                  ? "rt-ico--amber"
+                  : isReversedOrig
+                    ? "rt-ico--reversed"
+                    : isNeg
+                      ? "rt-ico--neutral"
+                      : "rt-ico--paid";
                 return (
                   <button
                     key={p.id || idx}
                     type="button"
                     onClick={() => setPhoneSheetPayment(p)}
-                    className={`hh-hist-card ${isNeg ? "hh-hist-card--due" : "hh-hist-card--paid"} w-full text-left flex items-center gap-3 cursor-pointer`}
+                    className={`hh-hist-card ${cardClass} w-full text-left flex items-center gap-3 cursor-pointer`}
                   >
-                    <span className={`rt-ico shrink-0 ${isNeg ? "rt-ico--neutral" : "rt-ico--paid"}`}>
-                      {isNeg ? <ArrowLeftRight size={16} /> : <Banknote size={17} />}
+                    <span className={`rt-ico shrink-0 ${icoClass}`}>
+                      {isNeg || isReversal || isReversedOrig ? <ArrowLeftRight size={16} /> : <Banknote size={17} />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-[14px] font-bold break-words" style={{ color: "var(--text)" }}>
                         {p.customerName}
                       </span>
                       <span className="block text-xs mt-0.5" style={{ color: "var(--text-2)" }}>
-                        {formatItemDate(p.paymentDate || p.createdAt)} · {isRefund ? "refund" : isReversal ? "reversed" : p.billId ? `INV-${p.billId}` : formatPaymentId(p.id, idx)}
+                        {formatItemDate(p.paymentDate || p.createdAt)} · {isRefund ? "refund" : isReversal ? "reversal entry" : isReversedOrig ? "money reversed" : p.billId ? formatBillRef(p.billId, bills, billingSettings) : formatPaymentId(p.id, idx)}
                       </span>
                     </span>
                     <span className="text-right shrink-0">
                       <span
-                        className="block text-[15px] font-extrabold tabular-nums"
-                        style={{ color: "var(--text)" }}
+                        className={`block text-[15px] font-extrabold tabular-nums ${
+                          isReversal
+                            ? "text-amber-800"
+                            : isReversedOrig
+                              ? "text-violet-700 line-through decoration-violet-400"
+                              : ""
+                        }`}
+                        style={!isReversal && !isReversedOrig ? { color: "var(--text)" } : undefined}
                       >
                         {isNeg ? "−" : ""}₹{money(Math.abs(p.amount))}
                       </span>
-                      <span className="rt-tag rt-tag--mode mt-0.5">
-                        {isReversal && !isRefund ? `Rev · ${modeLabelText(p.mode)}` : modeLabelText(p.mode, isRefund)}
-                      </span>
+                      {isReversal ? (
+                        <span className="rt-tag mt-0.5 !bg-amber-100 !text-amber-900 !border-amber-300">
+                          Reversed · {modeLabelText(p.mode)}
+                        </span>
+                      ) : isReversedOrig ? (
+                        <span className="rt-tag rt-tag--reversed mt-0.5">
+                          Reversed · {modeLabelText(p.mode)}
+                        </span>
+                      ) : (
+                        <span className="rt-tag rt-tag--mode mt-0.5">
+                          {modeLabelText(p.mode, isRefund)}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
@@ -399,6 +521,8 @@ export const PaymentsMobileView: React.FC<PaymentsMobileViewProps> = ({
       {phoneSheetPayment && (
         <PaymentsPhoneBottomSheet
           phoneSheetPayment={phoneSheetPayment}
+          bills={bills}
+          billingSettings={billingSettings}
           existingCustomers={existingCustomers}
           orgProfile={orgProfile}
           loggedInUserName={loggedInUserName}

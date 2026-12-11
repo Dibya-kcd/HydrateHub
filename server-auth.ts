@@ -202,8 +202,7 @@ export function isPublicApiPath(path: string): boolean {
     path === "/api/auth/status" ||
     path === "/api/auth/admin-login" ||
     path === "/api/auth/salesman-login" ||
-    path === "/api/auth/refresh" || // verifies its own bearer token
-    path === "/api/admin/reload-disk"
+    path === "/api/auth/refresh" // verifies its own bearer token
   );
 }
 

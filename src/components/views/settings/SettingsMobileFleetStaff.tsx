@@ -309,14 +309,14 @@ interface StaffMobileProps {
   existingVehicles: string[];
   showMobileAddStaff: boolean;
   setShowMobileAddStaff: React.Dispatch<React.SetStateAction<boolean>>;
-  mobileStaffRole: 'admin' | 'salesman';
-  setMobileStaffRole: React.Dispatch<React.SetStateAction<'admin' | 'salesman'>>;
+  newStaffName: string;
+  setNewStaffName: React.Dispatch<React.SetStateAction<string>>;
   newStaffIdentifier: string;
   setNewStaffIdentifier: React.Dispatch<React.SetStateAction<string>>;
   newStaffPin: string;
   setNewStaffPin: React.Dispatch<React.SetStateAction<string>>;
-  newStaffRole: 'driver' | 'salesman' | 'manager' | 'accountant' | 'admin';
-  setNewStaffRole: React.Dispatch<React.SetStateAction<'driver' | 'salesman' | 'manager' | 'accountant' | 'admin'>>;
+  newStaffRole: 'driver' | 'salesman';
+  setNewStaffRole: React.Dispatch<React.SetStateAction<'driver' | 'salesman'>>;
   handleAddStaffMember: (e: React.FormEvent) => Promise<boolean>;
 
   editingStaff: Salesman | null;
@@ -365,8 +365,8 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
   existingVehicles,
   showMobileAddStaff,
   setShowMobileAddStaff,
-  mobileStaffRole,
-  setMobileStaffRole,
+  newStaffName,
+  setNewStaffName,
   newStaffIdentifier,
   setNewStaffIdentifier,
   newStaffPin,
@@ -516,9 +516,10 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
             </label>
 
             <label className="hh-inv-field">
-              <span className="hh-inv-field__label">LOGIN (EMAIL OR 10-DIGIT MOBILE)</span>
+              <span className="hh-inv-field__label">MOBILE NUMBER (10 DIGITS)</span>
               <input
-                type="text"
+                type="tel"
+                inputMode="numeric"
                 required
                 value={editStaffPhone}
                 onChange={(e) => setEditStaffPhone(e.target.value)}
@@ -526,26 +527,11 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
               />
             </label>
 
-            <div>
-              <div className="text-xs font-semibold text-slate-600 mb-1.5">Role</div>
-              <div className="hh-set-seg2">
-                <button
-                  type="button"
-                  className="hh-set-seg2__btn"
-                  aria-pressed={mobileStaffRole === 'admin'}
-                  onClick={() => setMobileStaffRole('admin')}
-                >
-                  Admin
-                </button>
-                <button
-                  type="button"
-                  className="hh-set-seg2__btn"
-                  aria-pressed={mobileStaffRole === 'salesman'}
-                  onClick={() => setMobileStaffRole('salesman')}
-                >
-                  Salesman
-                </button>
-              </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600">
+              <span className="font-bold text-slate-800">Role: Field Salesman / Delivery Staff</span>
+              <span className="block text-[11px] text-slate-500 mt-0.5">
+                Signs in using mobile number &amp; PIN. Owner/Admin accounts are managed separately.
+              </span>
             </div>
 
             <label className="hh-inv-field">
@@ -677,9 +663,21 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
         >
           <div className="rt-flow-phone__body space-y-3">
             <label className="hh-inv-field hh-inv-field--focus">
-              <span className="hh-inv-field__label">LOGIN (EMAIL OR 10-DIGIT MOBILE)</span>
+              <span className="hh-inv-field__label">STAFF NAME</span>
               <input
                 type="text"
+                value={newStaffName}
+                onChange={(e) => setNewStaffName(e.target.value)}
+                placeholder="e.g. Sunil Das"
+              />
+            </label>
+
+            <label className="hh-inv-field">
+              <span className="hh-inv-field__label">MOBILE NUMBER (10 DIGITS)</span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={13}
                 required
                 value={newStaffIdentifier}
                 onChange={(e) => setNewStaffIdentifier(e.target.value)}
@@ -701,17 +699,13 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
             </label>
 
             <label className="hh-inv-field">
-              <span className="hh-inv-field__label">ROLE</span>
+              <span className="hh-inv-field__label">FIELD ROLE</span>
               <select
                 value={newStaffRole}
-                onChange={(e) => setNewStaffRole(e.target.value as 'driver' | 'salesman' | 'manager' | 'accountant' | 'admin')}
-                className="capitalize"
+                onChange={(e) => setNewStaffRole(e.target.value as 'driver' | 'salesman')}
               >
-                <option value="driver">Driver</option>
-                <option value="salesman">Salesman</option>
-                <option value="manager">Manager</option>
-                <option value="accountant">Accountant</option>
-                <option value="admin">Admin</option>
+                <option value="salesman">Field Salesman</option>
+                <option value="driver">Delivery Driver</option>
               </select>
             </label>
           </div>
@@ -768,7 +762,6 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
             key={salesman.id}
             type="button"
             onClick={() => {
-              setMobileStaffRole('salesman');
               handleOpenEditStaff(salesman);
             }}
             className="hh-inv-card w-full flex items-center justify-between gap-3 text-left cursor-pointer"

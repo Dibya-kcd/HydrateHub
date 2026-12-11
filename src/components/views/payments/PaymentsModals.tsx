@@ -3,12 +3,14 @@ import { createPortal } from "react-dom";
 import { MessageCircle, Printer, Receipt, Save, X } from "lucide-react";
 import {
   Bill,
+  BillingSettings,
   ExistingCustomer,
   OrganizationProfile,
   PaletteTokens,
   PaymentRecord,
 } from "../../../types";
 import { money } from "../../../utils/billing";
+import { formatBillRef } from "../../../utils/invoiceCommon";
 import { resolveRemainingDueParts } from "../../../utils/paymentReceiptText";
 import {
   sendPaymentReceiptOnWhatsApp,
@@ -36,6 +38,8 @@ interface PaymentsModalsProps {
   setSelectedPaymentForDetails: (p: PaymentRecord | null) => void;
   existingCustomers: ExistingCustomer[];
   bills: Bill[];
+  allPayments?: PaymentRecord[];
+  billingSettings?: BillingSettings;
   palette: PaletteTokens;
   orgProfile: OrganizationProfile;
   loggedInUserName: string;
@@ -61,6 +65,8 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
   setSelectedPaymentForDetails,
   existingCustomers,
   bills,
+  allPayments,
+  billingSettings,
   palette,
   orgProfile,
   loggedInUserName,
@@ -138,7 +144,12 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
                         const res = await sendPaymentReceiptOnWhatsApp(
                           { ...receiptPayment, customerPhone: receiptCustomerPhone },
                           orgProfile,
-                          { rawBalance: receiptRawBalance },
+                          {
+                            rawBalance: receiptRawBalance,
+                            billDocNo: receiptPayment.billId
+                              ? formatBillRef(receiptPayment.billId, bills, billingSettings)
+                              : undefined,
+                          },
                         );
                         const msg = whatsAppPaymentReceiptMessage(res);
                         if (msg) notify(msg.text, msg.kind);
@@ -270,6 +281,14 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
               isOpen={true}
               onClose={() => setPaymentToEdit(null)}
               paymentToEdit={paymentToEdit}
+              originalReversalDate={
+                paymentToEdit.reversalOf && allPayments
+                  ? (() => {
+                      const orig = allPayments.find((x) => String(x.id) === String(paymentToEdit.reversalOf));
+                      return orig ? String(orig.paymentDate || orig.createdAt || "").slice(0, 10) : undefined;
+                    })()
+                  : undefined
+              }
               existingCustomers={existingCustomers}
               bills={bills}
               palette={palette}
@@ -304,17 +323,21 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
                 setPaymentToEdit(restore);
               }}
               variant="warning"
-              title="Confirm Payment Edit"
-              subtitle={`${pendingPaymentEdit.after.customerName} · Receipt #${pendingPaymentEdit.after.id}`}
-              message="Review the changes below and enter a reason. This change will be recorded in the global Activity Log."
+              title={pendingPaymentEdit.after.reversalOf ? "Confirm Reversal Date Change" : "Confirm Payment Edit"}
+              subtitle={`${pendingPaymentEdit.after.customerName} · ${pendingPaymentEdit.after.reversalOf ? "Reversal Entry" : `Receipt #${pendingPaymentEdit.after.id}`}`}
+              message={
+                pendingPaymentEdit.after.reversalOf
+                  ? "Update the date on this reversal entry so daily collection totals align with the original receipt."
+                  : "Review the changes below and enter a reason. This change will be recorded in the global Activity Log."
+              }
               impactItems={[
                 {
                   label: "Amount",
-                  detail: `₹${money(pendingPaymentEdit.before.amount)} → ₹${money(pendingPaymentEdit.after.amount)}`,
+                  detail: `${pendingPaymentEdit.before.amount < 0 ? "−" : ""}₹${money(Math.abs(pendingPaymentEdit.before.amount))} → ${pendingPaymentEdit.after.amount < 0 ? "−" : ""}₹${money(Math.abs(pendingPaymentEdit.after.amount))}`,
                   qtyChange:
                     pendingPaymentEdit.before.amount !== pendingPaymentEdit.after.amount
-                      ? `${pendingPaymentEdit.after.amount - pendingPaymentEdit.before.amount >= 0 ? "+" : ""}₹${money(
-                          pendingPaymentEdit.after.amount - pendingPaymentEdit.before.amount,
+                      ? `${pendingPaymentEdit.after.amount - pendingPaymentEdit.before.amount >= 0 ? "+" : "−"}₹${money(
+                          Math.abs(pendingPaymentEdit.after.amount - pendingPaymentEdit.before.amount),
                         )}`
                       : "Unchanged",
                 },
@@ -326,18 +349,26 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
                   ? [
                       {
                         label: "Invoice Link",
-                        detail: `${pendingPaymentEdit.before.billId ? `Bill #${pendingPaymentEdit.before.billId}` : "Advance"} → ${
-                          pendingPaymentEdit.after.billId ? `Bill #${pendingPaymentEdit.after.billId}` : "Advance"
+                        detail: `${pendingPaymentEdit.before.billId ? formatBillRef(pendingPaymentEdit.before.billId, bills, billingSettings) : "Advance"} → ${
+                          pendingPaymentEdit.after.billId ? formatBillRef(pendingPaymentEdit.after.billId, bills, billingSettings) : "Advance"
                         }`,
                       },
                     ]
                   : []),
               ]}
-              rectificationPrompt="Reason for editing payment *"
-              rectificationPlaceholder="e.g. Corrected amount, changed payment mode, fixed bill allocation"
-              reasonPresets={["Corrected amount", "Changed payment mode", "Fixed bill allocation", "Corrected date/ref"]}
+              rectificationPrompt={pendingPaymentEdit.after.reversalOf ? "Reason for updating reversal date *" : "Reason for editing payment *"}
+              rectificationPlaceholder={
+                pendingPaymentEdit.after.reversalOf
+                  ? "e.g. Match original receipt date"
+                  : "e.g. Corrected amount, changed payment mode, fixed bill allocation"
+              }
+              reasonPresets={
+                pendingPaymentEdit.after.reversalOf
+                  ? ["Match original receipt date", "Corrected date/ref", "Audit alignment"]
+                  : ["Corrected amount", "Changed payment mode", "Fixed bill allocation", "Corrected date/ref"]
+              }
               commentMinLength={4}
-              confirmButtonLabel="Save Payment Edit"
+              confirmButtonLabel={pendingPaymentEdit.after.reversalOf ? "Save Reversal Date" : "Save Payment Edit"}
               confirmIcon={<Save className="w-3.5 h-3.5" />}
               onConfirm={() => {}}
               onConfirmWithComment={(reason) => {
@@ -382,7 +413,7 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
                   qtyChange: `${paymentToDelete.amount < 0 ? "+" : "-"}₹${money(Math.abs(paymentToDelete.amount))}`,
                 },
                 ...(paymentToDelete.billId
-                  ? [{ label: `Linked Invoice #${paymentToDelete.billId}`, detail: "Invoice will owe this amount again. A new reversing entry is added; this payment stays in the history." }]
+                  ? [{ label: `Linked Invoice ${formatBillRef(paymentToDelete.billId, bills, billingSettings)}`, detail: "Invoice will owe this amount again. A new reversing entry is added; this payment stays in the history." }]
                   : [{ label: "Unlinked Advance Receipt", detail: "Customer advance credit will reduce by a new reversing entry; this receipt stays in the history." }]),
               ]}
               onConfirmWithComment={(comment) => {
@@ -396,7 +427,7 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
               }}
               onConfirm={() => {}}
               title="Reverse Payment"
-              message={`This adds a new entry of ${paymentToDelete.amount < 0 ? "+" : "-"}₹${money(Math.abs(paymentToDelete.amount))} for ${paymentToDelete.customerName} and leaves the original receipt in the records. Nothing is deleted.`}
+              message={`This adds a reversing entry of ${paymentToDelete.amount < 0 ? "+" : "−"}₹${money(Math.abs(paymentToDelete.amount))} dated ${paymentToDelete.paymentDate || paymentToDelete.createdAt?.slice(0, 10) || "today"} for ${paymentToDelete.customerName} so it cancels on that receipt's date without making today negative.`}
               confirmButtonLabel="Yes, Reverse Payment"
               variant="danger"
             />
@@ -478,7 +509,12 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
                         const res = await sendPaymentReceiptOnWhatsApp(
                           { ...target, customerPhone: phone },
                           orgProfile,
-                          { rawBalance: promptRawBalance },
+                          {
+                            rawBalance: promptRawBalance,
+                            billDocNo: target.billId
+                              ? formatBillRef(target.billId, bills, billingSettings)
+                              : undefined,
+                          },
                         );
                         const msg = whatsAppPaymentReceiptMessage(res);
                         if (msg) notify(msg.text, msg.kind);

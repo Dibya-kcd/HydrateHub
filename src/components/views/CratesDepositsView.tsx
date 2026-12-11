@@ -1,19 +1,27 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, Package, Plus, Trash2, Truck, Wallet, X } from "lucide-react";
 import { useLedger } from "../../context/LedgerContext";
 import {
+  CanonicalActionIntent,
   CrateDepositKind,
   CrateDepositRecord,
   ExistingCustomer,
 } from "../../types";
 import { money } from "../../utils/billing";
 import { ConfirmModal } from "../ui";
+import { CanonicalReturnBanner } from "../common/CanonicalReturnBanner";
 import { getInitials } from "../ui/HomeKit";
 import { todayISO } from "../../utils/dateLocal";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { buildCrateTimeline, formatCompactInr, shortDateLabel } from "../../utils/crateTimeline";
+import {
+  fetchAppCollection,
+  mergeCollectionRecords,
+  saveAppCollection,
+} from "../../lib/supabase/collectionSync";
 
 const STORAGE_KEY = "mrwater_crate_deposit_records_v1";
+const CLOUD_COLLECTION_KEY = "crate_deposit_records";
 
 const KIND_LABELS: Record<CrateDepositKind, string> = {
   empties_returned: "Empties returned",
@@ -48,13 +56,18 @@ function uid() {
 export const CratesDepositsView: React.FC = () => {
   const isPhone = useIsMobile(1023);
   const {
+    currentUser,
     products,
     bills,
     existingCustomers,
     grns,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
 
   const [records, setRecords] = useState<CrateDepositRecord[]>(() => loadRecords());
+  const hasHydratedRef = useRef(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [toDelete, setToDelete] = useState<CrateDepositRecord | null>(null);
   const [phonePartyFilter, setPhonePartyFilter] = useState<"customer" | "supplier">("customer");
@@ -62,6 +75,7 @@ export const CratesDepositsView: React.FC = () => {
     partyType: "customer" | "supplier";
     partyName: string;
   } | null>(null);
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
 
   // Form state
   const [partyType, setPartyType] = useState<"customer" | "supplier">("customer");
@@ -76,6 +90,48 @@ export const CratesDepositsView: React.FC = () => {
   useEffect(() => {
     saveRecords(records);
   }, [records]);
+
+  useEffect(() => {
+    if (currentUser?.role !== "admin") return;
+    let cancelled = false;
+    (async () => {
+      const res = await fetchAppCollection<CrateDepositRecord>(CLOUD_COLLECTION_KEY);
+      if (cancelled) return;
+      hasHydratedRef.current = true;
+      if (!res.ok) return;
+      setRecords((prev) => {
+        const merged = mergeCollectionRecords(res.data, prev);
+        const cloudIds = new Set(res.data.map((r) => String(r.id)));
+        const hasLocalOnly = prev.some((r) => !cloudIds.has(String(r.id)));
+        if (hasLocalOnly) {
+          void saveAppCollection(CLOUD_COLLECTION_KEY, merged);
+        }
+        return merged;
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.role]);
+
+  const persistRecords = (next: CrateDepositRecord[]) => {
+    setRecords(next);
+    if (currentUser?.role === "admin" && hasHydratedRef.current) {
+      void saveAppCollection(CLOUD_COLLECTION_KEY, next);
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== "crate") return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    const rec = records.find((r) => String(r.id) === String(intent.entityId));
+    if (rec) {
+      setPhonePartyFilter(rec.partyType);
+      setSelectedParty({ partyType: rec.partyType, partyName: rec.partyName });
+    }
+  }, [pendingCanonicalAction, records, clearPendingCanonicalAction]);
 
   const returnableProducts = useMemo(
     () => products.filter((p) => p.returnable),
@@ -265,7 +321,7 @@ export const CratesDepositsView: React.FC = () => {
       note: note.trim() || undefined,
       createdAt: new Date().toISOString(),
     };
-    setRecords((prev) => [rec, ...prev]);
+    persistRecords([rec, ...records]);
     setModalOpen(false);
   };
 
@@ -352,7 +408,8 @@ export const CratesDepositsView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setRecords((prev) => prev.filter((r) => r.id !== toDelete.id));
+                const delId = toDelete.id;
+                persistRecords(records.filter((r) => r.id !== delId));
                 setToDelete(null);
               }}
               className="rt-btn rt-btn--due"
@@ -717,6 +774,17 @@ export const CratesDepositsView: React.FC = () => {
         </header>
 
         <div className="space-y-3">
+          {activeReturnIntent && (
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          )}
           {/* 3 KPI tiles */}
           <div className="grid grid-cols-3 gap-2">
             <div className="rt-kv">
@@ -838,6 +906,17 @@ export const CratesDepositsView: React.FC = () => {
 
   return (
     <div className="mw-workspace flex flex-col gap-4 sm:gap-5 w-full min-w-0 max-w-none mx-auto">
+      {activeReturnIntent && (
+        <CanonicalReturnBanner
+          intent={activeReturnIntent}
+          onReturn={() => {
+            const intent = activeReturnIntent;
+            setActiveReturnIntent(null);
+            returnFromCanonicalAction(intent);
+          }}
+          onDismiss={() => setActiveReturnIntent(null)}
+        />
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div className="min-w-0">
@@ -1239,7 +1318,8 @@ export const CratesDepositsView: React.FC = () => {
           confirmButtonLabel="Delete"
           variant="danger"
           onConfirm={() => {
-            setRecords((prev) => prev.filter((r) => r.id !== toDelete.id));
+            const delId = toDelete.id;
+            persistRecords(records.filter((r) => r.id !== delId));
             setToDelete(null);
           }}
           onClose={() => setToDelete(null)}

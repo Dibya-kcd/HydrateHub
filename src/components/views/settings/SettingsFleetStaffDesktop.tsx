@@ -189,12 +189,14 @@ interface StaffDesktopProps {
   handleOpenEditStaff: (staff: Salesman) => void;
   handleOpenSetPin: (staff: Salesman) => void;
   setDeletingStaff: React.Dispatch<React.SetStateAction<Salesman | null>>;
+  newStaffName: string;
+  setNewStaffName: React.Dispatch<React.SetStateAction<string>>;
   newStaffIdentifier: string;
   setNewStaffIdentifier: React.Dispatch<React.SetStateAction<string>>;
   newStaffPin: string;
   setNewStaffPin: React.Dispatch<React.SetStateAction<string>>;
-  newStaffRole: 'driver' | 'salesman' | 'manager' | 'accountant' | 'admin';
-  setNewStaffRole: React.Dispatch<React.SetStateAction<'driver' | 'salesman' | 'manager' | 'accountant' | 'admin'>>;
+  newStaffRole: 'driver' | 'salesman';
+  setNewStaffRole: React.Dispatch<React.SetStateAction<'driver' | 'salesman'>>;
   handleAddStaffMember: (e: React.FormEvent) => Promise<boolean>;
 }
 
@@ -208,6 +210,8 @@ export const SettingsStaffDesktop: React.FC<StaffDesktopProps> = ({
   handleOpenEditStaff,
   handleOpenSetPin,
   setDeletingStaff,
+  newStaffName,
+  setNewStaffName,
   newStaffIdentifier,
   setNewStaffIdentifier,
   newStaffPin,
@@ -226,7 +230,7 @@ export const SettingsStaffDesktop: React.FC<StaffDesktopProps> = ({
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-extrabold text-slate-900">Staff &amp; roles</h2>
           <p className="text-xs text-slate-600 mt-0.5">
-            Manage owner access, salesman login numbers, and PINs.
+            Manage field salesman / driver mobile logins and PINs. Owner login is configured separately.
           </p>
         </div>
       </div>
@@ -369,50 +373,59 @@ export const SettingsStaffDesktop: React.FC<StaffDesktopProps> = ({
       </div>
     ))}
 
-    {/* Add Staff Member Form Card */}
-    <div data-card-tone="sales" className="rounded-2xl border p-4 sm:p-5 shadow-xs">
-      <div className="text-xs font-bold uppercase tracking-wider text-blue-900 mb-3">Add staff member</div>
-      <form onSubmit={handleAddStaffMember} className="flex flex-col sm:flex-row gap-2.5">
+    {/* Add Field Staff Form Card */}
+    <div data-card-tone="sales" className="rounded-2xl border p-4 sm:p-5 shadow-xs space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-blue-900">Add field staff member</span>
+        <span className="text-xs text-blue-900/75 font-medium">Signs in via Mobile + 4–6 digit PIN</span>
+      </div>
+      <form onSubmit={handleAddStaffMember} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <input
           type="text"
-          placeholder="Email or mobile number"
-          value={newStaffIdentifier}
-          onChange={(e) => setNewStaffIdentifier(e.target.value)}
-          className="flex-1 bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs"
+          placeholder="Staff name (e.g. Sunil Das)"
+          value={newStaffName}
+          onChange={(e) => setNewStaffName(e.target.value)}
+          className="sm:col-span-3 bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs"
         />
 
-        <div className="grid grid-cols-2 sm:flex gap-2.5">
-          <input
-            type="password"
-            inputMode="numeric"
-            autoComplete="new-password"
-            maxLength={6}
-            placeholder="PIN (4-6 digits)"
-            value={newStaffPin}
-            onChange={(e) => setNewStaffPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            className="w-full sm:w-32 bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs"
-          />
+        <input
+          type="tel"
+          inputMode="numeric"
+          maxLength={13}
+          placeholder="10-digit mobile number"
+          value={newStaffIdentifier}
+          onChange={(e) => setNewStaffIdentifier(e.target.value)}
+          className="sm:col-span-3 bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs"
+        />
 
-          <div className="relative w-full sm:w-32">
-            <select
-              value={newStaffRole}
-              onChange={(e) => setNewStaffRole(e.target.value as 'driver' | 'salesman' | 'manager' | 'accountant' | 'admin')}
-              className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 appearance-none pr-8 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs cursor-pointer capitalize"
-            >
-              <option value="driver">driver</option>
-              <option value="salesman">salesman</option>
-              <option value="manager">manager</option>
-              <option value="accountant">accountant</option>
-              <option value="admin">admin</option>
-            </select>
-            <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
+        <input
+          type="password"
+          inputMode="numeric"
+          autoComplete="new-password"
+          maxLength={6}
+          placeholder="PIN (4-6 digits)"
+          value={newStaffPin}
+          onChange={(e) => setNewStaffPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          className="sm:col-span-2 bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs"
+        />
+
+        <div className="relative sm:col-span-2">
+          <select
+            value={newStaffRole}
+            onChange={(e) => setNewStaffRole(e.target.value as 'driver' | 'salesman')}
+            aria-label="Field staff role"
+            className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 appearance-none pr-8 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/25 shadow-2xs cursor-pointer"
+          >
+            <option value="salesman">Field Salesman</option>
+            <option value="driver">Delivery Driver</option>
+          </select>
+          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
 
         <button
           type="submit"
           disabled={!newStaffIdentifier.trim() || newStaffPin.length < 4}
-          className="bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-colors cursor-pointer shadow-xs disabled:opacity-40 whitespace-nowrap shrink-0"
+          className="sm:col-span-2 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white px-4 py-2.5 rounded-xl font-bold text-sm transition-colors cursor-pointer shadow-xs disabled:opacity-40 whitespace-nowrap"
         >
           Add staff
         </button>

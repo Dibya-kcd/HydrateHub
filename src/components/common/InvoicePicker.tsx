@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, ListOrdered, Wallet } from 'lucide-react';
 import type { Bill } from '../../types';
 import { money } from '../../utils/billing';
+import { formatBillNumber, formatBillRef } from '../../utils/invoiceCommon';
 import { billBalance } from '../../utils/salesReturns';
 import { allocateReceipt } from '../../utils/paymentAllocation';
 
@@ -87,7 +88,7 @@ export const InvoicePicker: React.FC<InvoicePickerProps> = ({ bills, selectedId,
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold" style={{ color: 'var(--text)' }}>
-                  Invoice #{b.id}
+                  {formatBillNumber(b)}
                 </span>
                 <span className="block text-xs" style={{ color: 'var(--text-2)' }}>
                   {b.date} · total ₹{money(b.total)}
@@ -124,7 +125,7 @@ export const InvoicePicker: React.FC<InvoicePickerProps> = ({ bills, selectedId,
             >
               <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
               <span>
-                Invoice #{preview.skippedTarget.billId}{' '}
+                {formatBillRef(preview.skippedTarget.billId, bills)}{' '}
                 {preview.skippedTarget.reason === 'already_paid'
                   ? 'is already settled'
                   : 'is no longer open'}{' '}
@@ -138,7 +139,7 @@ export const InvoicePicker: React.FC<InvoicePickerProps> = ({ bills, selectedId,
             return (
               <p key={a.billId} className="flex items-start justify-between gap-3 text-sm" style={{ color: 'var(--text)' }}>
                 <span>
-                  Invoice #{a.billId} {left <= 0.004 ? 'settled in full' : `part paid, ₹${money(left)} left`}
+                  {b ? formatBillNumber(b) : formatBillRef(a.billId, bills)} {left <= 0.004 ? 'settled in full' : `part paid, ₹${money(left)} left`}
                 </span>
                 <span className="font-bold tabular-nums">₹{money(a.amount)}</span>
               </p>

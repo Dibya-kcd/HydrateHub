@@ -7,7 +7,6 @@ import {
   MessageCircle,
   Plus,
   Printer,
-  RotateCcw,
   X,
 } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
@@ -833,75 +832,6 @@ export const BillingView: React.FC = () => {
                 Cancel invoice
               </button>
             </div>
-          </div>
-        </div>
-        )
-      )}
-
-      {/* Credit notes issued */}
-      {billingSubTab === 'history' && cancelledBills.length > 0 && (
-        isPhone ? (
-          <div className="rt-card hh-cancelled-card">
-            <h4 className="text-[13px] font-bold text-[var(--text)] mb-1">
-              Cancelled invoices / credit notes ({cancelledBills.length})
-            </h4>
-            <div>
-              {cancelledBills.map((b) => {
-                const refundDue = b.cancellation?.refundDue || 0;
-                return (
-                  <div key={b.id} className="rt-rowi !items-start">
-                    <div className={`rt-ico ${refundDue > 0 ? 'rt-ico--due' : 'rt-ico--muted'}`} aria-hidden="true">
-                      <RotateCcw size={16} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[12.5px] font-bold text-[var(--text)] break-words">
-                        {b.cancellation?.creditNoteNo} · {formatBillNumber(b, billingSettings)}
-                      </div>
-                      <div className="text-xs text-[var(--text-2)] break-words">
-                        {b.retailer} · {b.cancellation?.date}
-                      </div>
-                      {b.cancellation?.reason && (
-                        <div className="text-xs text-[var(--text-2)] break-words">
-                          {b.cancellation.reason}
-                        </div>
-                      )}
-                    </div>
-                    <div className="rt-amt">
-                      <div className="text-[13px] font-bold text-[var(--text)] tabular-nums">
-                        ₹{money(b.total)}
-                      </div>
-                      <div className="mt-1">
-                        {refundDue > 0 ? (
-                          <span className="rt-tag rt-tag--due">
-                            {t('sell.refundDueAmt', { amt: money(refundDue) })}
-                          </span>
-                        ) : (
-                          <span className="rt-tag">{t('sell.settled')}</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-        <div className="hh-cancelled-card mt-4 border border-slate-200 rounded-lg bg-white p-3">
-          <h4 className="text-xs font-bold text-slate-800 mb-2">Cancelled invoices / credit notes ({cancelledBills.length})</h4>
-          <div className="space-y-1">
-            {cancelledBills.map((b) => (
-              <div key={b.id} className="flex flex-wrap items-center gap-x-3 text-xs text-slate-700 border-b border-slate-100 py-1">
-                <span className="font-mono font-bold">{b.cancellation?.creditNoteNo}</span>
-                <span>{formatBillNumber(b, billingSettings)}</span>
-                <span>{b.retailer}</span>
-                <span>₹{b.total.toFixed(2)}</span>
-                <span>{b.cancellation?.date}</span>
-                <span className="text-slate-500">{b.cancellation?.reason}</span>
-                {(b.cancellation?.refundDue || 0) > 0 && (
-                  <span className="text-rose-700 font-semibold">Refund due ₹{b.cancellation!.refundDue.toFixed(2)}</span>
-                )}
-              </div>
-            ))}
           </div>
         </div>
         )

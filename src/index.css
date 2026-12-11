@@ -828,7 +828,7 @@ main :where(input, select, textarea) { max-width: 100%; min-width: 0; }
   font-size: calc(var(--fs-min) * var(--app-font-scale, 1));
   font-weight: 600;
   line-height: 1.25;
-  white-space: normal;
+  white-space: nowrap;
 }
 .rt-tag--due {
   background: var(--due-bg);
@@ -845,6 +845,12 @@ main :where(input, select, textarea) { max-width: 100%; min-width: 0; }
   border-color: var(--soon-edge);
   color: var(--soon-text);
 }
+.rt-tag--reversed {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #6d28d9;
+  font-weight: 700;
+}
 .rt-tag--mode {
   background: var(--primary-soft);
   border-color: transparent;
@@ -859,7 +865,7 @@ main :where(input, select, textarea) { max-width: 100%; min-width: 0; }
   gap: 8px;
   min-height: var(--touch);
   min-width: var(--touch);
-  padding: 0 18px;
+  padding: 0 14px;
   border-radius: var(--r-pill);
   border: 1px solid var(--primary);
   background: var(--primary);
@@ -867,6 +873,7 @@ main :where(input, select, textarea) { max-width: 100%; min-width: 0; }
   font-size: calc(var(--fs-body) * var(--app-font-scale, 1));
   font-weight: 700;
   line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: none;
 }
@@ -886,7 +893,7 @@ main :where(input, select, textarea) { max-width: 100%; min-width: 0; }
   gap: 8px;
   min-height: var(--touch);
   min-width: var(--touch);
-  padding: 0 18px;
+  padding: 0 14px;
   border-radius: var(--r-pill);
   border: 1px solid var(--border);
   background: var(--surface);
@@ -894,6 +901,7 @@ main :where(input, select, textarea) { max-width: 100%; min-width: 0; }
   font-size: calc(var(--fs-body) * var(--app-font-scale, 1));
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: none;
 }

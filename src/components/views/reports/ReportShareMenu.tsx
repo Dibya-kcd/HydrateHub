@@ -1,6 +1,27 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Share, Share2, FileSpreadsheet, FileText, MessageSquare, Check } from 'lucide-react';
-import { downloadPdf, downloadXlsx, fileSlug, fileStamp, type SheetSpec, type PdfSection } from '../../../utils/reportDownload';
+import {
+  Share,
+  Share2,
+  FileSpreadsheet,
+  FileText,
+  MessageSquare,
+  Check,
+  Columns3,
+  ChevronDown,
+  Lock,
+} from 'lucide-react';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileSlug,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectMatchingColumns,
+  type ExportColumnDef,
+  type SheetSpec,
+  type PdfSection,
+} from '../../../utils/reportDownload';
+import { openExternalUrl } from '../../../utils/openExternalUrl';
 
 export interface ReportShareMenuProps {
   reportTitle: string;
@@ -16,6 +37,10 @@ export interface ReportShareMenuProps {
   triggerClassName?: string;
   iconClassName?: string;
   iconOnly?: boolean;
+  columns?: ExportColumnDef[];
+  selectedColumns?: string[];
+  onSelectedColumnsChange?: (ids: string[]) => void;
+  matchColumnId?: (headerText: string, index: number) => string;
 }
 
 export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
@@ -32,14 +57,40 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
   triggerClassName,
   iconClassName,
   iconOnly = false,
+  columns,
+  selectedColumns,
+  onSelectedColumnsChange,
+  matchColumnId,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [colsOpen, setColsOpen] = useState(false);
   const [isExporting, setIsExporting] = useState<'pdf' | 'excel' | null>(null);
   const [copied, setCopied] = useState(false);
   const [dropdownSide, setDropdownSide] = useState<'left' | 'right'>(align);
   const [isMobile, setIsMobile] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+
+  const hasColumnPicker = Boolean(
+    columns && columns.length > 0 && onSelectedColumnsChange && matchColumnId,
+  );
+  const activeColIds = columns
+    ? normalizeSelectedColumns(columns, selectedColumns)
+    : [];
+  const activeColSet = new Set(activeColIds);
+
+  const toggleColumn = (col: ExportColumnDef) => {
+    if (!columns || !onSelectedColumnsChange || col.required) return;
+    const next = activeColSet.has(col.id)
+      ? activeColIds.filter((id) => id !== col.id)
+      : [...activeColIds, col.id];
+    onSelectedColumnsChange(normalizeSelectedColumns(columns, next));
+  };
+
+  const resetColumns = () => {
+    if (!columns || !onSelectedColumnsChange) return;
+    onSelectedColumnsChange(columns.map((c) => c.id));
+  };
 
   // Detect mobile / narrow viewport
   useEffect(() => {
@@ -76,7 +127,6 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
       document.addEventListener('keydown', handleEsc);
-      // Prevent body scroll when mobile sheet is open
       if (isMobile) document.body.style.overflow = 'hidden';
     }
     return () => {
@@ -122,9 +172,7 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
     }
 
     const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    try {
-      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-    } catch {
+    if (!openExternalUrl(whatsappUrl)) {
       navigator.clipboard?.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
@@ -135,6 +183,10 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
     setIsOpen(false);
     setIsExporting('pdf');
     try {
+      const projectedSections =
+        hasColumnPicker && matchColumnId
+          ? pdfSections.map((s) => selectMatchingColumns(s, matchColumnId, activeColIds))
+          : pdfSections;
       await downloadPdf({
         filename: `${slug}-${fileStamp()}.pdf`,
         title: `${orgName} - ${reportTitle}`,
@@ -148,8 +200,8 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
             minute: '2-digit',
           })}`,
         ],
-        landscape: pdfSections.some((s) => s.header.length > 5),
-        sections: pdfSections,
+        landscape: projectedSections.some((s) => s.header.length > 5),
+        sections: projectedSections,
       });
     } catch (err) {
       console.error('Failed to export PDF:', err);
@@ -162,7 +214,11 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
     setIsOpen(false);
     setIsExporting('excel');
     try {
-      await downloadXlsx(`${slug}-${fileStamp()}.xlsx`, sheets);
+      const projectedSheets =
+        hasColumnPicker && matchColumnId
+          ? sheets.map((s) => selectMatchingColumns(s, matchColumnId, activeColIds))
+          : sheets;
+      await downloadXlsx(`${slug}-${fileStamp()}.xlsx`, projectedSheets);
     } catch (err) {
       console.error('Failed to export Excel:', err);
     } finally {
@@ -209,7 +265,9 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
             <div className="text-sm font-bold text-slate-900 group-hover:text-rose-900">
               Download as PDF
             </div>
-            <div className="text-xs text-slate-400 truncate">Print-ready A4 document</div>
+            <div className="text-xs text-slate-400 truncate">
+              {hasColumnPicker ? `${activeColIds.length}/${columns!.length} columns · A4 document` : 'Print-ready A4 document'}
+            </div>
           </div>
         </button>
 
@@ -226,10 +284,69 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
             <div className="text-sm font-bold text-slate-900 group-hover:text-emerald-900">
               Download as Excel
             </div>
-            <div className="text-xs text-slate-400 truncate">Full .xlsx spreadsheet</div>
+            <div className="text-xs text-slate-400 truncate">
+              {hasColumnPicker ? `${activeColIds.length}/${columns!.length} columns · .xlsx` : 'Full .xlsx spreadsheet'}
+            </div>
           </div>
         </button>
       </div>
+
+      {hasColumnPicker && columns && (
+        <div className="mt-1 pt-1 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => setColsOpen((v) => !v)}
+            aria-expanded={colsOpen}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Columns3 size={15} className="text-slate-500" />
+              <span>Choose columns ({activeColIds.length}/{columns.length})</span>
+            </span>
+            <ChevronDown size={14} className={`text-slate-400 transition-transform ${colsOpen ? 'rotate-180' : ''}`} />
+          </button>
+
+          {colsOpen && (
+            <div className="px-2 pb-2 pt-1 space-y-1 max-h-52 overflow-y-auto">
+              <div className="flex items-center justify-between px-1 pb-1">
+                <span className="text-[11px] font-semibold text-slate-400">Include in PDF & Excel</span>
+                {activeColIds.length < columns.length && (
+                  <button
+                    type="button"
+                    onClick={resetColumns}
+                    className="text-[11px] font-bold text-[var(--primary)] hover:underline cursor-pointer"
+                  >
+                    Select all
+                  </button>
+                )}
+              </div>
+              {columns.map((col) => {
+                const checked = activeColSet.has(col.id);
+                return (
+                  <label
+                    key={col.id}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs select-none ${
+                      col.required ? 'text-slate-500 bg-slate-50 cursor-default' : 'text-slate-800 hover:bg-slate-50 cursor-pointer'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={col.required}
+                        onChange={() => toggleColumn(col)}
+                        className="size-3.5 accent-[var(--primary)] shrink-0"
+                      />
+                      <span className="truncate font-medium">{col.label}</span>
+                    </span>
+                    {col.required && <Lock size={11} className="text-slate-400 shrink-0" />}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 
@@ -266,7 +383,7 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
             onClick={() => setIsOpen(false)}
             aria-hidden
           />
-          <div className="fixed bottom-0 left-0 right-0 z-[110] rounded-t-2xl border border-slate-200 bg-white p-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom duration-200 max-h-[70vh] overflow-y-auto">
+          <div className="fixed bottom-0 left-0 right-0 z-[110] rounded-t-2xl border border-slate-200 bg-white p-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom duration-200 max-h-[82vh] overflow-y-auto">
             <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2" />
             {menuContent}
           </div>

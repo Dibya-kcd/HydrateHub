@@ -96,27 +96,35 @@ async function startServer() {
   registerCollectionsRoutes(app);
   registerSupplierPayablesAndCashRoutes(app, resolveAuth);
 
+  let getVite: (() => ReturnType<typeof createViteServer>) | null = null;
+
   // Vite middleware for development vs static build in production
   if (process.env.NODE_ENV !== "production") {
-    const vitePromise = createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        ws: false,
-        watch: process.env.DISABLE_HMR === "true" ? null : {},
-      },
-      appType: "custom",
-    });
-    vitePromise.catch((err) => {
-      console.error("Failed to initialize Vite middleware:", err);
-    });
+    let vitePromise: ReturnType<typeof createViteServer> | null = null;
+    getVite = () => {
+      if (!vitePromise) {
+        vitePromise = createViteServer({
+          server: {
+            middlewareMode: true,
+            hmr: false,
+            ws: false,
+            watch: process.env.DISABLE_HMR === "true" ? null : {},
+          },
+          appType: "custom",
+        });
+        vitePromise.catch((err) => {
+          console.error("Failed to initialize Vite middleware:", err);
+        });
+      }
+      return vitePromise;
+    };
 
     app.use(async (req, res, next) => {
       if (req.originalUrl.startsWith("/api")) {
         return next();
       }
       try {
-        const vite = await vitePromise;
+        const vite = await getVite!();
         return vite.middlewares(req, res, next);
       } catch (e) {
         return next(e);
@@ -133,7 +141,7 @@ async function startServer() {
         return res.status(404).type("text/plain").send("Asset not found");
       }
       try {
-        const vite = await vitePromise;
+        const vite = await getVite!();
         const indexPath = path.resolve(_appDirname, "index.html");
         let template = fs.readFileSync(indexPath, "utf-8");
         template = await vite.transformIndexHtml(req.originalUrl, template);
@@ -194,6 +202,11 @@ async function startServer() {
   }
   httpServer.listen(PORT, HOST, () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (getVite) {
+      setImmediate(() => {
+        getVite?.();
+      });
+    }
   });
 }
 

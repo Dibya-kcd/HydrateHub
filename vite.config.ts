@@ -30,18 +30,38 @@ function disableHmrClientWsPlugin(): Plugin {
   };
 }
 
-export default defineConfig(() => {
+function devPwaVirtualStubPlugin(): Plugin {
+  const virtualId = 'virtual:pwa-register';
+  const resolvedVirtualId = `\0${virtualId}`;
+  return {
+    name: 'dev-pwa-virtual-stub',
+    apply: 'serve',
+    resolveId(id) {
+      if (id === virtualId) return resolvedVirtualId;
+    },
+    load(id) {
+      if (id === resolvedVirtualId) {
+        return 'export function registerSW() { return async () => {}; }\n';
+      }
+    },
+  };
+}
+
+export default defineConfig(({ command }) => {
   // GitHub Pages serves the site from /<repo-name>/ : the workflow sets VITE_BASE_PATH=/MrWaterBeverages/.
   // Everywhere else (server.ts, Android, iOS) the app lives at the root.
   const rawBase = process.env.VITE_BASE_PATH || '/';
   const base = rawBase.endsWith('/') ? rawBase : rawBase + '/';
+  const isBuild = command === 'build';
   return {
     base,
     plugins: [
       react(),
       tailwindcss(),
       disableHmrClientWsPlugin(),
-      VitePWA({
+      ...(isBuild
+        ? [
+            VitePWA({
         registerType: 'prompt', // never reload the page on its own; the user taps "Update" when ready
         injectRegister: null,
         includeAssets: [
@@ -95,6 +115,8 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+          ]
+        : [devPwaVirtualStubPlugin()]),
     ],
     resolve: {
       alias: {
@@ -114,10 +136,6 @@ export default defineConfig(() => {
         'tailwind-merge',
         'class-variance-authority',
         '@radix-ui/react-slot',
-        'qrcode-generator',
-        'jspdf',
-        'jspdf-autotable',
-        'xlsx',
       ],
     },
     build: {

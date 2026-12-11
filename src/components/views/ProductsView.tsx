@@ -1,11 +1,12 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SizeChip } from "../common/SizeChip";
 import { PackIcon } from "../common/PackIcon";
+import { CanonicalReturnBanner } from "../common/CanonicalReturnBanner";
 import { CheckSquare, Layers, Plus, Search, Square } from "lucide-react";
 import { useLedger } from "../../context/LedgerContext";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { useAutoOdiaNameMap, nameFromMap } from "../../hooks/useAutoOdiaName";
-import { CategoryKey, Product } from "../../types";
+import { CanonicalActionIntent, CategoryKey, Product } from "../../types";
 import { CATS } from "../../constants/initialData";
 import { detectPack, money, resolveProductGstRate, resolveProductHsn, volumeFromName } from "../../utils/billing";
 import { ConfirmModal } from "../ui";
@@ -35,6 +36,9 @@ export const ProductsView: React.FC = () => {
     productWarehouseStock,
     productBatchLines,
     setTab,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
   const { language } = useLanguage();
   const productNameMap = useAutoOdiaNameMap(products || []);
@@ -49,7 +53,25 @@ export const ProductsView: React.FC = () => {
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [detailProductId, setDetailProductId] = useState<number | null>(null);
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
   const phoneFormBodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== "product") return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    const targetProd = (products || []).find((p) => String(p.id) === String(intent.entityId));
+    if (!targetProd) return;
+    if (intent.action === "delete") {
+      setToDelete(targetProd);
+    } else if (intent.action === "view" && isPhone) {
+      setDetailProductId(targetProd.id);
+    } else {
+      openEdit(targetProd);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingCanonicalAction, products]);
 
   const toggleSelectProduct = (id: number) => {
     setSelectedIds((prev) =>
@@ -223,65 +245,95 @@ export const ProductsView: React.FC = () => {
 
   if (isPhone) {
     return (
-      <ProductsPhoneView
-        products={products}
-        filtered={filtered}
-        warehouses={warehouses}
-        language={language}
-        productNameMap={productNameMap}
-        searchTerm={searchTerm}
-        setSearchTerm={setSearchTerm}
-        filterCat={filterCat}
-        setFilterCat={setFilterCat}
-        formOpen={formOpen}
-        setFormOpen={setFormOpen}
-        editingId={editingId}
-        setEditingId={setEditingId}
-        form={form}
-        setForm={setForm}
-        setField={setField}
-        formError={formError}
-        setFormError={setFormError}
-        phoneFormBodyRef={phoneFormBodyRef}
-        landedPreview={landedPreview}
-        toDelete={toDelete}
-        setToDelete={setToDelete}
-        bulkMode={bulkMode}
-        setBulkMode={setBulkMode}
-        selectedIds={selectedIds}
-        setSelectedIds={setSelectedIds}
-        detailProduct={detailProduct}
-        setDetailProductId={setDetailProductId}
-        toggleSelectProduct={toggleSelectProduct}
-        openAdd={openAdd}
-        openEdit={openEdit}
-        handleSave={handleSave}
-        deleteProduct={deleteProduct}
-        bulkSetProductTaxability={bulkSetProductTaxability}
-        remainingStock={remainingStock}
-        productWarehouseStock={productWarehouseStock}
-        productBatchLines={productBatchLines}
-        setTab={setTab}
-      />
+      <>
+        {activeReturnIntent && (
+          <div className="hh-view pb-0 pt-2">
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          </div>
+        )}
+        <ProductsPhoneView
+          products={products}
+          filtered={filtered}
+          warehouses={warehouses}
+          language={language}
+          productNameMap={productNameMap}
+          searchTerm={searchTerm}
+          setSearchTerm={setSearchTerm}
+          filterCat={filterCat}
+          setFilterCat={setFilterCat}
+          formOpen={formOpen}
+          setFormOpen={setFormOpen}
+          editingId={editingId}
+          setEditingId={setEditingId}
+          form={form}
+          setForm={setForm}
+          setField={setField}
+          formError={formError}
+          setFormError={setFormError}
+          phoneFormBodyRef={phoneFormBodyRef}
+          landedPreview={landedPreview}
+          toDelete={toDelete}
+          setToDelete={setToDelete}
+          bulkMode={bulkMode}
+          setBulkMode={setBulkMode}
+          selectedIds={selectedIds}
+          setSelectedIds={setSelectedIds}
+          detailProduct={detailProduct}
+          setDetailProductId={setDetailProductId}
+          toggleSelectProduct={toggleSelectProduct}
+          openAdd={openAdd}
+          openEdit={openEdit}
+          handleSave={handleSave}
+          deleteProduct={deleteProduct}
+          bulkSetProductTaxability={bulkSetProductTaxability}
+          remainingStock={remainingStock}
+          productWarehouseStock={productWarehouseStock}
+          productBatchLines={productBatchLines}
+          setTab={setTab}
+        />
+      </>
     );
   }
 
   /* ─── New / Edit product form ─── */
   if (formOpen) {
     return (
-      <ProductsDesktopForm
-        editingId={editingId}
-        form={form}
-        setForm={setForm}
-        setField={setField}
-        formError={formError}
-        landedPreview={landedPreview}
-        warehouses={warehouses}
-        products={products}
-        setFormOpen={setFormOpen}
-        setToDelete={setToDelete}
-        handleSave={handleSave}
-      />
+      <>
+        {activeReturnIntent && (
+          <div className="hh-view pb-0 pt-2">
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          </div>
+        )}
+        <ProductsDesktopForm
+          editingId={editingId}
+          form={form}
+          setForm={setForm}
+          setField={setField}
+          formError={formError}
+          landedPreview={landedPreview}
+          warehouses={warehouses}
+          products={products}
+          setFormOpen={setFormOpen}
+          setToDelete={setToDelete}
+          handleSave={handleSave}
+        />
+      </>
     );
   }
 
@@ -289,6 +341,19 @@ export const ProductsView: React.FC = () => {
   return (
     <div className="hh-view w-full min-w-0 pb-24">
       <div className="w-full min-w-0">
+        {activeReturnIntent && (
+          <div className="mb-3">
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          </div>
+        )}
         <div className="flex items-center justify-between mb-1">
           <div>
             <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900">

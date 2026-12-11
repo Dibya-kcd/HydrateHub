@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { notify } from '../../utils/toast';
 import { useLedger } from '../../context/LedgerContext';
-import { Promotion, PromotionType } from '../../types';
+import { CanonicalActionIntent, Promotion, PromotionType } from '../../types';
 import { schemeLabel } from '../../utils/billing';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { PromotionsPhoneView } from './promotions/PromotionsPhoneView';
 import { PromotionsDesktopView } from './promotions/PromotionsDesktopView';
+import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 
 export const PromotionsView: React.FC = () => {
   const {
@@ -15,6 +16,9 @@ export const PromotionsView: React.FC = () => {
     updatePromotion,
     deletePromotion,
     syncToCloud,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
 
   const [showAddPromo, setShowAddPromo] = useState(false);
@@ -22,6 +26,7 @@ export const PromotionsView: React.FC = () => {
   const [promoToDelete, setPromoToDelete] = useState<Promotion | null>(null);
   const [isSyncingSchemes, setIsSyncingSchemes] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
 
   const [draftPromo, setDraftPromo] = useState<Omit<Promotion, 'id'>>({
     name: '',
@@ -125,6 +130,21 @@ export const PromotionsView: React.FC = () => {
     setMobileProdQuery('');
     setShowAddPromo(true);
   };
+
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== 'promotion') return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    const targetPromo = (promotions || []).find((p) => String(p.id) === String(intent.entityId));
+    if (!targetPromo) return;
+    if (intent.action === 'delete') {
+      setPromoToDelete(targetPromo);
+    } else {
+      startEdit(targetPromo);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingCanonicalAction, promotions]);
 
   const cancelEdit = () => {
     setEditingPromoId(null);
@@ -291,7 +311,71 @@ export const PromotionsView: React.FC = () => {
 
   if (isPhone) {
     return (
-      <PromotionsPhoneView
+      <>
+        {activeReturnIntent && (
+          <div className="hh-view pb-0 pt-2">
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          </div>
+        )}
+        <PromotionsPhoneView
+          promotions={promotions}
+          filteredPromotions={filteredPromotions}
+          products={products}
+          categories={categories}
+          brands={brands}
+          statusMsg={statusMsg}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          showAddPromo={showAddPromo}
+          editingPromoId={editingPromoId}
+          draftPromo={draftPromo}
+          setDraftPromo={setDraftPromo}
+          promoToDelete={promoToDelete}
+          setPromoToDelete={setPromoToDelete}
+          isSyncingSchemes={isSyncingSchemes}
+          mobileStep={mobileStep}
+          setMobileStep={setMobileStep}
+          mobileScopeMode={mobileScopeMode}
+          setMobileScopeMode={setMobileScopeMode}
+          mobileProdQuery={mobileProdQuery}
+          setMobileProdQuery={setMobileProdQuery}
+          openMobileCreate={openMobileCreate}
+          startEdit={startEdit}
+          cancelEdit={cancelEdit}
+          handleSave={handleSave}
+          handleSyncDatabase={handleSyncDatabase}
+          toggleSchemeActive={toggleSchemeActive}
+          toggleProduct={toggleProduct}
+          deletePromotion={deletePromotion}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      {activeReturnIntent && (
+        <div className="hh-view pb-0 pt-2">
+          <CanonicalReturnBanner
+            intent={activeReturnIntent}
+            onReturn={() => {
+              const intent = activeReturnIntent;
+              setActiveReturnIntent(null);
+              returnFromCanonicalAction(intent);
+            }}
+            onDismiss={() => setActiveReturnIntent(null)}
+          />
+        </div>
+      )}
+      <PromotionsDesktopView
         promotions={promotions}
         filteredPromotions={filteredPromotions}
         products={products}
@@ -301,19 +385,14 @@ export const PromotionsView: React.FC = () => {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         showAddPromo={showAddPromo}
+        setShowAddPromo={setShowAddPromo}
         editingPromoId={editingPromoId}
+        setEditingPromoId={setEditingPromoId}
         draftPromo={draftPromo}
         setDraftPromo={setDraftPromo}
         promoToDelete={promoToDelete}
         setPromoToDelete={setPromoToDelete}
         isSyncingSchemes={isSyncingSchemes}
-        mobileStep={mobileStep}
-        setMobileStep={setMobileStep}
-        mobileScopeMode={mobileScopeMode}
-        setMobileScopeMode={setMobileScopeMode}
-        mobileProdQuery={mobileProdQuery}
-        setMobileProdQuery={setMobileProdQuery}
-        openMobileCreate={openMobileCreate}
         startEdit={startEdit}
         cancelEdit={cancelEdit}
         handleSave={handleSave}
@@ -322,35 +401,6 @@ export const PromotionsView: React.FC = () => {
         toggleProduct={toggleProduct}
         deletePromotion={deletePromotion}
       />
-    );
-  }
-
-  return (
-    <PromotionsDesktopView
-      promotions={promotions}
-      filteredPromotions={filteredPromotions}
-      products={products}
-      categories={categories}
-      brands={brands}
-      statusMsg={statusMsg}
-      searchQuery={searchQuery}
-      setSearchQuery={setSearchQuery}
-      showAddPromo={showAddPromo}
-      setShowAddPromo={setShowAddPromo}
-      editingPromoId={editingPromoId}
-      setEditingPromoId={setEditingPromoId}
-      draftPromo={draftPromo}
-      setDraftPromo={setDraftPromo}
-      promoToDelete={promoToDelete}
-      setPromoToDelete={setPromoToDelete}
-      isSyncingSchemes={isSyncingSchemes}
-      startEdit={startEdit}
-      cancelEdit={cancelEdit}
-      handleSave={handleSave}
-      handleSyncDatabase={handleSyncDatabase}
-      toggleSchemeActive={toggleSchemeActive}
-      toggleProduct={toggleProduct}
-      deletePromotion={deletePromotion}
-    />
+    </>
   );
 };

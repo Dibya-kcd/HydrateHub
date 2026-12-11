@@ -80,6 +80,7 @@ export const DashboardView: React.FC = () => {
     payments,
     existingCustomers,
     expenses,
+    openCanonicalAction,
   } = useLedger();
   const { t } = useLanguage();
   const { beats } = useBeats();
@@ -447,22 +448,20 @@ export const DashboardView: React.FC = () => {
     };
   }, [previousPaid, periodPaid, t]);
 
-  const phoneAttentionRows: AttentionRow[] = useMemo(
-    () =>
-      attention.items.slice(0, 3).map((it) => ({
-        id: it.id,
-        tone: it.tone,
-        title: t(it.titleKey, { n: it.count }),
-        sub: t(it.subKey),
-        onClick: () => {
-          if (it.session) {
-            try { sessionStorage.setItem(it.session[0], it.session[1]); } catch { /* ignore */ }
-          }
-          setTab(it.tab);
-        },
-      })),
-    [attention.items, t, setTab],
-  );
+  const phoneAttentionRows: AttentionRow[] = useMemo(() => {
+    return attention.items.slice(0, 3).map((it) => ({
+      id: it.id,
+      tone: it.tone,
+      title: t(it.titleKey, { n: it.count }),
+      sub: t(it.subKey),
+      onClick: () => {
+        if (it.session) {
+          try { sessionStorage.setItem(it.session[0], it.session[1]); } catch { /* ignore */ }
+        }
+        setTab(it.tab);
+      },
+    }));
+  }, [attention.items, t, setTab]);
 
   const last7Total = useMemo(() => salesBars.reduce((s, b) => s + b.value, 0), [salesBars]);
 
@@ -635,9 +634,16 @@ export const DashboardView: React.FC = () => {
           bill={selectedBillForModal}
           defaultFormat={selectedBillFormat}
           onClose={() => setSelectedBillForModal(null)}
-          onEditBill={() => {
+          onEditBill={(b) => {
             setSelectedBillForModal(null);
-            setTab("billing");
+            openCanonicalAction({
+              targetTab: 'billing',
+              entityType: 'bill',
+              entityId: b.id,
+              action: 'edit',
+              returnTab: 'dashboard',
+              returnLabel: 'Dashboard',
+            });
           }}
         />
       )}

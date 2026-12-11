@@ -857,7 +857,7 @@ export function useCustomerAndPaymentActions({
    * Cancels a recorded payment WITHOUT deleting it: a new entry of the opposite amount is added and linked to the original.
    * The invoice's paid amount drops by the same figure, so the invoice shows as owing again and the ledger shows both rows.
    */
-  function reversePayment(paymentId: string, reason?: string): boolean {
+  function reversePayment(paymentId: string, reason?: string, reversalDate?: string): boolean {
     const currentPayments = paymentsRef.current;
     const target = currentPayments.find((p) => p.id === paymentId);
     if (!target) return false;
@@ -868,10 +868,13 @@ export function useCustomerAndPaymentActions({
     }
     const cleanReason = (reason || "").trim();
     const nowIso = new Date().toISOString();
+    const targetDate = String(target.paymentDate || target.createdAt || "").slice(0, 10);
+    const effectiveReversalDate = (reversalDate || "").slice(0, 10) || targetDate || todayISO();
     const row = buildPaymentReversal(target, {
       id: `pay_${Date.now()}_rev_${Math.random().toString(36).slice(2, 6)}`,
       nowIso,
       today: todayISO(),
+      reversalDate: effectiveReversalDate,
       by: currentUser?.name || "Admin",
       reason: cleanReason,
     });
@@ -1092,14 +1095,39 @@ export function useCustomerAndPaymentActions({
       return updatePaymentInPlace(updated);
     }
 
-    if (check.kind === "note_only") {
-      const nextPayments = currentPayments.map((p) =>
-        p.id === old.id ? { ...p, referenceNote: updated.referenceNote } : p,
-      );
+    if (check.kind === "reversal_date_only") {
+      const nowIso = new Date().toISOString();
+      const cleanDate = String(updated.paymentDate || old.paymentDate || "").trim().slice(0, 10);
+      const nextNote = updated.referenceNote !== undefined ? updated.referenceNote : old.referenceNote;
+      const nextRow: PaymentRecord = {
+        ...old,
+        paymentDate: cleanDate,
+        referenceNote: nextNote,
+        updatedAt: nowIso,
+      };
+      const nextPayments = currentPayments.map((p) => (p.id === old.id ? nextRow : p));
       paymentsRef.current = stampChangedPayments(currentPayments, nextPayments);
-      setPayments((prev) =>
-        prev.map((p) => (p.id === old.id ? { ...p, referenceNote: updated.referenceNote } : p)),
-      );
+      setPayments((prev) => prev.map((p) => (p.id === old.id ? nextRow : p)));
+      logPaymentAudit({
+        action: "edit",
+        paymentId: old.id,
+        billId: old.billId,
+        customerName: old.customerName,
+        amount: old.amount,
+        note: `Reversal date updated from ${old.paymentDate || "—"} to ${cleanDate}${reason ? ` — ${reason}` : ""}`,
+        before: old,
+        after: nextRow,
+      });
+      notify(`Reversal date updated to ${cleanDate}.`);
+      return true;
+    }
+
+    if (check.kind === "note_only") {
+      const nowIso = new Date().toISOString();
+      const nextRow: PaymentRecord = { ...old, referenceNote: updated.referenceNote, updatedAt: nowIso };
+      const nextPayments = currentPayments.map((p) => (p.id === old.id ? nextRow : p));
+      paymentsRef.current = stampChangedPayments(currentPayments, nextPayments);
+      setPayments((prev) => prev.map((p) => (p.id === old.id ? nextRow : p)));
       logPaymentAudit({
         action: "edit",
         paymentId: old.id,
@@ -1108,7 +1136,7 @@ export function useCustomerAndPaymentActions({
         amount: old.amount,
         note: `Reference note changed${reason ? ` — ${reason}` : ""}`,
         before: old,
-        after: { ...old, referenceNote: updated.referenceNote },
+        after: nextRow,
       });
       return true;
     }

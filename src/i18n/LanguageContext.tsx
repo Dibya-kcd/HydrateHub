@@ -26,14 +26,15 @@ interface LanguageContextValue {
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 /**
- * Odia is for the SALESMAN login only. The owner / admin screens (and the login screen) always stay in English,
- * whatever language the salesman chose on this device. Must be rendered inside <LedgerProvider>.
+ * Odia is available on the landing / sign-in pages and for the SALESMAN login.
+ * Logged-in owner / admin screens always stay in English, whatever language was chosen on this device.
+ * Must be rendered inside <LedgerProvider>.
  */
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useLedger();
-  const isSalesmanUser = currentUser?.role === 'salesman';
+  const allowOdia = !currentUser || currentUser.role === 'salesman';
   const [chosen, setLanguageState] = useState<LanguageCode>(() => readStoredLanguage());
-  const language: LanguageCode = isSalesmanUser ? chosen : 'en';
+  const language: LanguageCode = allowOdia ? chosen : 'en';
 
   const setLanguage = useCallback((lang: LanguageCode) => {
     setLanguageState(lang);

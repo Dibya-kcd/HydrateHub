@@ -3,6 +3,7 @@ import { X, History } from "lucide-react";
 import { EmptyState } from './EmptyState';
 import type { PaymentAuditEntry } from "../../types";
 import { money } from "../../utils/billing";
+import { formatBillRef } from "../../utils/invoiceCommon";
 import { useLedger } from "../../context/LedgerContext";
 
 const LABEL: Record<PaymentAuditEntry["action"], string> = {
@@ -22,20 +23,27 @@ export const PaymentAuditModal: React.FC<{
   entries: PaymentAuditEntry[];
   onClose: () => void;
 }> = ({ entries, onClose }) => {
-  const { setTab } = useLedger();
+  const { setTab, bills, billingSettings } = useLedger();
   const [q, setQ] = useState("");
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return entries.slice(0, 300);
     return entries
       .filter((e) =>
-        [e.customerName, e.note, e.by, LABEL[e.action], e.billId ? `#${e.billId}` : ""]
+        [
+          e.customerName,
+          e.note,
+          e.by,
+          LABEL[e.action],
+          e.billId ? `#${e.billId}` : "",
+          e.billId ? formatBillRef(e.billId, bills, billingSettings) : "",
+        ]
           .join(" ")
           .toLowerCase()
           .includes(s),
       )
       .slice(0, 300);
-  }, [entries, q]);
+  }, [entries, q, bills, billingSettings]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 overflow-y-auto" role="dialog" aria-modal="true">
@@ -81,7 +89,7 @@ export const PaymentAuditModal: React.FC<{
                     <span className="text-sm font-semibold text-slate-800">
                       {LABEL[e.action]}
                       {e.customerName ? ` · ${e.customerName}` : ""}
-                      {e.billId ? ` · Inv #${e.billId}` : ""}
+                      {e.billId ? ` · ${formatBillRef(e.billId, bills, billingSettings)}` : ""}
                     </span>
                     {e.amount !== undefined && (
                       <span className="text-sm font-bold tabular-nums text-slate-700">

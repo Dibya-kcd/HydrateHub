@@ -4,7 +4,14 @@ import { useLedger } from '../../../context/LedgerContext';
 import { useBeats } from '../../../hooks/useBeats';
 import { money } from '../../../utils/billing';
 import { buildReceiptRegister } from '../../../utils/beatReports';
-import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownload';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectColumnsForTable,
+  type ExportColumnDef,
+} from '../../../utils/reportDownload';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
 import { BeatFilterBar } from '../../common/BeatFilterBar';
 import { CustomerReceiptsPhone } from './mobile/CustomerReceiptsPhone';
@@ -20,6 +27,44 @@ export interface CustomerReceiptsReportProps {
 }
 
 
+const DAY_RECEIPT_COLUMNS: ExportColumnDef[] = [
+  { id: 'receipt', label: 'Receipt no', required: true },
+  { id: 'customer', label: 'Customer', required: true },
+  { id: 'beat', label: 'Beat' },
+  { id: 'mode', label: 'Mode' },
+  { id: 'invoice', label: 'Invoice' },
+  { id: 'received', label: 'Received (Rs.)' },
+  { id: 'invoiceDue', label: 'Invoice still due (Rs.)' },
+  { id: 'customerDue', label: 'Customer due remaining (Rs.)' },
+  { id: 'reference', label: 'Reference (Excel)' },
+];
+
+const CUSTOMER_RECEIPT_COLUMNS: ExportColumnDef[] = [
+  { id: 'customer', label: 'Customer', required: true },
+  { id: 'beat', label: 'Beat' },
+  { id: 'receipts', label: 'Receipts' },
+  { id: 'received', label: 'Received (Rs.)' },
+  { id: 'lastReceipt', label: 'Last receipt' },
+  { id: 'customerDue', label: 'Due remaining (Rs.)' },
+  { id: 'advance', label: 'Advance held (Excel)' },
+];
+
+const RECEIPT_COL_BY_HEADER = (h: string): string => {
+  const s = h.toLowerCase();
+  if (s === 'date' || s.startsWith('receipt ') || s === 'receipt') return 'receipt';
+  if (s.includes('customer due') || s.includes('due remaining')) return 'customerDue';
+  if (s.includes('customer')) return 'customer';
+  if (s.includes('beat')) return 'beat';
+  if (s.includes('mode')) return 'mode';
+  if (s.includes('invoice still due') || s.includes('invoice due')) return 'invoiceDue';
+  if (s.includes('invoice')) return 'invoice';
+  if (s === 'receipts') return 'receipts';
+  if (s.includes('last receipt')) return 'lastReceipt';
+  if (s.includes('advance')) return 'advance';
+  if (s.includes('reference')) return 'reference';
+  return 'received';
+};
+
 /**
  * Customer receipts: day by day (who paid how much, and what each customer still owes) or customer by customer.
  * Can be limited to one beat and downloaded as Excel or PDF.
@@ -31,6 +76,18 @@ export const CustomerReceiptsReport: React.FC<CustomerReceiptsReportProps> = ({ 
   const [beat, setBeat] = useState('all');
   const [search, setSearch] = useState('');
   const [includeUnpaid, setIncludeUnpaid] = useState(false);
+  const [dayCols, setDayCols] = useState<string[]>(() => DAY_RECEIPT_COLUMNS.map((c) => c.id));
+  const [custCols, setCustCols] = useState<string[]>(() => CUSTOMER_RECEIPT_COLUMNS.map((c) => c.id));
+
+  const activeColumns = view === 'day' ? DAY_RECEIPT_COLUMNS : CUSTOMER_RECEIPT_COLUMNS;
+  const activeSelectedCols = useMemo(
+    () => normalizeSelectedColumns(activeColumns, view === 'day' ? dayCols : custCols),
+    [activeColumns, view, dayCols, custCols],
+  );
+  const handleSelectedColsChange = (ids: string[]) => {
+    if (view === 'day') setDayCols(ids);
+    else setCustCols(ids);
+  };
 
   const reg = useMemo(
     () =>
@@ -58,53 +115,76 @@ export const CustomerReceiptsReport: React.FC<CustomerReceiptsReportProps> = ({ 
   const dueTone = (due: number, advance: number) =>
     due > 0.004 ? 'text-rose-700' : advance > 0.004 ? 'text-sky-700' : 'text-emerald-700';
 
-  const exportExcel = () =>
-    downloadXlsx(`customer-receipts-${fileStamp()}.xlsx`, [
-      {
-        name: 'Day-wise receipts',
-        header: ['Date', 'Receipt no', 'Customer', 'Beat', 'Mode', 'Amount received', 'Invoice', 'Invoice still due', 'Customer due remaining', 'Reference'],
-        rows: reg.days.flatMap((g) =>
-          g.rows.map((r) => [r.date, r.receiptNo, r.customerName, r.beatName, MODE[r.mode] || r.mode, r.amount, r.invoiceLabel, r.invoiceDue, r.customerDue, r.note]),
-        ),
-        total: ['Total', '', '', '', '', reg.total, '', '', '', ''],
-      },
+  const exportExcel = () => {
+    const dayFilter = normalizeSelectedColumns(DAY_RECEIPT_COLUMNS, dayCols);
+    const custFilter = normalizeSelectedColumns(CUSTOMER_RECEIPT_COLUMNS, custCols);
+    return downloadXlsx(`customer-receipts-${fileStamp()}.xlsx`, [
+      selectColumnsForTable(
+        {
+          name: 'Day-wise receipts',
+          header: ['Date', 'Receipt no', 'Customer', 'Beat', 'Mode', 'Amount received', 'Invoice', 'Invoice still due', 'Customer due remaining', 'Reference'],
+          rows: reg.days.flatMap((g) =>
+            g.rows.map((r) => [r.date, r.receiptNo, r.customerName, r.beatName, MODE[r.mode] || r.mode, r.amount, r.invoiceLabel, r.invoiceDue, r.customerDue, r.note]),
+          ),
+          total: ['Total', '', '', '', '', reg.total, '', '', '', ''],
+        },
+        ['receipt', 'receipt', 'customer', 'beat', 'mode', 'received', 'invoice', 'invoiceDue', 'customerDue', 'reference'],
+        dayFilter,
+      ),
       {
         name: 'Daily totals',
         header: ['Date', 'Receipts', 'Cash', 'UPI / bank / other', 'Total received'],
         rows: reg.days.map((g) => [g.date, g.rows.length, g.cash, g.other, g.total]),
         total: ['Total', reg.count, reg.cash, reg.other, reg.total],
       },
-      {
-        name: 'Customer-wise',
-        header: ['Customer', 'Beat', 'Receipts', 'Received', 'Last receipt', 'Due remaining', 'Advance held'],
-        rows: reg.customers.map((c) => [c.name, c.beatName, c.receipts, c.received, c.lastReceiptDate, c.due, c.advance]),
-        total: ['Total', '', reg.customers.reduce((s, c) => s + c.receipts, 0), reg.total, '', reg.dueRemaining, ''],
-      },
+      selectColumnsForTable(
+        {
+          name: 'Customer-wise',
+          header: ['Customer', 'Beat', 'Receipts', 'Received', 'Last receipt', 'Due remaining', 'Advance held'],
+          rows: reg.customers.map((c) => [c.name, c.beatName, c.receipts, c.received, c.lastReceiptDate, c.due, c.advance]),
+          total: ['Total', '', reg.customers.reduce((s, c) => s + c.receipts, 0), reg.total, '', reg.dueRemaining, ''],
+        },
+        ['customer', 'beat', 'receipts', 'received', 'lastReceipt', 'customerDue', 'advance'],
+        custFilter,
+      ),
     ]);
+  };
 
-  const exportPdf = () =>
-    downloadPdf({
-      filename: `customer-receipts-${view === 'day' ? 'day-wise' : 'customer-wise'}-${fileStamp()}.pdf`,
-      title: view === 'day' ? 'Customer receipts - day-wise' : 'Customer receipts - customer-wise',
-      subtitle: [shop, `Period: ${periodLabel}`, `Beat: ${beatLabel}`, `Due remaining is as on ${fileStamp()}`],
-      landscape: true,
-      sections:
-        view === 'day'
-          ? reg.days.map((g) => ({
-              title: `${fmtDay(g.date)}  -  Rs. ${money(g.total)} received (${g.rows.length})`,
-              header: ['Receipt', 'Customer', 'Beat', 'Mode', 'Invoice', 'Received (Rs.)', 'Invoice due (Rs.)', 'Customer due remaining (Rs.)'],
-              rows: g.rows.map((r) => [r.receiptNo, r.customerName, r.beatName, MODE[r.mode] || r.mode, r.invoiceLabel || '-', money(r.amount), money(r.invoiceDue), money(r.customerDue)]),
-              rightAlign: [5, 6, 7],
-            }))
-          : [
+  const exportPdf = () => {
+    const sections =
+      view === 'day'
+        ? reg.days.map((g) =>
+            selectColumnsForTable(
+              {
+                title: `${fmtDay(g.date)}  -  Rs. ${money(g.total)} received (${g.rows.length})`,
+                header: ['Receipt', 'Customer', 'Beat', 'Mode', 'Invoice', 'Received (Rs.)', 'Invoice due (Rs.)', 'Customer due remaining (Rs.)'],
+                rows: g.rows.map((r) => [r.receiptNo, r.customerName, r.beatName, MODE[r.mode] || r.mode, r.invoiceLabel || '-', money(r.amount), money(r.invoiceDue), money(r.customerDue)]),
+                rightAlign: [5, 6, 7],
+              },
+              ['receipt', 'customer', 'beat', 'mode', 'invoice', 'received', 'invoiceDue', 'customerDue'],
+              activeSelectedCols,
+            ),
+          )
+        : [
+            selectColumnsForTable(
               {
                 header: ['Customer', 'Beat', 'Receipts', 'Received (Rs.)', 'Last receipt', 'Due remaining (Rs.)'],
                 rows: reg.customers.map((c) => [c.name, c.beatName, c.receipts, money(c.received), c.lastReceiptDate || '-', money(c.due)]),
                 total: ['Total', '', reg.customers.reduce((s, c) => s + c.receipts, 0), money(reg.total), '', money(reg.dueRemaining)],
                 rightAlign: [2, 3, 5],
               },
-            ],
+              ['customer', 'beat', 'receipts', 'received', 'lastReceipt', 'customerDue'],
+              activeSelectedCols,
+            ),
+          ];
+    return downloadPdf({
+      filename: `customer-receipts-${view === 'day' ? 'day-wise' : 'customer-wise'}-${fileStamp()}.pdf`,
+      title: view === 'day' ? 'Customer receipts - day-wise' : 'Customer receipts - customer-wise',
+      subtitle: [shop, `Period: ${periodLabel}`, `Beat: ${beatLabel}`, `Due remaining is as on ${fileStamp()}`],
+      landscape: sections.some((s) => s.header.length > 5),
+      sections,
     });
+  };
 
   const tab = (id: 'day' | 'customer', label: string) => (
     <button
@@ -136,6 +216,10 @@ export const CustomerReceiptsReport: React.FC<CustomerReceiptsReportProps> = ({ 
         onIncludeUnpaid={setIncludeUnpaid}
         onExcel={exportExcel}
         onPdf={exportPdf}
+        columns={CUSTOMER_RECEIPT_COLUMNS}
+        selectedColumns={normalizeSelectedColumns(CUSTOMER_RECEIPT_COLUMNS, custCols)}
+        onSelectedColumnsChange={setCustCols}
+        matchColumnId={RECEIPT_COL_BY_HEADER}
       />
     <div className="hidden md:block space-y-3" id="report-customer-receipts">
       <div className="flex items-start justify-between gap-2">
@@ -143,7 +227,15 @@ export const CustomerReceiptsReport: React.FC<CustomerReceiptsReportProps> = ({ 
           <h2 className="text-base font-bold text-slate-900">{only ? 'Collections by customer' : 'Customer receipts & due remaining'}</h2>
           <p className="text-xs text-slate-500">{periodLabel} · due is as of today</p>
         </div>
-        <ReportDownloadButtons onExcel={exportExcel} onPdf={exportPdf} disabled={reg.count === 0 && reg.customers.length === 0} />
+        <ReportDownloadButtons
+          onExcel={exportExcel}
+          onPdf={exportPdf}
+          disabled={reg.count === 0 && reg.customers.length === 0}
+          reportTitle="Customer receipts"
+          columns={activeColumns}
+          selectedColumns={activeSelectedCols}
+          onSelectedColumnsChange={handleSelectedColsChange}
+        />
       </div>
 
       {topExtra}

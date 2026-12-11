@@ -28,6 +28,7 @@ import { PaymentAuditModal } from "../../common/PaymentAuditModal";
 import { PartySearchSelect, type PartyOption } from "../../common/PartySearchSelect";
 import { formatPaymentId } from "../../../utils/beatReports";
 import { formatBillNumber, isGstExcludedBill } from "../../../utils/invoiceCommon";
+import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import { PaymentReportsPanel } from "./PaymentReportsPanel";
 import { HISTORY_PAGE, formatItemDate, toStandardIsoDate } from "./paymentsHelpers";
 
@@ -84,6 +85,12 @@ interface PaymentsDesktopViewProps {
   showAuditLog: boolean;
   setShowAuditLog: (v: boolean) => void;
   onSelectPaymentForDetails: (p: PaymentRecord) => void;
+  showReversedHistory: boolean;
+  setShowReversedHistory: React.Dispatch<React.SetStateAction<boolean>>;
+  hiddenReversedCount: number;
+  reversedOriginalIds?: Set<string>;
+  mismatchedReversals: DateMismatchedReversal[];
+  onAlignReversalDates: (items: DateMismatchedReversal[]) => void;
 }
 
 export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
@@ -139,6 +146,12 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
   showAuditLog,
   setShowAuditLog,
   onSelectPaymentForDetails,
+  showReversedHistory,
+  setShowReversedHistory,
+  hiddenReversedCount,
+  reversedOriginalIds,
+  mismatchedReversals,
+  onAlignReversalDates,
 }) => {
   const { t } = useLanguage();
 
@@ -170,27 +183,56 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
             <tbody className="divide-y divide-slate-100">
               {rows.map((p, idx) => {
                 const isReversal = Boolean(p.reversalOf);
-                const isRefund = !isReversal && Boolean(p.isRefund || p.amount < 0);
+                const isReversedOrig = !isReversal && Boolean(p.id && reversedOriginalIds?.has(String(p.id)));
+                const isRefund = !isReversal && Boolean(p.isRefund || p.entryKind === "refund" || p.amount < 0);
                 return (
                   <tr
                     key={p.id || idx}
                     onClick={() => onSelectPaymentForDetails(p)}
-                    className="hover:bg-slate-50/80 cursor-pointer transition-colors"
+                    className={`cursor-pointer transition-colors ${
+                      isReversal
+                        ? "bg-amber-50/55 hover:bg-amber-50"
+                        : isReversedOrig
+                          ? "bg-violet-50/45 hover:bg-violet-50/75"
+                          : "hover:bg-slate-50/80"
+                    }`}
                     title="Click to view payment details"
                   >
                     <td className="py-3.5 px-4 font-bold text-slate-800 text-sm whitespace-nowrap">{formatPaymentId(p.id, idx)}</td>
-                    <td className="py-3.5 px-4 text-slate-500 text-sm">
+                    <td className="py-3.5 px-4 text-slate-600 text-sm">
                       {p.customerName} · {formatItemDate(p.paymentDate || p.createdAt)}
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-slate-800 text-sm whitespace-nowrap">
-                      {p.amount < 0 ? "−" : ""}₹{money(Math.abs(p.amount))}
+                      {isReversal && <span className="ml-1.5 text-xs font-semibold text-amber-800">· Reversal entry</span>}
+                      {isReversedOrig && <span className="ml-1.5 text-xs font-semibold text-violet-700">· Money reversed</span>}
                     </td>
                     <td
-                      className={`py-3.5 px-4 font-medium text-sm whitespace-nowrap ${
-                        isReversal ? "text-amber-700" : isRefund ? "text-rose-600" : "text-teal-600"
+                      className={`py-3.5 px-4 font-bold text-sm whitespace-nowrap tabular-nums ${
+                        isReversal
+                          ? "text-amber-800"
+                          : isReversedOrig
+                            ? "text-violet-700 line-through decoration-violet-400"
+                            : isRefund
+                              ? "text-rose-700"
+                              : "text-slate-800"
                       }`}
                     >
-                      {isReversal ? "Reversed" : isRefund ? "Refunded" : "Received"}
+                      {p.amount < 0 ? "−" : ""}₹{money(Math.abs(p.amount))}
+                    </td>
+                    <td className="py-3.5 px-4 font-medium text-sm whitespace-nowrap">
+                      {isReversal ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                          Reversed (Reversal)
+                        </span>
+                      ) : isReversedOrig ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-violet-100 text-violet-800 border border-violet-300">
+                          Reversed
+                        </span>
+                      ) : isRefund ? (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                          Refunded
+                        </span>
+                      ) : (
+                        <span className="text-teal-700 font-semibold">Received</span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -202,16 +244,29 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
         <div className="block md:hidden space-y-2.5">
           {rows.map((p, idx) => {
             const isReversal = Boolean(p.reversalOf);
-            const isRefund = Boolean(p.isRefund || p.amount < 0);
+            const isReversedOrig = !isReversal && Boolean(p.id && reversedOriginalIds?.has(String(p.id)));
+            const isRefund = !isReversal && Boolean(p.isRefund || p.entryKind === "refund" || p.amount < 0);
             return (
               <div
                 key={p.id || idx}
-                data-card-tone={isRefund ? "due" : "received"}
+                data-card-tone={isReversal ? "warning" : isReversedOrig ? undefined : isRefund ? "due" : "received"}
                 onClick={() => onSelectPaymentForDetails(p)}
-                className="rounded-2xl border px-3.5 py-3 shadow-xs flex items-center justify-between gap-3 active:scale-[0.99] cursor-pointer transition-all"
+                className={`rounded-2xl border px-3.5 py-3 shadow-xs flex items-center justify-between gap-3 active:scale-[0.99] cursor-pointer transition-all ${
+                  isReversedOrig ? "border-violet-200 bg-violet-50/55" : ""
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <span className={`hh-avatar hh-avatar--sm shrink-0 ${isRefund ? "hh-avatar--rose" : "hh-avatar--green"}`}>
+                  <span
+                    className={`hh-avatar hh-avatar--sm shrink-0 ${
+                      isReversal
+                        ? "hh-avatar--amber"
+                        : isReversedOrig
+                          ? "bg-violet-100 text-violet-800"
+                          : isRefund
+                            ? "hh-avatar--rose"
+                            : "hh-avatar--green"
+                    }`}
+                  >
                     {getInitials(p.customerName || "C", "C")}
                   </span>
                   <div className="min-w-0 flex-1">
@@ -222,19 +277,31 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className={`font-black text-[15px] tabular-nums ${isRefund ? "text-rose-700" : "text-emerald-800"}`}>
+                  <div
+                    className={`font-black text-[15px] tabular-nums ${
+                      isReversal
+                        ? "text-amber-800"
+                        : isReversedOrig
+                          ? "text-violet-700 line-through decoration-violet-400"
+                          : isRefund
+                            ? "text-rose-700"
+                            : "text-emerald-800"
+                    }`}
+                  >
                     {p.amount < 0 ? "−" : "+"}₹{money(Math.abs(p.amount))}
                   </div>
                   <span
-                    className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide ${
+                    className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide whitespace-nowrap ${
                       isReversal
-                        ? "bg-amber-100/90 text-amber-800"
-                        : isRefund
-                          ? "bg-rose-100/90 text-rose-800"
-                          : "bg-emerald-100/90 text-emerald-800"
+                        ? "bg-amber-100 text-amber-900 border border-amber-200"
+                        : isReversedOrig
+                          ? "bg-violet-100 text-violet-800 border border-violet-200"
+                          : isRefund
+                            ? "bg-rose-100/90 text-rose-800"
+                            : "bg-emerald-100/90 text-emerald-800"
                     }`}
                   >
-                    {isReversal ? "Reversed" : isRefund ? "Refunded" : "Received"}
+                    {isReversal ? "Reversed" : isReversedOrig ? "Reversed" : isRefund ? "Refunded" : "Received"}
                   </span>
                 </div>
               </div>
@@ -282,7 +349,7 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
             ₹{money(realtimeCashInBox)}
           </div>
           <p className="text-xs text-emerald-800/80 font-medium mt-1">
-            {cashExpenses > 0 ? `Net drawer cash (less ₹${money(cashExpenses)} paid)` : "Realtime drawer cash"}
+            Synced with Cash Book{cashExpenses > 0 ? ` (incl. ₹${money(cashExpenses)} expenses)` : ""}
           </p>
         </div>
 
@@ -641,31 +708,73 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
         ))}
       </div>
 
+      {/* Mismatched reversal date helper banner */}
+      {activeTab !== "reports" && mismatchedReversals.length > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-950">
+          <div>
+            <strong>
+              {mismatchedReversals.length === 1
+                ? `Reversal for ${mismatchedReversals[0].reversal.customerName} is dated ${formatItemDate(mismatchedReversals[0].reversalDate)} instead of ${formatItemDate(mismatchedReversals[0].originalDate)}`
+                : `${mismatchedReversals.length} reversals are dated after their original receipts`}
+            </strong>
+            <p className="text-amber-800 mt-0.5">
+              Moving {mismatchedReversals.length === 1 ? "it" : "them"} to the original receipt date keeps today&apos;s collection accurate.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onAlignReversalDates(mismatchedReversals)}
+            className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs shrink-0 cursor-pointer"
+          >
+            {mismatchedReversals.length === 1
+              ? `Move to ${formatItemDate(mismatchedReversals[0].originalDate)}`
+              : "Move all to original dates"}
+          </button>
+        </div>
+      )}
+
       {/* Search (Recent, Due and History) */}
       {activeTab !== "reports" && (
-        <div className="relative md:max-w-xs md:ml-auto">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            enterKeyHint="search"
-            type="text"
-            value={searchTerm}
-            onChange={(e) => {
-              setSearchTerm(e.target.value);
-              setHistoryVisible(HISTORY_PAGE);
-            }}
-            placeholder={activeTab === "due" ? "Search customer or invoice" : "Search payments"}
-            className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700 placeholder:text-slate-400"
-          />
-          {searchTerm && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {(activeTab === "history" || activeTab === "recent") && hiddenReversedCount > 0 ? (
             <button
-              aria-label="Clear search"
               type="button"
-              onClick={() => setSearchTerm("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+              onClick={() => setShowReversedHistory((v) => !v)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                showReversedHistory
+                  ? "bg-slate-800 text-white border-slate-800"
+                  : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              {showReversedHistory ? "Hide reversed entries" : `Show reversed (${hiddenReversedCount})`}
             </button>
+          ) : (
+            <span />
           )}
+          <div className="relative w-full md:max-w-xs md:ml-auto">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              enterKeyHint="search"
+              type="text"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setHistoryVisible(HISTORY_PAGE);
+              }}
+              placeholder={activeTab === "due" ? "Search customer or invoice" : "Search payments"}
+              className="w-full pl-9 pr-8 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-700/30 focus:border-emerald-700 placeholder:text-slate-400"
+            />
+            {searchTerm && (
+              <button
+                aria-label="Clear search"
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -676,11 +785,12 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
             <span className="font-semibold text-slate-700">Today · {formatItemDate(todayStr)}</span>
             <span>
               {(() => {
-                const recentNet = recentAll.reduce(
-                  (sum, p) => (isAdvanceAdjustmentRow(p) ? sum : sum + signedPaymentAmount(p)),
-                  0,
-                );
-                return `${recentAll.length} receipt${recentAll.length === 1 ? "" : "s"} · ${recentNet < -0.004 ? "−" : ""}₹${money(Math.abs(recentNet))}`;
+                const todayOnlyNet = recentAll.reduce((sum, p) => {
+                  const d = String(p.paymentDate || p.createdAt || "").slice(0, 10);
+                  if (d !== todayStr || isAdvanceAdjustmentRow(p)) return sum;
+                  return sum + signedPaymentAmount(p);
+                }, 0);
+                return `${recentAll.length} receipt${recentAll.length === 1 ? "" : "s"} · ${todayOnlyNet < -0.004 ? "−" : ""}₹${money(Math.abs(todayOnlyNet))}`;
               })()}
             </span>
           </div>
@@ -757,6 +867,7 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
                         key={b.id}
                         onClick={() => {
                           setSelectedParty(b.retailer || "");
+                          setSelectedBillId(b.id);
                           setAmount(String(due));
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }}
@@ -811,6 +922,7 @@ export const PaymentsDesktopView: React.FC<PaymentsDesktopViewProps> = ({
                     data-card-tone={overdue ? "due" : "warning"}
                     onClick={() => {
                       setSelectedParty(b.retailer || "");
+                      setSelectedBillId(b.id);
                       setAmount(String(due));
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}

@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import type { ReportPeriod } from '../reportPeriod';
+import {
+  normalizeSelectedColumns,
+  type ExportColumnDef,
+} from '../../../../utils/reportDownload';
 import { 
   ChevronLeft, 
+  Columns3,
   FileSpreadsheet, 
   FileText, 
   Loader2, 
+  Lock,
   Search, 
   X, 
   SlidersHorizontal, 
@@ -377,9 +383,39 @@ export const PhoneDownloadBar: React.FC<{
   onExcel: () => Promise<void> | void;
   onPdf: () => Promise<void> | void;
   disabled?: boolean;
-}> = ({ onExcel, onPdf, disabled }) => {
+  columns?: ExportColumnDef[];
+  selectedColumns?: string[];
+  onSelectedColumnsChange?: (ids: string[]) => void;
+}> = ({
+  onExcel,
+  onPdf,
+  disabled,
+  columns,
+  selectedColumns,
+  onSelectedColumnsChange,
+}) => {
   const [busy, setBusy] = useState<'xlsx' | 'pdf' | null>(null);
   const [err, setErr] = useState('');
+  const [colsSheetOpen, setColsSheetOpen] = useState(false);
+
+  const hasColumnPicker = Boolean(columns && columns.length > 0 && onSelectedColumnsChange);
+  const activeColIds = columns
+    ? normalizeSelectedColumns(columns, selectedColumns)
+    : [];
+  const activeColSet = new Set(activeColIds);
+
+  const toggleColumn = (col: ExportColumnDef) => {
+    if (!columns || !onSelectedColumnsChange || col.required) return;
+    const next = activeColSet.has(col.id)
+      ? activeColIds.filter((id) => id !== col.id)
+      : [...activeColIds, col.id];
+    onSelectedColumnsChange(normalizeSelectedColumns(columns, next));
+  };
+
+  const resetColumns = () => {
+    if (!columns || !onSelectedColumnsChange) return;
+    onSelectedColumnsChange(columns.map((c) => c.id));
+  };
 
   const run = async (kind: 'xlsx' | 'pdf', fn: () => Promise<void> | void) => {
     setBusy(kind);
@@ -399,7 +435,21 @@ export const PhoneDownloadBar: React.FC<{
       <div className="h-32" aria-hidden="true" />
       <div className="hh-phone-dlbar fixed inset-x-0 z-40 bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] px-3 py-2.5 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]">
         {err && <div className="text-xs text-rose-700 text-center pb-1">{err}</div>}
-        <div className="flex gap-2.5">
+        <div className="flex gap-2">
+          {hasColumnPicker && (
+            <button
+              type="button"
+              disabled={disabled || busy !== null}
+              onClick={() => setColsSheetOpen(true)}
+              aria-label="Choose columns to download"
+              className="min-h-[50px] px-3 rounded-2xl border border-slate-300 bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer active:bg-slate-100 disabled:opacity-50 shrink-0 whitespace-nowrap"
+            >
+              <Columns3 size={16} />
+              <span>
+                Cols {activeColIds.length}/{columns!.length}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             disabled={disabled || busy !== null}
@@ -422,6 +472,115 @@ export const PhoneDownloadBar: React.FC<{
           </button>
         </div>
       </div>
+
+      {hasColumnPicker && columns && colsSheetOpen && (
+        <div
+          data-esc-close
+          className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-xs flex items-end justify-center"
+          onClick={() => setColsSheetOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose download columns"
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 max-h-[82vh] overflow-y-auto text-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Columns3 size={18} className="text-[var(--primary)]" />
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">Choose columns</h3>
+                  <p className="text-xs text-slate-500">Applies to both Excel and PDF downloads</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {activeColIds.length < columns.length && (
+                  <button
+                    type="button"
+                    onClick={resetColumns}
+                    className="text-xs font-bold text-[var(--primary)] hover:underline cursor-pointer"
+                  >
+                    Select all
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={() => setColsSheetOpen(false)}
+                  className="size-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {columns.map((col) => {
+                const checked = activeColSet.has(col.id);
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    disabled={col.required}
+                    onClick={() => toggleColumn(col)}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm font-semibold text-left transition-colors ${
+                      col.required
+                        ? 'bg-slate-50 border-slate-200 text-slate-500 cursor-default'
+                        : checked
+                          ? 'bg-emerald-50/70 border-emerald-200 text-slate-900 cursor-pointer'
+                          : 'bg-white border-slate-200 text-slate-700 cursor-pointer'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`size-5 rounded-md flex items-center justify-center border shrink-0 ${
+                          checked
+                            ? 'bg-[var(--primary)] border-[var(--primary)] text-white'
+                            : 'bg-white border-slate-300'
+                        }`}
+                      >
+                        {checked && <Check size={13} />}
+                      </span>
+                      <span className="truncate">{col.label}</span>
+                    </span>
+                    {col.required && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 shrink-0">
+                        <Lock size={11} /> Required
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => {
+                  setColsSheetOpen(false);
+                  run('xlsx', onExcel);
+                }}
+                className="min-h-[46px] rounded-2xl border-2 border-[var(--primary)] bg-white text-[var(--primary)] text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet size={16} /> Excel
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => {
+                  setColsSheetOpen(false);
+                  run('pdf', onPdf);
+                }}
+                className="min-h-[46px] rounded-2xl bg-[var(--primary)] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <FileText size={16} /> PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

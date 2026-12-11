@@ -1,9 +1,11 @@
 import React from 'react';
 import { FileText, Printer, Search, Share2 } from 'lucide-react';
-import { Bill, OrganizationProfile, PaletteTokens } from '../../../types';
+import { Bill, BillingSettings, OrganizationProfile, PaletteTokens } from '../../../types';
 import { OdiaName } from '../../common/OdiaName';
-import { money } from '../../../utils/billing';
-import { billBalance } from '../../../utils/salesReturns';
+import { money, whatsappLink } from '../../../utils/billing';
+import { billBalance, billNetTotal } from '../../../utils/salesReturns';
+import { formatBillNumber } from '../../../utils/invoiceCommon';
+import { openExternalUrl } from '../../../utils/openExternalUrl';
 
 export interface SalesmanBillsTabProps {
   isLowVision: boolean;
@@ -19,6 +21,7 @@ export interface SalesmanBillsTabProps {
   palette: PaletteTokens;
   fz: (base: number, extra?: React.CSSProperties) => React.CSSProperties;
   orgProfile?: OrganizationProfile;
+  billingSettings?: BillingSettings;
   onViewInvoiceModal: (bill: Bill) => void;
 }
 
@@ -36,6 +39,7 @@ export const SalesmanBillsTab: React.FC<SalesmanBillsTabProps> = ({
   palette,
   fz,
   orgProfile,
+  billingSettings,
   onViewInvoiceModal,
 }) => {
   return (
@@ -132,9 +136,10 @@ export const SalesmanBillsTab: React.FC<SalesmanBillsTabProps> = ({
         ) : (
           <div className="space-y-2.5">
             {displayedMyBills.map((bill) => {
-              const total = Number(bill.total) || 0;
+              const total = billNetTotal(bill);
               const paid = Number(bill.amountPaid) || 0;
               const due = billBalance(bill);
+              const docLabel = formatBillNumber(bill, billingSettings);
 
               return (
                 <div
@@ -145,8 +150,8 @@ export const SalesmanBillsTab: React.FC<SalesmanBillsTabProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-black text-sm sm:text-base text-slate-900">
-                        Invoice #{bill.id}
+                      <span className="font-black text-sm sm:text-base text-slate-900 font-mono">
+                        {docLabel}
                       </span>
                       <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-100 text-sky-700 font-mono">
                         {bill.date}
@@ -181,20 +186,20 @@ export const SalesmanBillsTab: React.FC<SalesmanBillsTabProps> = ({
                         className="hh-salesman-bill-btn p-2 rounded-lg border-2 cursor-pointer bg-white hover:bg-slate-100 transition-colors inline-flex items-center justify-center"
                         style={{ borderColor: palette.line }}
                         title="View / Print Tax Invoice"
-                        aria-label={`View invoice ${bill.id}`}
+                        aria-label={`View invoice ${docLabel}`}
                       >
                         <Printer size={16} />
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          const text = `Invoice #${bill.id} from ${orgProfile?.name || 'MrWater Distribution'}: ₹${bill.total} for ${bill.retailer}. Thank you!`;
-                          window.open(`https://wa.me/${bill.phone ? '91' + bill.phone.replace(/\D/g, '') : ''}?text=${encodeURIComponent(text)}`, '_blank');
+                          const text = `${docLabel} from ${orgProfile?.name || 'MrWater Distribution'}: ₹${money(total)} for ${bill.retailer}. Thank you!`;
+                          openExternalUrl(whatsappLink(bill.phone || '', text));
                         }}
                         className="hh-salesman-bill-btn p-2 rounded-lg border-2 cursor-pointer bg-emerald-600 text-white hover:bg-emerald-700 transition-colors inline-flex items-center justify-center"
                         style={{ borderColor: '#047857' }}
                         title="Share via WhatsApp"
-                        aria-label={`WhatsApp invoice ${bill.id}`}
+                        aria-label={`WhatsApp invoice ${docLabel}`}
                       >
                         <Share2 size={16} />
                       </button>

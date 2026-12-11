@@ -4,6 +4,7 @@ import {
   getCandidateModels,
   recognizeInvoiceWithGemini,
 } from "../../invoiceAi";
+import { authConfig } from "../../server-auth";
 import { reloadDiskCollections } from "../supabaseStore";
 
 export function registerSystemRoutes(
@@ -23,7 +24,22 @@ export function registerSystemRoutes(
     });
   });
 
-  app.post("/api/admin/reload-disk", (_req, res) => {
+  app.post("/api/admin/reload-disk", async (req, res) => {
+    if (authConfig().required) {
+      const who = (req as any).authUser || (await resolveAuth(req).catch(() => null));
+      if (!who) {
+        return res
+          .status(401)
+          .json({ ok: false, error: "Sign in required.", code: "AUTH_REQUIRED" });
+      }
+      if (who.r === "salesman") {
+        return res.status(403).json({
+          ok: false,
+          error: "Only the administrator can do this.",
+          code: "ADMIN_ONLY",
+        });
+      }
+    }
     try {
       const collections = reloadDiskCollections();
       res.json({ ok: true, keys: Object.keys(collections) });

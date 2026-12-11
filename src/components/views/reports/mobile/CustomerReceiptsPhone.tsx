@@ -6,6 +6,7 @@ import { money } from '../../../../utils/billing';
 import { todayISO } from '../../../../utils/dateLocal';
 import { MobileReportTopBar, useMobileReport } from './MobileReportContext';
 import { PhoneDownloadBar, PhoneFilterBottomSheet, rs } from './PhoneKit';
+import type { ExportColumnDef } from '../../../../utils/reportDownload';
 
 const fmtShort = (d: string) => {
   if (!d) return '—';
@@ -38,6 +39,10 @@ export interface CustomerReceiptsPhoneProps {
   onIncludeUnpaid: (v: boolean) => void;
   onExcel: () => Promise<void> | void;
   onPdf: () => Promise<void> | void;
+  columns?: ExportColumnDef[];
+  selectedColumns?: string[];
+  onSelectedColumnsChange?: (ids: string[]) => void;
+  matchColumnId?: (headerText: string, index: number) => string;
 }
 
 export const CustomerReceiptsPhone: React.FC<CustomerReceiptsPhoneProps> = ({
@@ -51,6 +56,10 @@ export const CustomerReceiptsPhone: React.FC<CustomerReceiptsPhoneProps> = ({
   onIncludeUnpaid,
   onExcel,
   onPdf,
+  columns,
+  selectedColumns,
+  onSelectedColumnsChange,
+  matchColumnId,
 }) => {
   const mobileCtx = useMobileReport();
   const [sortMode, setSortMode] = useState<SortMode>('received');
@@ -99,11 +108,15 @@ export const CustomerReceiptsPhone: React.FC<CustomerReceiptsPhoneProps> = ({
     pdfSections: [
       {
         title: 'Customer receipts',
-        header: ['Customer', 'Receipts', 'Received (Rs.)', 'Last receipt', 'Due remaining (Rs.)'],
-        rows: reg.customers.map((c) => [c.name, c.receipts, money(c.received), c.lastReceiptDate || '-', money(c.due)]),
-        rightAlign: [1, 2, 4],
+        header: ['Customer', 'Beat', 'Receipts', 'Received (Rs.)', 'Last receipt', 'Due remaining (Rs.)'],
+        rows: reg.customers.map((c) => [c.name, c.beatName, c.receipts, money(c.received), c.lastReceiptDate || '-', money(c.due)]),
+        rightAlign: [2, 3, 5],
       },
     ],
+    columns,
+    selectedColumns,
+    onSelectedColumnsChange,
+    matchColumnId,
   };
 
   return (
@@ -339,6 +352,9 @@ export const CustomerReceiptsPhone: React.FC<CustomerReceiptsPhoneProps> = ({
         onExcel={onExcel}
         onPdf={onPdf}
         disabled={reg.count === 0 && reg.customers.length === 0}
+        columns={columns}
+        selectedColumns={selectedColumns}
+        onSelectedColumnsChange={onSelectedColumnsChange}
       />
     </div>
   );

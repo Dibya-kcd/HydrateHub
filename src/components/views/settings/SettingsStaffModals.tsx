@@ -112,14 +112,15 @@ export const SettingsStaffModals: React.FC<SettingsStaffModalsProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                  Phone / Login Identifier *
+                  Mobile Number (10 digits) *
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
                   required
                   value={editStaffPhone}
                   onChange={(e) => setEditStaffPhone(e.target.value)}
-                  placeholder="10-digit mobile number or login"
+                  placeholder="10-digit mobile number"
                   className="w-full bg-neutral-50 border border-neutral-300 rounded-xl px-3.5 py-2 text-sm text-neutral-900 font-mono focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
                 />
               </div>

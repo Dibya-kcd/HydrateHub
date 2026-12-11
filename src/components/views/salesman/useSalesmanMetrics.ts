@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Bill, PaymentRecord, Product, Trip } from '../../../types';
+import { Bill, BillingSettings, PaymentRecord, Product, Trip } from '../../../types';
 import { makeSalesmanMatcher } from '../../../utils/salesmanMatch';
 import { isReversalRow, reversedPaymentIds } from '../../../utils/paymentReversal';
+import { formatBillNumber } from '../../../utils/invoiceCommon';
+import { billNetTotal } from '../../../utils/salesReturns';
 
 interface UseSalesmanMetricsArgs {
   trips: Trip[];
@@ -12,6 +14,7 @@ interface UseSalesmanMetricsArgs {
   currentUser: any;
   todayStr: string;
   selectedTripId: number | null;
+  billingSettings?: BillingSettings;
   getVehicleStock: (trip: Trip | null, productId: number) => { loaded: number; sold: number; available: number };
 }
 
@@ -24,6 +27,7 @@ export function useSalesmanMetrics({
   currentUser,
   todayStr,
   selectedTripId,
+  billingSettings,
   getVehicleStock,
 }: UseSalesmanMetricsArgs) {
   const userSalesmanId = currentUser?.role === 'salesman' ? currentUser.id : undefined;
@@ -161,10 +165,14 @@ export function useSalesmanMetrics({
     return { total, loaded, available, empty, totalLoadedCases, totalSoldCases, totalAvailableCases };
   }, [vehicleProducts]);
 
+  const activeBills = useMemo(() => {
+    return bills.filter((b) => b.status !== 'cancelled' && !(b as any).cancelled && !b.cancellation);
+  }, [bills]);
+
   const tripBills = useMemo(() => {
     if (!activeTrip) return [];
-    return bills.filter((b) => (b.tripId === activeTrip.id) || activeTrip.billIds.includes(b.id));
-  }, [bills, activeTrip]);
+    return activeBills.filter((b) => (b.tripId === activeTrip.id) || activeTrip.billIds.includes(b.id));
+  }, [activeBills, activeTrip]);
 
   // Money received on this trip's bills. Advance / credit adjustments are internal moves, not new money, and a
   // reversed receipt is cancelled, so neither counts. A bill with no payment row at all (legacy) falls back to amountPaid.
@@ -189,19 +197,19 @@ export function useSalesmanMetrics({
   }, [tripBills, payments]);
 
   const tripTotalBilled = useMemo(() => {
-    return tripBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+    return tripBills.reduce((sum, b) => sum + billNetTotal(b), 0);
   }, [tripBills]);
 
   const myBills = useMemo(() => {
     if (currentUser?.role === 'salesman') {
       const myTripIds = new Set(relevantTrips.map((t) => t.id));
-      return bills.filter((b) => {
+      return activeBills.filter((b) => {
         if (b.tripId && myTripIds.has(b.tripId)) return true;
         return matchesMe(b);
       });
     }
-    return bills;
-  }, [bills, currentUser, relevantTrips, matchesMe]);
+    return activeBills;
+  }, [activeBills, currentUser, relevantTrips, matchesMe]);
 
   const [myBillsScope, setMyBillsScope] = useState<'currentTrip' | 'allMyBills'>('currentTrip');
   const [myBillsSearch, setMyBillsSearch] = useState<string>('');
@@ -212,14 +220,22 @@ export function useSalesmanMetrics({
     if (!q) return base;
     return base.filter((b) => {
       const idStr = String(b.id);
+      const docNo = (b.docNo || '').toLowerCase();
+      const formattedNo = formatBillNumber(b, billingSettings).toLowerCase();
       const retailer = (b.retailer || '').toLowerCase();
       const phone = (b.phone || '').toLowerCase();
-      return idStr.includes(q) || retailer.includes(q) || phone.includes(q);
+      return (
+        idStr.includes(q) ||
+        docNo.includes(q) ||
+        formattedNo.includes(q) ||
+        retailer.includes(q) ||
+        phone.includes(q)
+      );
     });
-  }, [myBillsScope, tripBills, myBills, myBillsSearch]);
+  }, [myBillsScope, activeTrip, tripBills, myBills, myBillsSearch, billingSettings]);
 
   const myBillsTotalBilled = useMemo(() => {
-    return myBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+    return myBills.reduce((sum, b) => sum + billNetTotal(b), 0);
   }, [myBills]);
 
   const myBillsTotalPaid = useMemo(() => {
@@ -234,7 +250,7 @@ export function useSalesmanMetrics({
   }, [myBills, todayStr]);
 
   const todaySales = useMemo(() => {
-    return todayBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+    return todayBills.reduce((sum, b) => sum + billNetTotal(b), 0);
   }, [todayBills]);
 
   const todayDeliveredCrates = useMemo(() => {

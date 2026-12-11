@@ -22,6 +22,87 @@ export interface PdfSection {
   rightAlign?: number[];
 }
 
+export interface ExportColumnDef {
+  id: string;
+  label: string;
+  /** Cannot be unchecked (for example, party / customer / date identifier). */
+  required?: boolean;
+  /** Included by default (defaults to true). */
+  defaultSelected?: boolean;
+}
+
+/** Resolve valid selected column IDs while always retaining required columns. */
+export function normalizeSelectedColumns(
+  columns: ExportColumnDef[],
+  selectedIds?: string[] | null,
+): string[] {
+  if (!selectedIds || selectedIds.length === 0) {
+    return columns
+      .filter((c) => c.defaultSelected !== false || c.required)
+      .map((c) => c.id);
+  }
+  const wanted = new Set(selectedIds);
+  const resolved = columns
+    .filter((c) => c.required || wanted.has(c.id))
+    .map((c) => c.id);
+  return resolved.length > 0 ? resolved : columns.map((c) => c.id);
+}
+
+/** Filter a table's header/rows/total/rightAlign by keeping only selected column IDs in original order. */
+export function selectColumnsForTable<
+  T extends {
+    header: string[];
+    rows: (string | number)[][];
+    total?: (string | number)[];
+    rightAlign?: number[];
+  },
+>(table: T, columnIds: string[], selectedIds?: string[] | null): T {
+  if (!selectedIds || selectedIds.length === 0) return table;
+  const wanted = new Set(selectedIds);
+  const keepIndices: number[] = [];
+  for (let i = 0; i < table.header.length; i++) {
+    const id = columnIds[i];
+    if (!id || wanted.has(id)) keepIndices.push(i);
+  }
+  if (keepIndices.length === 0 || keepIndices.length === table.header.length) {
+    return table;
+  }
+  const remap = new Map<number, number>();
+  keepIndices.forEach((origIdx, newIdx) => remap.set(origIdx, newIdx));
+  return {
+    ...table,
+    header: keepIndices.map((i) => table.header[i]),
+    rows: table.rows.map((r) => keepIndices.map((i) => r[i] ?? "")),
+    ...(table.total
+      ? { total: keepIndices.map((i) => table.total![i] ?? "") }
+      : {}),
+    ...(table.rightAlign
+      ? {
+          rightAlign: table.rightAlign
+            .filter((i) => remap.has(i))
+            .map((i) => remap.get(i)!),
+        }
+      : {}),
+  };
+}
+
+/** Map column headers dynamically (useful when Excel & PDF share a single column picker). */
+export function selectMatchingColumns<
+  T extends {
+    header: string[];
+    rows: (string | number)[][];
+    total?: (string | number)[];
+    rightAlign?: number[];
+  },
+>(
+  table: T,
+  matchColumnId: (headerText: string, index: number) => string,
+  selectedIds?: string[] | null,
+): T {
+  const ids = table.header.map((h, i) => matchColumnId(h, i));
+  return selectColumnsForTable(table, ids, selectedIds);
+}
+
 const safeSheetName = (n: string) => n.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';
 
 export const fileStamp = (): string => todayISO();
@@ -85,20 +166,51 @@ export async function downloadPdf(opts: {
       doc.text(s.title, margin, y + 6);
       y += 12;
     }
+    const rightSet = new Set(s.rightAlign || []);
     const body = s.rows.map((r) => r.map((c) => String(c)));
     const foot = s.total ? [s.total.map((c) => String(c))] : undefined;
-    const align: Record<number, { halign: 'right' }> = {};
-    for (const i of s.rightAlign || []) align[i] = { halign: 'right' };
+    const colPadding = (colIdx: number) => {
+      const isRight = rightSet.has(colIdx);
+      const prevIsRight = colIdx > 0 && rightSet.has(colIdx - 1);
+      const nextIsLeft = colIdx + 1 < s.header.length && !rightSet.has(colIdx + 1);
+      return {
+        top: 4.5,
+        bottom: 4.5,
+        left: !isRight && prevIsRight ? 12 : isRight && colIdx > 0 && !prevIsRight ? 10 : 6,
+        right: isRight && nextIsLeft ? 12 : 6,
+      };
+    };
+    const columnStyles: Record<number, { halign: 'left' | 'right'; cellPadding: { top: number; bottom: number; left: number; right: number } }> = {};
+    for (let i = 0; i < s.header.length; i++) {
+      columnStyles[i] = {
+        halign: rightSet.has(i) ? 'right' : 'left',
+        cellPadding: colPadding(i),
+      };
+    }
+    const head = [
+      s.header.map((h, i) => ({
+        content: h,
+        styles: {
+          halign: rightSet.has(i) ? ('right' as const) : ('left' as const),
+          cellPadding: colPadding(i),
+        },
+      })),
+    ];
     autoTable(doc, {
       startY: y,
-      head: [s.header],
+      head,
       body,
       foot,
       margin: { left: margin, right: margin },
-      styles: { fontSize: 8.5, cellPadding: 3.5 },
-      headStyles: { fillColor: [13, 74, 58], textColor: 255 },
+      styles: { fontSize: 8.5, cellPadding: { top: 4.5, right: 6, bottom: 4.5, left: 6 }, valign: 'middle' },
+      headStyles: { fillColor: [13, 74, 58], textColor: 255, fontStyle: 'bold' },
       footStyles: { fillColor: [241, 245, 249], textColor: 20, fontStyle: 'bold' },
-      columnStyles: align,
+      columnStyles,
+      didParseCell: (data) => {
+        const colIdx = data.column.index;
+        data.cell.styles.halign = rightSet.has(colIdx) ? 'right' : 'left';
+        data.cell.styles.cellPadding = colPadding(colIdx);
+      },
       showFoot: 'lastPage',
     });
     y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 18;

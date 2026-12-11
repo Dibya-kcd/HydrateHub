@@ -10,6 +10,8 @@ export interface PaymentReceiptBalanceInfo {
   rawBalance: number;
   /** Optional explicit "as of" date (YYYY-MM-DD). */
   asOfDate?: string;
+  /** Canonical formatted document number of the linked bill (e.g. INV-653, NG-12). */
+  billDocNo?: string;
 }
 
 /** Standard PDF fonts only know Latin-1: swap symbols that would print as junk. */
@@ -101,7 +103,11 @@ export function buildPaymentReceiptRows(
   rows.push({
     k: 'kv',
     left: 'Against',
-    right: payment.billId ? `Invoice #${payment.billId}` : 'On account',
+    right: balanceInfo?.billDocNo
+      ? plain(balanceInfo.billDocNo)
+      : payment.billId
+        ? `Invoice #${payment.billId}`
+        : 'On account',
   });
   if (payment.referenceNote) {
     rows.push({ k: 'wrap', text: `Ref / Note: ${plain(payment.referenceNote)}`, small: true });
@@ -180,11 +186,17 @@ export function buildPaymentReceiptCaption(
   const receiptNo = formatPaymentId(payment.id);
   const modeLabel = formatPaymentModeLabel(payment.mode);
 
+  const billLabel = balanceInfo?.billDocNo
+    ? balanceInfo.billDocNo
+    : payment.billId
+      ? `INV-${payment.billId}`
+      : '';
+
   const lines: string[] = [
     orgName,
     `${isRefund ? 'Refund Receipt' : 'Payment Receipt'} ${receiptNo} · ${receiptDate}`,
     `Customer: ${payment.customerName || 'Customer'}`,
-    `${isRefund ? 'Refunded' : 'Paid'}: ₹${money(absAmount)} (${modeLabel})${payment.billId ? ` · INV-${payment.billId}` : ''}`,
+    `${isRefund ? 'Refunded' : 'Paid'}: ₹${money(absAmount)} (${modeLabel})${billLabel ? ` · ${billLabel}` : ''}`,
   ];
 
   if (balanceInfo !== undefined && Number.isFinite(balanceInfo.rawBalance)) {

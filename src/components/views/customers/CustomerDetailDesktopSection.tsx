@@ -20,7 +20,8 @@ import {
   Product,
 } from "../../../types";
 import { money } from "../../../utils/billing";
-import { formatBillNumber, isGstExcludedBill } from "../../../utils/invoiceCommon";
+import { formatBillNumber, formatBillRef, isGstExcludedBill } from "../../../utils/invoiceCommon";
+import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import {
   formatEntryDate,
   type LedgerEntryWithBalance,
@@ -32,6 +33,7 @@ export interface CustomerDetailDesktopSectionProps {
   customerNameMap: Map<string, string>;
   billingSettings: BillingSettings;
   products: Product[];
+  bills?: Bill[];
   ledger: any;
   creditLimit: number;
   openingBal: number;
@@ -39,8 +41,16 @@ export interface CustomerDetailDesktopSectionProps {
   rawBalance: number;
   isOverLimit: boolean;
   creditSummary: any;
+  statementWaText: string;
   statementWaUrl: string | null;
+  setWaPhonePrompt: React.Dispatch<React.SetStateAction<{ text: string; input: string } | null>>;
   entriesWithBalance: LedgerEntryWithBalance[];
+  showReversed: boolean;
+  setShowReversed: React.Dispatch<React.SetStateAction<boolean>>;
+  pairedReversedCount: number;
+  reversedOriginalIds: Set<string>;
+  mismatchedReversals: DateMismatchedReversal[];
+  onAlignReversalDates: (items: DateMismatchedReversal[]) => void;
   setSelectedCustomer: React.Dispatch<React.SetStateAction<ExistingCustomer | null>>;
   setShowRecordPayment: React.Dispatch<React.SetStateAction<boolean>>;
   setShowRefund: React.Dispatch<React.SetStateAction<boolean>>;
@@ -58,6 +68,7 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
   customerNameMap,
   billingSettings,
   products,
+  bills,
   ledger,
   creditLimit,
   openingBal,
@@ -65,8 +76,16 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
   rawBalance,
   isOverLimit,
   creditSummary,
+  statementWaText,
   statementWaUrl,
+  setWaPhonePrompt,
   entriesWithBalance,
+  showReversed,
+  setShowReversed,
+  pairedReversedCount,
+  reversedOriginalIds,
+  mismatchedReversals,
+  onAlignReversalDates,
   setSelectedCustomer,
   setShowRecordPayment,
   setShowRefund,
@@ -259,7 +278,7 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
           <CreditCard className="w-4 h-4" />
           Record payment
         </button>
-        {statementWaUrl && (
+        {statementWaUrl ? (
           <a
             href={statementWaUrl}
             target="_blank"
@@ -268,6 +287,14 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
           >
             <Share2 className="w-4 h-4 text-emerald-700" /> Share
           </a>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setWaPhonePrompt({ text: statementWaText, input: "" })}
+            className="px-4 py-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-100 cursor-pointer"
+          >
+            <Share2 className="w-4 h-4 text-emerald-700" /> Share
+          </button>
         )}
         <div className="flex gap-2">
           {c.phone && (
@@ -291,16 +318,49 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
 
       {/* Ledger */}
       <div className="bg-white rounded-2xl border border-black/5 shadow-sm overflow-hidden">
-        <div className="px-4 py-3 border-b border-black/5 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 border-b border-black/5 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
             <Receipt className="w-4 h-4 text-[var(--primary)]" />
             Customer ledger
           </h2>
-          <span className="text-xs text-slate-500">
-            {entriesWithBalance.length} entr
-            {entriesWithBalance.length === 1 ? "y" : "ies"}
-          </span>
+          <div className="flex items-center gap-2.5">
+            {pairedReversedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowReversed((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  showReversed
+                    ? "bg-slate-800 text-white border-slate-800"
+                    : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                {showReversed ? "Hide reversed" : `Show reversed (${pairedReversedCount})`}
+              </button>
+            )}
+            <span className="text-xs text-slate-500">
+              {entriesWithBalance.length} entr
+              {entriesWithBalance.length === 1 ? "y" : "ies"}
+            </span>
+          </div>
         </div>
+        {mismatchedReversals.length > 0 && (
+          <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+            <span>
+              {mismatchedReversals.length === 1
+                ? `A reversal is dated ${formatEntryDate(mismatchedReversals[0].reversalDate)} instead of ${formatEntryDate(mismatchedReversals[0].originalDate)} (making Today's collection negative).`
+                : `${mismatchedReversals.length} reversals are dated after their original receipts.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => onAlignReversalDates(mismatchedReversals)}
+              className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold cursor-pointer shrink-0"
+            >
+              {mismatchedReversals.length === 1
+                ? `Move to ${formatEntryDate(mismatchedReversals[0].originalDate)}`
+                : "Move to original dates"}
+            </button>
+          </div>
+        )}
 
         {entriesWithBalance.length === 0 ? (
           <div className="px-4 py-10 text-center">
@@ -459,19 +519,33 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
               // payment
               const p = entry.payment;
               const modeLabel = (p.mode || "cash").toUpperCase();
+              const isReversal = Boolean(p.reversalOf);
+              const isReversedOrig = Boolean(p.id && reversedOriginalIds.has(String(p.id)));
               return (
                 <li
                   key={entry.id}
-                  className="px-3 sm:px-4 py-3 flex gap-3 items-start group"
+                  className={`px-3 sm:px-4 py-3 flex gap-3 items-start group ${isReversal || isReversedOrig ? "bg-slate-50/70" : ""}`}
                 >
                   <div className="mt-0.5 hh-icon-badge hh-icon-badge--sm hh-icon-badge--green">
                     <CreditCard className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <span className="text-sm font-semibold text-slate-800">
-                        {p.isRefund ? "Refund paid" : "Payment"}
-                        {p.billId ? ` · Bill #${p.billId}` : ""}
+                      <span className="text-sm font-semibold text-slate-800 inline-flex items-center gap-1.5 flex-wrap">
+                        <span>
+                          {p.isRefund ? "Refund paid" : "Payment"}
+                          {p.billId ? ` · Bill ${formatBillRef(p.billId, bills ?? ledger?.bills, billingSettings)}` : ""}
+                        </span>
+                        {isReversal && (
+                          <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                            Reversal
+                          </span>
+                        )}
+                        {isReversedOrig && (
+                          <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">
+                            Reversed
+                          </span>
+                        )}
                       </span>
                       <span className={`text-sm font-bold tabular-nums ${entry.amount < 0 ? "text-rose-700" : "text-emerald-700"}`}>
                         {entry.amount < 0 ? "+" : "−"}₹{money(Math.abs(entry.amount))}
@@ -495,15 +569,16 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
                     </div>
                     {!entry.isLegacy && (
                       <div className="flex flex-wrap gap-1.5 mt-2">
-                        {!p.isRefund && (
+                        {!p.isRefund && !isReversedOrig && (
                         <button
                           type="button"
                           onClick={() => onRoutePaymentAction(p, "edit")}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] px-2 py-1 rounded-lg hover:bg-[var(--primary)]/10 cursor-pointer"
                         >
-                          <Edit2 className="w-3 h-3" /> Edit in Payments
+                          <Edit2 className="w-3 h-3" /> {isReversal ? "Edit date in Payments" : "Edit in Payments"}
                         </button>
                         )}
+                        {!isReversal && !isReversedOrig && (
                         <button
                           type="button"
                           onClick={() => onRoutePaymentAction(p, "delete")}
@@ -511,6 +586,7 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
                         >
                           <Trash2 className="w-3 h-3" /> Delete in Payments
                         </button>
+                        )}
                       </div>
                     )}
                     {entry.isLegacy && (

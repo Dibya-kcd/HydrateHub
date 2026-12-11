@@ -174,7 +174,7 @@ export const BillingHistoryToolbar: React.FC<BillingHistoryToolbarProps> = ({
           </div>
 
           {/* 2. Quick Date/Status & Grouping Filter Chips */}
-          <div className="rt-chips !px-0 !py-0" role="group" aria-label="Filter and group sales history">
+          <div className="rt-chips !px-0 !py-0 !pr-2" role="group" aria-label="Filter and group sales history">
             <button
               type="button"
               aria-pressed={dateWindow === 'today'}

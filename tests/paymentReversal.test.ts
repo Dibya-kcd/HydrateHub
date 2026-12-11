@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import {
   applyBillEditPaymentPlan,
   buildPaymentReversal,
+  findCancelledReversalPairIds,
+  findDateMismatchedReversals,
   paymentReversalBlocker,
   planBillEditPayments,
   reversedPaymentIds,
   validatePaymentEdit,
 } from "../src/utils/paymentReversal";
+import { computeCustomerDetailLedger } from "../src/components/views/customers/useCustomerDetailLedger";
 import { billPaymentGaps, sumCustomerRecordedPaid } from "../src/utils/paymentAllocation";
 import { calcReconcilePaymentsFromBills, calcCustomerCreditSummary } from "../src/context/ledgerPaymentCalculations";
 import { summarizeCollections } from "../src/utils/collectionSummary";
@@ -387,4 +390,187 @@ test("validatePaymentEdit rejects invalid or already-reversed edits before any r
   assert.deepEqual(vModeChange, { ok: true, kind: "replace", cleanCustomer: "Sharma Store", newAmount: 600 });
 });
 
+test("buildPaymentReversal with explicit reversalDate keeps later days at zero collection", () => {
+  const activePay = pay({
+    id: "pay_active",
+    billId: 666,
+    customerName: "Pruseth , Laida",
+    paymentDate: "2026-12-06",
+    amount: 960,
+    mode: "cash",
+    createdAt: "2026-12-06T10:00:00.000Z",
+  });
+  const dupPay = pay({
+    id: "pay_dup",
+    billId: 666,
+    customerName: "Pruseth , Laida",
+    paymentDate: "2026-12-06",
+    amount: 960,
+    mode: "cash",
+    referenceNote: "Initial payment on INV-653",
+    createdAt: "2026-12-06T10:05:00.000Z",
+  });
+  const bill653 = {
+    id: 666,
+    invoiceNo: "INV-653",
+    retailer: "Pruseth , Laida",
+    phone: "",
+    date: "2026-12-06",
+    total: 960,
+    subtotal: 960,
+    amountPaid: 960,
+    paymentMode: "cash" as const,
+    items: [],
+    returns: [],
+  } as unknown as Bill;
+
+  const rev = buildPaymentReversal(dupPay, {
+    id: "pay_rev_dup",
+    nowIso: "2026-12-08T14:00:00.000Z",
+    today: "2026-12-08",
+    reversalDate: "2026-12-06",
+    by: "Admin",
+    reason: "Duplicate receipt",
+  });
+
+  assert.equal(rev.paymentDate, "2026-12-06");
+  const allPays = [activePay, dupPay, rev];
+  assert.equal(
+    summarizeCollections({ bills: [bill653], payments: allPays, inPeriod: (d) => d === "2026-12-08" }).total,
+    0,
+  );
+  assert.equal(
+    summarizeCollections({ bills: [bill653], payments: allPays, inPeriod: (d) => d === "2026-12-06" }).total,
+    960,
+  );
+});
+
+test("validatePaymentEdit supports reversal_date_only updates while blocking amount/mode/bill/customer changes on reversals", () => {
+  const orig = pay({
+    id: "pay_dup",
+    billId: 666,
+    customerName: "Pruseth , Laida",
+    paymentDate: "2026-12-06",
+    amount: 960,
+    mode: "cash",
+  });
+  const revOnDec08 = buildPaymentReversal(orig, {
+    id: "pay_rev_dup",
+    nowIso: "2026-12-08T14:00:00.000Z",
+    today: "2026-12-08",
+    by: "Admin",
+    reason: "Duplicate",
+  });
+
+  // Moving 2026-12-08 -> 2026-12-06 is allowed
+  const vDate = validatePaymentEdit({ ...revOnDec08, paymentDate: "2026-12-06" }, [orig, revOnDec08]);
+  assert.deepEqual(vDate, {
+    ok: true,
+    kind: "reversal_date_only",
+    cleanCustomer: "Pruseth , Laida",
+    newAmount: -960,
+  });
+
+  // No-op is rejected
+  assert.equal(validatePaymentEdit({ ...revOnDec08 }, [orig, revOnDec08]).ok, false);
+
+  // Changing amount, mode, billId, or customerName is rejected
+  assert.equal(validatePaymentEdit({ ...revOnDec08, paymentDate: "2026-12-06", amount: -500 }, [orig, revOnDec08]).ok, false);
+  assert.equal(validatePaymentEdit({ ...revOnDec08, paymentDate: "2026-12-06", mode: "upi" }, [orig, revOnDec08]).ok, false);
+  assert.equal(validatePaymentEdit({ ...revOnDec08, paymentDate: "2026-12-06", billId: 999 }, [orig, revOnDec08]).ok, false);
+  assert.equal(validatePaymentEdit({ ...revOnDec08, paymentDate: "2026-12-06", customerName: "Other" }, [orig, revOnDec08]).ok, false);
+});
+
+test("findDateMismatchedReversals, findCancelledReversalPairIds, and computeCustomerDetailLedger clean up Pruseth ledger clutter", () => {
+  const activePay = pay({
+    id: "pay_active",
+    billId: 666,
+    customerName: "Pruseth , Laida",
+    paymentDate: "2026-12-06",
+    amount: 960,
+    mode: "cash",
+  });
+  const dupPay = pay({
+    id: "pay_dup",
+    billId: 666,
+    customerName: "Pruseth , Laida",
+    paymentDate: "2026-12-06",
+    amount: 960,
+    mode: "cash",
+    referenceNote: "Initial payment on INV-653",
+  });
+  const revOnDec08 = buildPaymentReversal(dupPay, {
+    id: "pay_rev_dup",
+    nowIso: "2026-12-08T14:00:00.000Z",
+    today: "2026-12-08",
+    by: "Admin",
+    reason: "Duplicate",
+  });
+  const bill653 = {
+    id: 666,
+    invoiceNo: "INV-653",
+    retailer: "Pruseth , Laida",
+    phone: "",
+    date: "2026-12-06",
+    total: 960,
+    subtotal: 960,
+    amountPaid: 960,
+    paymentMode: "cash" as const,
+    items: [],
+    returns: [],
+  } as unknown as Bill;
+
+  // Before fixing date: mismatch detected on 2026-12-08 vs 2026-12-06
+  const mismatchesBefore = findDateMismatchedReversals([activePay, dupPay, revOnDec08]);
+  assert.equal(mismatchesBefore.length, 1);
+  assert.equal(mismatchesBefore[0].originalDate, "2026-12-06");
+  assert.equal(mismatchesBefore[0].reversalDate, "2026-12-08");
+
+  // After moving reversal to 2026-12-06: zero mismatches
+  const revFixed = { ...revOnDec08, paymentDate: "2026-12-06" };
+  const fixedPayments = [activePay, dupPay, revFixed];
+  assert.equal(findDateMismatchedReversals(fixedPayments).length, 0);
+
+  // Pair detection identifies dupPay + revFixed cleanly
+  const pairs = findCancelledReversalPairIds(fixedPayments);
+  assert.equal(pairs.pairCount, 1);
+  assert.ok(pairs.pairedIds.has("pay_dup"));
+  assert.ok(pairs.pairedIds.has("pay_rev_dup"));
+  assert.ok(!pairs.pairedIds.has("pay_active"));
+
+  const ledgerStub = (showReversed: boolean) =>
+    computeCustomerDetailLedger({
+      customer: { id: "cust_p", name: "Pruseth , Laida", phone: "" },
+      language: "en",
+      customerNameMap: new Map(),
+      customerTypeById: new Map(),
+      customerTypeByName: new Map(),
+      ledgerFilter: "all",
+      showReversed,
+      getCustomerLedger: () => ({
+        customer: { id: "cust_p", name: "Pruseth , Laida", phone: "" },
+        openingBalance: 2400,
+        bills: [bill653],
+        payments: fixedPayments,
+        totalBilled: 960,
+        totalReturns: 0,
+        totalPaid: 960,
+        balanceDue: 2400,
+        rawBalance: 2400,
+        isOverLimit: false,
+      }),
+      getCustomerCreditSummary: () => ({ advance: 0, unpaidDue: 2400, refundable: 0 }),
+    });
+
+  // Default view (showReversed: false) collapses the 2 cancelled entries -> clean 1 bill + 1 payment
+  const cleanLedger = ledgerStub(false);
+  assert.equal(cleanLedger.pairedReversedCount, 2);
+  assert.equal(cleanLedger.entriesWithBalance.length, 3); // opening + bill653 + activePay
+  assert.equal(cleanLedger.entriesWithBalance[cleanLedger.entriesWithBalance.length - 1].runningBalance, 2400);
+
+  // Expanded view (showReversed: true) keeps all 4 entries and preserves final balance
+  const fullLedger = ledgerStub(true);
+  assert.equal(fullLedger.entriesWithBalance.length, 5); // opening + bill653 + activePay + dupPay + revFixed
+  assert.equal(fullLedger.entriesWithBalance[fullLedger.entriesWithBalance.length - 1].runningBalance, 2400);
+});
 

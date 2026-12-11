@@ -6,9 +6,16 @@ import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useLanguage } from '../../../i18n/LanguageContext';
 import { money } from '../../../utils/billing';
 import { buildDaySummary } from '../../../utils/beatReports';
-import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownload';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectColumnsForTable,
+  type ExportColumnDef,
+} from '../../../utils/reportDownload';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
-import { rsShort } from '../reports/mobile/PhoneKit';
+import { PhoneDownloadBar, rsShort } from '../reports/mobile/PhoneKit';
 import { fmtDay, fmtRs, fmtShort, MODE_LABEL, ShowMore } from './reportUi';
 import {
   ReportBreakdownLine,
@@ -32,6 +39,18 @@ interface Props {
 const STATUS_TEXT = { up: 'Due increased', down: 'Dues recovered', even: 'Balanced' } as const;
 const PAGE = 31;
 
+const DAYWISE_COLUMNS: ExportColumnDef[] = [
+  { id: 'date', label: 'Date', required: true },
+  { id: 'bills', label: 'Bills' },
+  { id: 'sales', label: 'Sales (Rs.)' },
+  { id: 'receipts', label: 'Receipts' },
+  { id: 'received', label: 'Collected (Rs.)' },
+  { id: 'cash', label: 'Cash (Rs.)' },
+  { id: 'other', label: 'Other / UPI (Rs.)' },
+  { id: 'dueChange', label: 'Due change (Rs.)' },
+  { id: 'status', label: 'Status' },
+];
+
 /** Day-wise sales, collection and status. Tap a day to see the receipts behind it. */
 export const DayWiseReport: React.FC<Props> = ({ periodLabel, inPeriod }) => {
   const isPhone = useIsMobile(1023);
@@ -41,6 +60,8 @@ export const DayWiseReport: React.FC<Props> = ({ periodLabel, inPeriod }) => {
   const [beat, setBeat] = useState('all');
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());
   const [visible, setVisible] = useState(PAGE);
+  const [selectedCols, setSelectedCols] = useState<string[]>(() => DAYWISE_COLUMNS.map((c) => c.id));
+  const activeColIds = useMemo(() => normalizeSelectedColumns(DAYWISE_COLUMNS, selectedCols), [selectedCols]);
 
   const { days, totals } = useMemo(
     () =>
@@ -61,12 +82,16 @@ export const DayWiseReport: React.FC<Props> = ({ periodLabel, inPeriod }) => {
 
   const exportExcel = () =>
     downloadXlsx(`day-wise-collection-${fileStamp()}.xlsx`, [
-      {
-        name: 'Day-wise summary',
-        header: ['Date', 'Bills', 'Sales', 'Receipts', 'Collected', 'Cash', 'UPI / bank / other', 'Due change', 'Status'],
-        rows: days.map((d) => [d.date, d.bills, d.sales, d.receipts, d.received, d.cash, d.other, d.dueChange, STATUS_TEXT[d.status]]),
-        total: ['Total', totals.bills, totals.sales, totals.receipts, totals.received, totals.cash, totals.other, totals.dueChange, ''],
-      },
+      selectColumnsForTable(
+        {
+          name: 'Day-wise summary',
+          header: ['Date', 'Bills', 'Sales', 'Receipts', 'Collected', 'Cash', 'UPI / bank / other', 'Due change', 'Status'],
+          rows: days.map((d) => [d.date, d.bills, d.sales, d.receipts, d.received, d.cash, d.other, d.dueChange, STATUS_TEXT[d.status]]),
+          total: ['Total', totals.bills, totals.sales, totals.receipts, totals.received, totals.cash, totals.other, totals.dueChange, ''],
+        },
+        ['date', 'bills', 'sales', 'receipts', 'received', 'cash', 'other', 'dueChange', 'status'],
+        activeColIds,
+      ),
       {
         name: 'Receipts by day',
         header: ['Date', 'Receipt no', 'Customer', 'Beat', 'Mode', 'Amount received', 'Invoice', 'Reference'],
@@ -75,21 +100,25 @@ export const DayWiseReport: React.FC<Props> = ({ periodLabel, inPeriod }) => {
       },
     ]);
 
-  const exportPdf = () =>
-    downloadPdf({
+  const exportPdf = () => {
+    const section = selectColumnsForTable(
+      {
+        header: ['Date', 'Bills', 'Sales (Rs.)', 'Receipts', 'Collected (Rs.)', 'Cash (Rs.)', 'Other (Rs.)', 'Due change (Rs.)', 'Status'],
+        rows: days.map((d) => [d.date, d.bills, money(d.sales), d.receipts, money(d.received), money(d.cash), money(d.other), money(d.dueChange), STATUS_TEXT[d.status]]),
+        total: ['Total', totals.bills, money(totals.sales), totals.receipts, money(totals.received), money(totals.cash), money(totals.other), money(totals.dueChange), ''],
+        rightAlign: [1, 2, 3, 4, 5, 6, 7],
+      },
+      ['date', 'bills', 'sales', 'receipts', 'received', 'cash', 'other', 'dueChange', 'status'],
+      activeColIds,
+    );
+    return downloadPdf({
       filename: `day-wise-collection-${fileStamp()}.pdf`,
       title: 'Day-wise sales, collection & status',
       subtitle: [shop, `Period: ${periodLabel}`, `Beat: ${beatLabel}`, 'Due change = sales minus money collected that day'],
-      landscape: true,
-      sections: [
-        {
-          header: ['Date', 'Bills', 'Sales (Rs.)', 'Receipts', 'Collected (Rs.)', 'Cash (Rs.)', 'Other (Rs.)', 'Due change (Rs.)', 'Status'],
-          rows: days.map((d) => [d.date, d.bills, money(d.sales), d.receipts, money(d.received), money(d.cash), money(d.other), money(d.dueChange), STATUS_TEXT[d.status]]),
-          total: ['Total', totals.bills, money(totals.sales), totals.receipts, money(totals.received), money(totals.cash), money(totals.other), money(totals.dueChange), ''],
-          rightAlign: [1, 2, 3, 4, 5, 6, 7],
-        },
-      ],
+      landscape: section.header.length > 5,
+      sections: [section],
     });
+  };
 
   const isFiltered = beat !== 'all';
   const beatOptions = [
@@ -238,27 +267,14 @@ export const DayWiseReport: React.FC<Props> = ({ periodLabel, inPeriod }) => {
 
         <ShowMore shown={visible} total={days.length} onMore={() => setVisible((v) => v + PAGE)} />
 
-        <div className="h-20" aria-hidden="true" />
-        <div className="rt-dlbar">
-          <div className="rt-dlbar__grid">
-            <button
-              type="button"
-              disabled={days.length === 0}
-              onClick={exportExcel}
-              className="rt-btn-outline rt-btn-outline--primary w-full"
-            >
-              {t('pay.excel')}
-            </button>
-            <button
-              type="button"
-              disabled={days.length === 0}
-              onClick={exportPdf}
-              className="rt-btn w-full"
-            >
-              {t('pay.pdf')}
-            </button>
-          </div>
-        </div>
+        <PhoneDownloadBar
+          onExcel={exportExcel}
+          onPdf={exportPdf}
+          disabled={days.length === 0}
+          columns={DAYWISE_COLUMNS}
+          selectedColumns={activeColIds}
+          onSelectedColumnsChange={setSelectedCols}
+        />
       </div>
     );
   }
@@ -268,7 +284,17 @@ export const DayWiseReport: React.FC<Props> = ({ periodLabel, inPeriod }) => {
       <ReportTitleBar
         title="Day-wise collection & sales"
         sub={`${periodLabel} · sales, money collected and what it did to the due`}
-        actions={<ReportDownloadButtons onExcel={exportExcel} onPdf={exportPdf} disabled={days.length === 0} reportTitle="Day-wise collection and sales" />}
+        actions={
+          <ReportDownloadButtons
+            onExcel={exportExcel}
+            onPdf={exportPdf}
+            disabled={days.length === 0}
+            reportTitle="Day-wise collection and sales"
+            columns={DAYWISE_COLUMNS}
+            selectedColumns={activeColIds}
+            onSelectedColumnsChange={setSelectedCols}
+          />
+        }
       />
 
       <ReportStatGrid>

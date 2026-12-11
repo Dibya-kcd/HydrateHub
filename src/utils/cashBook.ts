@@ -14,6 +14,7 @@ import type {
   Trip,
 } from '../types';
 import { totalDueOf } from './dueSummary';
+import { formatBillRef } from './invoiceCommon';
 import { isAdvanceAdjustmentRow, isRefundRow, signedPaymentAmount } from './paymentAllocation';
 import { isReversalRow, reversedPaymentIds } from './paymentReversal';
 import { billNetTotal } from './salesReturns';
@@ -333,7 +334,7 @@ export function summarizeCashAndInvestment(
           id: `cust_cash_${p.id}`,
           date: pDate,
           label: `${p.customerName} (Cash)`,
-          sublabel: p.billId ? `Inv #${p.billId}` : p.isAdvance ? 'Advance' : p.referenceNote,
+          sublabel: p.billId ? formatBillRef(p.billId, bills) : p.isAdvance ? 'Advance' : p.referenceNote,
           account: 'cash',
           amount: round2(signedAmt),
           category: 'customer_office_cash',
@@ -348,7 +349,7 @@ export function summarizeCashAndInvestment(
           id: `cust_bank_${p.id}`,
           date: pDate,
           label: `${p.customerName} (${mode.toUpperCase()})`,
-          sublabel: p.billId ? `Inv #${p.billId}` : p.isAdvance ? 'Advance' : p.referenceNote,
+          sublabel: p.billId ? formatBillRef(p.billId, bills) : p.isAdvance ? 'Advance' : p.referenceNote,
           account: 'bank',
           amount: round2(signedAmt),
           category: 'customer_bank',

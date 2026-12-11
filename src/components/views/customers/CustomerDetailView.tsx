@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { MessageCircle } from "lucide-react";
 import {
   Bill,
   BillingSettings,
@@ -9,6 +11,8 @@ import {
   Product,
 } from "../../../types";
 import { money } from "../../../utils/billing";
+import { openExternalUrl } from "../../../utils/openExternalUrl";
+import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import { normCustName } from "../../../context/ledgerHelpers";
 import { nameFromMap } from "../../../hooks/useAutoOdiaName";
 import { ConfirmModal } from "../../ui";
@@ -70,6 +74,7 @@ export interface CustomerDetailViewProps {
     billId?: number,
     customerId?: string,
   ) => boolean;
+  updatePayment?: (updated: PaymentRecord, reason?: string) => boolean;
   deleteCustomer: (id: string, comment?: string, opts?: { removePayments?: boolean }) => void;
 }
 
@@ -111,8 +116,14 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
   applyAdvanceToInvoices,
   recordCustomerRefund,
   recordCustomerPayment,
+  updatePayment,
   deleteCustomer,
 }) => {
+  const [showReversed, setShowReversed] = useState(false);
+  useEffect(() => {
+    setShowReversed(false);
+  }, [c.id, c.name]);
+
   const {
     ledger,
     creditLimit,
@@ -121,6 +132,9 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
     rawBalance,
     isOverLimit,
     entriesWithBalance,
+    pairedReversedCount,
+    reversedOriginalIds,
+    mismatchedReversals,
     statementWaText,
     statementWaUrl,
     customerTypeLabel,
@@ -136,9 +150,20 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
     customerTypeByName,
     orgProfile,
     ledgerFilter,
+    showReversed,
     getCustomerLedger,
     getCustomerCreditSummary,
   });
+
+  const handleAlignReversalDates = (items: DateMismatchedReversal[]) => {
+    if (!updatePayment) return;
+    for (const item of items) {
+      updatePayment(
+        { ...item.reversal, paymentDate: item.originalDate },
+        `Aligned reversal date to original receipt (${item.originalDate})`,
+      );
+    }
+  };
 
   return (
     <div id="view-customers" className="hh-view w-full min-w-0 pb-24">
@@ -149,6 +174,7 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           t={t}
           customerNameMap={customerNameMap}
           billingSettings={billingSettings}
+          bills={bills}
           ledger={ledger}
           creditLimit={creditLimit}
           openingBal={openingBal}
@@ -162,13 +188,18 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           statementWaText={statementWaText}
           statementWaUrl={statementWaUrl}
           phoneLedgerEntries={phoneLedgerEntries}
+          showReversed={showReversed}
+          setShowReversed={setShowReversed}
+          pairedReversedCount={pairedReversedCount}
+          reversedOriginalIds={reversedOriginalIds}
+          mismatchedReversals={mismatchedReversals}
+          onAlignReversalDates={handleAlignReversalDates}
           phoneDetailTab={phoneDetailTab}
           setPhoneDetailTab={setPhoneDetailTab}
           ledgerFilter={ledgerFilter}
           setLedgerFilter={setLedgerFilter}
           expandedLedgerEntryId={expandedLedgerEntryId}
           setExpandedLedgerEntryId={setExpandedLedgerEntryId}
-          waPhonePrompt={waPhonePrompt}
           setWaPhonePrompt={setWaPhonePrompt}
           setShowRecordPayment={setShowRecordPayment}
           setShowRefund={setShowRefund}
@@ -187,6 +218,7 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           customerNameMap={customerNameMap}
           billingSettings={billingSettings}
           products={products}
+          bills={bills}
           ledger={ledger}
           creditLimit={creditLimit}
           openingBal={openingBal}
@@ -194,8 +226,16 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           rawBalance={rawBalance}
           isOverLimit={isOverLimit}
           creditSummary={creditSummary}
+          statementWaText={statementWaText}
           statementWaUrl={statementWaUrl}
+          setWaPhonePrompt={setWaPhonePrompt}
           entriesWithBalance={entriesWithBalance}
+          showReversed={showReversed}
+          setShowReversed={setShowReversed}
+          pairedReversedCount={pairedReversedCount}
+          reversedOriginalIds={reversedOriginalIds}
+          mismatchedReversals={mismatchedReversals}
+          onAlignReversalDates={handleAlignReversalDates}
           setSelectedCustomer={setSelectedCustomer}
           setShowRecordPayment={setShowRecordPayment}
           setShowRefund={setShowRefund}
@@ -274,6 +314,70 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           }}
         />
       )}
+      {/* WhatsApp missing phone prompt (mobile + desktop) */}
+      {waPhonePrompt &&
+        createPortal(
+          <div
+            data-esc-close
+            className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setWaPhonePrompt(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("parties.whatsappReminder")}
+          >
+            <div
+              className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 text-slate-900"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />
+              <div className="text-base font-extrabold text-slate-900">
+                {t("parties.whatsappReminder")}
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {t("parties.phoneLabel")}
+                </span>
+                <input
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                  type="tel"
+                  inputMode="tel"
+                  placeholder="98765 43210"
+                  value={waPhonePrompt.input}
+                  onChange={(e) =>
+                    setWaPhonePrompt((prev) =>
+                      prev ? { ...prev, input: e.target.value } : null,
+                    )
+                  }
+                  autoFocus
+                />
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWaPhonePrompt(null)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {t("common.cancel") || "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  disabled={waPhonePrompt.input.replace(/\D/g, "").length < 10}
+                  onClick={() => {
+                    const digits = waPhonePrompt.input.replace(/\D/g, "");
+                    const dest = digits.length === 10 ? `91${digits}` : digits;
+                    const url = `https://wa.me/${dest}?text=${encodeURIComponent(waPhonePrompt.text)}`;
+                    openExternalUrl(url);
+                    setWaPhonePrompt(null);
+                  }}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <MessageCircle size={16} /> {t("parties.whatsappReminder")}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

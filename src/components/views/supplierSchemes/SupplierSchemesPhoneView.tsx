@@ -840,7 +840,7 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
                       type="button"
                       aria-pressed={form.schemeType === 'free_goods'}
                       onClick={() => setForm((f) => ({ ...f, schemeType: 'free_goods' }))}
-                      className="hh-set-seg2__btn text-[12px]"
+                      className="hh-set-seg2__btn !text-[12px] !px-2 whitespace-nowrap"
                       style={{ minHeight: '38px' }}
                     >
                       Type A · Free goods
@@ -849,7 +849,7 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
                       type="button"
                       aria-pressed={form.schemeType === 'pending_credit'}
                       onClick={() => setForm((f) => ({ ...f, schemeType: 'pending_credit' }))}
-                      className="hh-set-seg2__btn text-[12px]"
+                      className="hh-set-seg2__btn !text-[12px] !px-2 whitespace-nowrap"
                       style={{ minHeight: '38px' }}
                     >
                       Type B · Pending CN

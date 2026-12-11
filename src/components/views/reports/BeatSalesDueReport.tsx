@@ -5,7 +5,14 @@ import { useBeats } from '../../../hooks/useBeats';
 import { money } from '../../../utils/billing';
 import { todayISO } from '../../../utils/dateLocal';
 import { buildBeatSummary, NO_BEAT, OVERDUE_AFTER_DAYS } from '../../../utils/beatReports';
-import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownload';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectColumnsForTable,
+  type ExportColumnDef,
+} from '../../../utils/reportDownload';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
 import { BeatSalesDuePhone } from './mobile/BeatSalesDuePhone';
 
@@ -16,6 +23,29 @@ export interface BeatSalesDueReportProps {
 
 const card = 'rounded-2xl border border-black/10 bg-white';
 
+const BEAT_COLUMNS: ExportColumnDef[] = [
+  { id: 'beat', label: 'Beat / Customer', required: true },
+  { id: 'customers', label: 'Customers' },
+  { id: 'bills', label: 'Bills' },
+  { id: 'sales', label: 'Sales (Rs.)' },
+  { id: 'received', label: 'Received (Rs.)' },
+  { id: 'due', label: 'Due remaining (Rs.)' },
+  { id: 'overdue', label: 'Overdue (Rs.)' },
+  { id: 'advance', label: 'Advance held (Excel)' },
+];
+
+const BEAT_COL_BY_HEADER = (h: string): string => {
+  const s = h.toLowerCase();
+  if (s === 'beat' || s === 'customer') return 'beat';
+  if (s.includes('customer')) return 'customers';
+  if (s.includes('bill')) return 'bills';
+  if (s.includes('sale')) return 'sales';
+  if (s.includes('received')) return 'received';
+  if (s.includes('overdue')) return 'overdue';
+  if (s.includes('advance')) return 'advance';
+  return 'due';
+};
+
 /**
  * Beat-wise sales and payment due. One card per beat: sales in the period, money received in the period and
  * the due that is still remaining today. Tap a beat to see its customers (who to collect from).
@@ -24,6 +54,8 @@ export const BeatSalesDueReport: React.FC<BeatSalesDueReportProps> = ({ periodLa
   const { bills, payments, customers, existingCustomers, orgProfile } = useLedger();
   const { beats } = useBeats();
   const [open, setOpen] = useState<string | null>(null);
+  const [selectedCols, setSelectedCols] = useState<string[]>(() => BEAT_COLUMNS.map((c) => c.id));
+  const activeColIds = useMemo(() => normalizeSelectedColumns(BEAT_COLUMNS, selectedCols), [selectedCols]);
 
   const summary = useMemo(
     () =>
@@ -43,26 +75,30 @@ export const BeatSalesDueReport: React.FC<BeatSalesDueReportProps> = ({ periodLa
 
   const exportExcel = () =>
     downloadXlsx(`beat-wise-sales-due-${fileStamp()}.xlsx`, [
-      {
-        name: 'Beat summary',
-        header: ['Beat', 'Customers', 'Bills', 'Sales', 'Received', 'Due remaining', `Overdue (>${OVERDUE_AFTER_DAYS} days)`, 'Advance held'],
-        rows: rows.map((r) => [r.beatName, r.customers, r.bills, r.sales, r.received, r.due, r.overdue, r.advance]),
-        total: ['Total', totals.customers, totals.bills, totals.sales, totals.received, totals.due, totals.overdue, totals.advance],
-      },
-      {
-        name: 'Customers by beat',
-        header: ['Beat', 'Customer', 'Bills', 'Sales', 'Received', 'Due remaining', 'Advance held'],
-        rows: rows.flatMap((r) => r.customerRows.map((c) => [r.beatName, c.name, c.bills, c.sales, c.received, c.due, c.advance])),
-      },
+      selectColumnsForTable(
+        {
+          name: 'Beat summary',
+          header: ['Beat', 'Customers', 'Bills', 'Sales', 'Received', 'Due remaining', `Overdue (>${OVERDUE_AFTER_DAYS} days)`, 'Advance held'],
+          rows: rows.map((r) => [r.beatName, r.customers, r.bills, r.sales, r.received, r.due, r.overdue, r.advance]),
+          total: ['Total', totals.customers, totals.bills, totals.sales, totals.received, totals.due, totals.overdue, totals.advance],
+        },
+        ['beat', 'customers', 'bills', 'sales', 'received', 'due', 'overdue', 'advance'],
+        activeColIds,
+      ),
+      selectColumnsForTable(
+        {
+          name: 'Customers by beat',
+          header: ['Beat', 'Customer', 'Bills', 'Sales', 'Received', 'Due remaining', 'Advance held'],
+          rows: rows.flatMap((r) => r.customerRows.map((c) => [r.beatName, c.name, c.bills, c.sales, c.received, c.due, c.advance])),
+        },
+        ['beat', 'beat', 'bills', 'sales', 'received', 'due', 'advance'],
+        activeColIds,
+      ),
     ]);
 
-  const exportPdf = () =>
-    downloadPdf({
-      filename: `beat-wise-sales-due-${fileStamp()}.pdf`,
-      title: 'Beat-wise sales & due',
-      subtitle: [shop, `Sales and received: ${periodLabel}`, `Due remaining: as on ${todayISO()}`],
-      landscape: true,
-      sections: [
+  const exportPdf = () => {
+    const sections = [
+      selectColumnsForTable(
         {
           title: 'Summary by beat',
           header: ['Beat', 'Customers', 'Bills', 'Sales (Rs.)', 'Received (Rs.)', 'Due remaining (Rs.)', `Overdue >${OVERDUE_AFTER_DAYS}d (Rs.)`],
@@ -70,17 +106,33 @@ export const BeatSalesDueReport: React.FC<BeatSalesDueReportProps> = ({ periodLa
           total: ['Total', totals.customers, totals.bills, money(totals.sales), money(totals.received), money(totals.due), money(totals.overdue)],
           rightAlign: [1, 2, 3, 4, 5, 6],
         },
-        ...rows
-          .filter((r) => r.customerRows.length > 0)
-          .map((r) => ({
-            title: `${r.beatName} - customers`,
-            header: ['Customer', 'Bills', 'Sales (Rs.)', 'Received (Rs.)', 'Due remaining (Rs.)'],
-            rows: r.customerRows.map((c) => [c.name, c.bills, money(c.sales), money(c.received), money(c.due)]),
-            total: ['Beat total', r.bills, money(r.sales), money(r.received), money(r.due)],
-            rightAlign: [1, 2, 3, 4],
-          })),
-      ],
+        ['beat', 'customers', 'bills', 'sales', 'received', 'due', 'overdue'],
+        activeColIds,
+      ),
+      ...rows
+        .filter((r) => r.customerRows.length > 0)
+        .map((r) =>
+          selectColumnsForTable(
+            {
+              title: `${r.beatName} - customers`,
+              header: ['Customer', 'Bills', 'Sales (Rs.)', 'Received (Rs.)', 'Due remaining (Rs.)'],
+              rows: r.customerRows.map((c) => [c.name, c.bills, money(c.sales), money(c.received), money(c.due)]),
+              total: ['Beat total', r.bills, money(r.sales), money(r.received), money(r.due)],
+              rightAlign: [1, 2, 3, 4],
+            },
+            ['beat', 'bills', 'sales', 'received', 'due'],
+            activeColIds,
+          ),
+        ),
+    ];
+    return downloadPdf({
+      filename: `beat-wise-sales-due-${fileStamp()}.pdf`,
+      title: 'Beat-wise sales & due',
+      subtitle: [shop, `Sales and received: ${periodLabel}`, `Due remaining: as on ${todayISO()}`],
+      landscape: sections.some((s) => s.header.length > 5),
+      sections,
     });
+  };
 
   const stat = (label: string, value: number, tone: string, sub?: string) => (
     <div className={`${card} p-3`}>
@@ -92,7 +144,16 @@ export const BeatSalesDueReport: React.FC<BeatSalesDueReportProps> = ({ periodLa
 
   return (
     <>
-      <BeatSalesDuePhone summary={summary} periodLabel={periodLabel} onExcel={exportExcel} onPdf={exportPdf} />
+      <BeatSalesDuePhone
+        summary={summary}
+        periodLabel={periodLabel}
+        onExcel={exportExcel}
+        onPdf={exportPdf}
+        columns={BEAT_COLUMNS}
+        selectedColumns={activeColIds}
+        onSelectedColumnsChange={setSelectedCols}
+        matchColumnId={BEAT_COL_BY_HEADER}
+      />
     <div className="hidden md:block space-y-3" id="report-beat-sales-due">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -101,7 +162,15 @@ export const BeatSalesDueReport: React.FC<BeatSalesDueReportProps> = ({ periodLa
             {periodLabel} · due remaining is as of today
           </p>
         </div>
-        <ReportDownloadButtons onExcel={exportExcel} onPdf={exportPdf} disabled={rows.length === 0} />
+        <ReportDownloadButtons
+          onExcel={exportExcel}
+          onPdf={exportPdf}
+          disabled={rows.length === 0}
+          reportTitle="Beat-wise sales and due"
+          columns={BEAT_COLUMNS}
+          selectedColumns={activeColIds}
+          onSelectedColumnsChange={setSelectedCols}
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-2">

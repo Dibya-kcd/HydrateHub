@@ -69,6 +69,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
 }) => {
   // Form State initialized from the clicked bill
   const [retailer, setRetailer] = useState('');
+  const [customerId, setCustomerId] = useState('');
   const [phone, setPhone] = useState('');
   const [date, setDate] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
@@ -114,6 +115,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
   useEffect(() => {
     if (bill) {
       setRetailer(bill.retailer || '');
+      setCustomerId(bill.customerId || '');
       setPhone(bill.phone || '');
       setDate(bill.date || todayISO());
       setWarehouseId(bill.warehouseId || '');
@@ -300,6 +302,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
     ? {
         ...bill,
         retailer: retailer.trim(),
+        customerId: customerId || undefined,
         phone: phone.trim(),
         date,
         // A bill sold from a trip / specific godown keeps it: an empty selection must not silently
@@ -317,7 +320,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
   const preview: BillEditPreview | null = useMemo(
     () => (draftBill && previewEdit ? previewEdit(draftBill, Math.max(0, amountPaid)) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bill?.id, retailer, phone, date, warehouseId, items, amountPaid, totals.total, trips],
+    [bill?.id, retailer, customerId, phone, date, warehouseId, items, amountPaid, totals.total, trips],
   );
   const resolvedSourceTrip =
     sourceTrip ||
@@ -372,6 +375,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
       ...bill,
       id: bill.id,
       retailer: retailer.trim(),
+      customerId: customerId || undefined,
       phone: phone.trim(),
       date,
       warehouseId: isTripBill ? bill.warehouseId : warehouseId || bill.warehouseId,
@@ -530,7 +534,15 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
           <EditBillCustomerSection
             bill={bill}
             retailer={retailer}
-            setRetailer={setRetailer}
+            setRetailer={(val) => {
+              setRetailer(val);
+              if (customerId) {
+                const matched = existingCustomers.find((c) => c.id === customerId);
+                if (!matched || matched.name.trim().toLowerCase() !== val.trim().toLowerCase()) {
+                  setCustomerId('');
+                }
+              }
+            }}
             phone={phone}
             setPhone={setPhone}
             date={date}
@@ -678,6 +690,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
           onClose={() => setShowCustomerPicker(false)}
           onSelect={(c) => {
             setRetailer(c.name);
+            setCustomerId(c.id || '');
             if (c.phone) setPhone(c.phone);
             setShowCustomerPicker(false);
           }}

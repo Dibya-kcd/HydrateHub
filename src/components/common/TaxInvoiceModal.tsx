@@ -24,6 +24,7 @@ import { downloadInvoicePdf, printInvoicePdf, shareInvoicePdf, preloadInvoicePdf
 import { billNetTotal } from '../../utils/salesReturns';
 import { billTaxBreakdown } from '../../utils/gstReports';
 import { buildBillMessage } from '../../utils/receiptText';
+import { openExternalUrl } from '../../utils/openExternalUrl';
 import { TaxInvoicePhoneView } from './invoice/TaxInvoicePhoneView';
 import { TaxInvoiceItemsSection } from './invoice/TaxInvoiceItemsSection';
 import { TaxInvoiceShareModal } from './invoice/TaxInvoiceShareModal';
@@ -162,7 +163,11 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
         // User cancelled or share failed
       }
     } else {
-      window.open(whatsappLink(bill.phone, text), '_blank');
+      const url = whatsappLink(bill.phone, text);
+      if (!openExternalUrl(url)) {
+        navigator.clipboard?.writeText(text);
+        setShareNote('Could not open WhatsApp directly. Invoice message copied to clipboard.');
+      }
     }
   };
 
