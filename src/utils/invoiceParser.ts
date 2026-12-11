@@ -797,16 +797,50 @@ export async function recognizeInvoiceWithAi(
     body: JSON.stringify({ fileBase64: base64Data, mimeType, fileName: file.name }),
   });
 
+  const rawBody = await response.text();
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  let parsedBody: any = null;
+  if (rawBody.trim()) {
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      parsedBody = null;
+    }
+  }
+
+  const looksLikeHtml =
+    contentType.includes('text/html') || /^\s*<!doctype|^\s*<html/i.test(rawBody);
+
   if (!response.ok) {
-    const errorJson = await response.json().catch(() => ({}));
-    const message = errorJson.error || `Server returned ${response.status}: Failed to recognize invoice.`;
+    const isProxyTimeout = response.status === 502 || response.status === 504;
+    const message =
+      parsedBody?.error ||
+      (looksLikeHtml
+        ? isProxyTimeout
+          ? `Server timed out or is waking up (HTTP ${response.status}). Please retry in a few seconds.`
+          : `The AI endpoint (/api/recognize-invoice) returned HTML instead of JSON (HTTP ${response.status}). Ensure the backend server is running and VITE_API_BASE_URL is configured if hosted separately.`
+        : `Server returned ${response.status}: Failed to recognize invoice.`);
     const err = new Error(message);
     (err as any).status = response.status;
-    (err as any).isTemporary = errorJson.isTemporary || response.status === 503 || response.status === 429;
+    (err as any).isTemporary =
+      parsedBody?.isTemporary ||
+      response.status === 503 ||
+      response.status === 429 ||
+      isProxyTimeout;
     throw err;
   }
 
-  const result = await response.json();
+  if (!parsedBody || typeof parsedBody !== 'object') {
+    const err = new Error(
+      looksLikeHtml
+        ? 'The AI endpoint (/api/recognize-invoice) returned an HTML page instead of JSON. If you are viewing a static/GitHub Pages build, set VITE_API_BASE_URL to your backend server URL, or use the Excel/CSV template.'
+        : 'The AI invoice server returned an invalid non-JSON response.'
+    );
+    (err as any).status = 502;
+    throw err;
+  }
+
+  const result = parsedBody;
   const data = result.data || {};
   const warnings: string[] = Array.isArray(result.warnings) ? [...result.warnings] : [];
 
