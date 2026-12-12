@@ -36,6 +36,16 @@ const org: any = {
 function setBrowser(nav: any, opened: string[]) {
   Object.defineProperty(globalThis, "navigator", { value: nav, configurable: true });
   (globalThis as any).window = { open: (u: string) => { opened.push(u); return null; } };
+  (globalThis as any).document = {
+    createElement: () => {
+      const el: any = { href: "", target: "", rel: "", style: {}, click: () => { if (el.href) opened.push(el.href); } };
+      return el;
+    },
+    body: {
+      appendChild: () => {},
+      removeChild: () => {},
+    },
+  };
 }
 
 test("payment receipt rows include amount received and remaining due till date", () => {

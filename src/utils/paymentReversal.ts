@@ -48,7 +48,7 @@ export function paymentReversalBlocker(
 
 export function buildPaymentReversal(
   target: PaymentRecord,
-  opts: { id: string; nowIso: string; today: string; by: string; reason: string },
+  opts: { id: string; nowIso: string; today: string; by: string; reason: string; reversalDate?: string },
 ): PaymentRecord {
   const amount = round2(-(Number(target.amount) || 0));
   const orig = Math.abs(round2(Number(target.amount) || 0));
@@ -61,7 +61,7 @@ export function buildPaymentReversal(
     customerName: target.customerName,
     customerPhone: target.customerPhone || "",
     ...(target.salesmanId ? { salesmanId: target.salesmanId } : {}),
-    paymentDate: opts.today,
+    paymentDate: opts.reversalDate || opts.today,
     amount,
     mode: target.mode,
     entryKind: target.entryKind === "refund" ? "receipt" : target.entryKind || (isAdvanceRow(target) ? "advance" : "receipt"),
@@ -78,8 +78,89 @@ export function buildPaymentReversal(
   return row;
 }
 
+export interface DateMismatchedReversal {
+  reversal: PaymentRecord;
+  original?: PaymentRecord;
+  originalDate: string;
+  reversalDate: string;
+}
+
+/**
+ * Finds active reversals whose accounting date (`paymentDate`) differs from the original receipt's date
+ * (for example, an older 06 Dec payment reversed on 08 Dec, which would make 08 Dec look negative).
+ */
+export function findDateMismatchedReversals(payments: PaymentRecord[]): DateMismatchedReversal[] {
+  const byId = new Map<string, PaymentRecord>();
+  for (const p of payments || []) {
+    if (p?.id != null) byId.set(String(p.id), p);
+  }
+  const out: DateMismatchedReversal[] = [];
+  for (const rev of payments || []) {
+    if (!rev?.reversalOf || rev.isRefund) continue;
+    const orig = byId.get(String(rev.reversalOf));
+    const noteMatch = (rev.referenceNote || "").match(/dated\s+(\d{4}-\d{2}-\d{2})/);
+    const origDate = orig
+      ? String(orig.paymentDate || orig.createdAt || "").slice(0, 10)
+      : noteMatch?.[1] || "";
+    const revDate = String(rev.paymentDate || rev.createdAt || "").slice(0, 10);
+    if (origDate && revDate && origDate !== revDate) {
+      out.push({ reversal: rev, original: orig, originalDate: origDate, reversalDate: revDate });
+    }
+  }
+  return out;
+}
+
+/**
+ * Identifies balanced `(original, reversal)` pairs that completely cancel each other out (`net === 0`),
+ * so everyday ledger/history views can hide cancelled clutter while keeping an optional audit toggle.
+ */
+export function findCancelledReversalPairIds(payments: PaymentRecord[]): {
+  pairedIds: Set<string>;
+  reversedIds: Set<string>;
+  reversalIds: Set<string>;
+  pairCount: number;
+} {
+  const byId = new Map<string, PaymentRecord>();
+  const reversalsByOrig = new Map<string, PaymentRecord[]>();
+  for (const p of payments || []) {
+    if (!p || p.id == null) continue;
+    byId.set(String(p.id), p);
+    if (p.reversalOf) {
+      const k = String(p.reversalOf);
+      const list = reversalsByOrig.get(k);
+      if (list) list.push(p);
+      else reversalsByOrig.set(k, [p]);
+    }
+  }
+  const pairedIds = new Set<string>();
+  const reversedIds = new Set<string>();
+  const reversalIds = new Set<string>();
+  let pairCount = 0;
+
+  for (const [origId, revs] of reversalsByOrig.entries()) {
+    if (revs.length !== 1) continue;
+    const orig = byId.get(origId);
+    const rev = revs[0];
+    if (!orig || !rev || orig.id === rev.id) continue;
+    if (isAdvanceAdjustmentRow(orig) || isAdvanceAdjustmentRow(rev)) continue;
+    const net = round2(signedPaymentAmount(orig) + signedPaymentAmount(rev));
+    if (Math.abs(net) > 0.01) continue;
+    pairedIds.add(String(orig.id));
+    pairedIds.add(String(rev.id));
+    reversedIds.add(String(orig.id));
+    reversalIds.add(String(rev.id));
+    pairCount += 1;
+  }
+  return { pairedIds, reversedIds, reversalIds, pairCount };
+}
+
 export type PaymentEditValidation =
-  | { ok: true; kind: "in_place_adjustment" | "note_only" | "replace"; cleanCustomer: string; newAmount: number }
+  | {
+      ok: true;
+      kind: "in_place_adjustment" | "note_only" | "reversal_date_only" | "replace";
+      cleanCustomer: string;
+      newAmount: number;
+    }
   | { ok: false; error?: string };
 
 /**
@@ -100,7 +181,38 @@ export function validatePaymentEdit(
     return { ok: true, kind: "in_place_adjustment", cleanCustomer: old.customerName, newAmount: Number(updated.amount) || 0 };
   }
 
-  if (old.isRefund || (Number(old.amount) || 0) < 0 || old.reversalOf) {
+  if (old.reversalOf && !old.isRefund) {
+    const amtChanged = Math.abs((Number(updated.amount) || 0) - (Number(old.amount) || 0)) > 0.004;
+    const nonDateChanged =
+      amtChanged ||
+      (updated.billId || 0) !== (old.billId || 0) ||
+      (updated.mode || "") !== (old.mode || "") ||
+      (updated.customerName || "").trim() !== (old.customerName || "").trim();
+    if (nonDateChanged) {
+      return {
+        ok: false,
+        error: "Only the date or note on a reversal entry can be updated. To change the amount or mode, record a new payment.",
+      };
+    }
+    const cleanDate = String(updated.paymentDate || "").trim().slice(0, 10);
+    if (!cleanDate) {
+      return { ok: false, error: "Payment date is required." };
+    }
+    const oldDate = String(old.paymentDate || "").trim().slice(0, 10);
+    const oldNote = old.referenceNote || "";
+    const newNote = updated.referenceNote !== undefined ? updated.referenceNote : oldNote;
+    if (cleanDate === oldDate && newNote === oldNote) {
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      kind: "reversal_date_only",
+      cleanCustomer: old.customerName,
+      newAmount: Number(old.amount) || 0,
+    };
+  }
+
+  if (old.isRefund || (Number(old.amount) || 0) < 0) {
     return { ok: false, error: "A refund or reversal entry cannot be edited. Reverse it and record the entry again." };
   }
   if (reversedPaymentIds(currentPayments).has(String(old.id))) {

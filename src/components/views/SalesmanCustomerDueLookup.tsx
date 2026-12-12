@@ -21,10 +21,13 @@ import { Bill, PaymentRecord } from '../../types';
 import { money } from '../../utils/billing';
 import { useLedger } from '../../context/LedgerContext';
 import { isSpeechRecognitionSupported, startSpeechRecognition } from '../../utils/speechRecognition';
-import { billBalance } from '../../utils/salesReturns';
+import { billBalance, billNetTotal } from '../../utils/salesReturns';
 import { OdiaName } from '../common/OdiaName';
 import { getInitials } from '../ui/HomeKit';
 import { todayISO, toLocalISODate } from "../../utils/dateLocal";
+import { whatsappLink } from '../../utils/billing';
+import { formatBillNumber, formatBillRef } from '../../utils/invoiceCommon';
+import { openExternalUrl } from '../../utils/openExternalUrl';
 import {
   preloadReceipt80,
   sendPaymentReceiptOnWhatsApp,
@@ -32,19 +35,20 @@ import {
 } from "../../utils/whatsappPaymentReceipt";
 
 export interface CustomerDueRecord {
+  customerId?: string;
   name: string;
   phone: string;
   balanceDue: number;
   lastBillDate: string | null;
   lastBillAmount: number | null;
-  unpaidBills: { id: number; date: string; due: number }[];
+  unpaidBills: { id: number; docNo?: string; date: string; due: number }[];
   /** Paid ahead by the customer (credit on account), from the customer ledger. */
   advance?: number;
 }
 
 interface SalesmanCustomerDueLookupProps {
   bills: Bill[];
-  onSelectForSale?: (customerName: string, phone: string) => void;
+  onSelectForSale?: (customerName: string, phone: string, customerId?: string) => void;
   onRecordPayment: (billId: number, amount: number, paymentDate?: string, mode?: any, referenceNote?: string) => void;
   palette: any;
   isLowVision?: boolean;
@@ -58,7 +62,14 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
   isLowVision: _isLowVision = false,
   speakAssistiveText,
 }) => {
-  const { orgProfile, existingCustomers: ledgerCustomers, recordCustomerPayment, getCustomerLedger, currentUser } = useLedger();
+  const {
+    orgProfile,
+    billingSettings,
+    existingCustomers: ledgerCustomers,
+    recordCustomerPayment,
+    getCustomerLedger,
+    currentUser,
+  } = useLedger();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterDueOnly, setFilterDueOnly] = useState(true);
   const [isVoiceSearching, setIsVoiceSearching] = useState(false);
@@ -118,76 +129,105 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
     });
   };
 
-  // Compile strictly scoped customer due records from all bills
+  // Compile customer due records using canonical ledger balances (includes returns, opening balance, advances, and excludes cancelled bills)
   const customerRecords: CustomerDueRecord[] = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        name: string;
-        phone: string;
-        allBills: { id: number; date: string; total: number; amountPaid: number }[];
-      }
-    >();
+    const records: CustomerDueRecord[] = [];
+    const seenBillIds = new Set<number>();
 
-    for (const b of bills) {
-      const rawName = (b.retailer || '').trim();
-      if (!rawName) continue;
-      const key = rawName.toLowerCase();
+    for (const lc of ledgerCustomers) {
+      const ledgerKey = lc.id || lc.name;
+      const ledger = getCustomerLedger(ledgerKey, lc.phone, lc.altPhone);
+      const activeBills = (ledger.bills || []).filter(
+        (b) => b.status !== 'cancelled' && !(b as any).cancelled && !b.cancellation,
+      );
 
-      if (!map.has(key)) {
-        map.set(key, {
-          name: rawName,
-          phone: b.phone || '',
-          allBills: [],
-        });
+      for (const b of activeBills) {
+        seenBillIds.add(Number(b.id));
       }
 
-      const entry = map.get(key)!;
-      if (b.phone && !entry.phone) {
-        entry.phone = b.phone;
+      const sortedBills = [...activeBills].sort((a, b) => {
+        const cmp = (a.date || '').localeCompare(b.date || '');
+        if (cmp !== 0) return cmp;
+        return Number(a.id) - Number(b.id);
+      });
+
+      const mostRecent = sortedBills[sortedBills.length - 1];
+      const unpaidBills: { id: number; docNo?: string; date: string; due: number }[] = [];
+      for (const bill of sortedBills) {
+        const due = billBalance(bill);
+        if (due > 0.01) {
+          unpaidBills.push({
+            id: bill.id,
+            docNo: formatBillNumber(bill, billingSettings),
+            date: bill.date || '',
+            due,
+          });
+        }
       }
-      entry.allBills.push({
-        id: b.id,
-        date: b.date || '',
-        total: Number(b.total) || 0,
-        amountPaid: Number(b.amountPaid) || 0,
+
+      const rawBalance = Number.isFinite(ledger?.rawBalance)
+        ? Number(ledger.rawBalance)
+        : (Number(lc.balanceDue) || 0) - (Number(lc.advance) || 0);
+      const balanceDue = Math.max(0, Math.round(rawBalance * 100) / 100);
+      const advance = Math.max(0, Math.round(-rawBalance * 100) / 100);
+
+      records.push({
+        customerId: lc.id,
+        name: lc.name,
+        phone: lc.phone || '',
+        balanceDue,
+        lastBillDate: mostRecent ? (mostRecent.date || null) : (lc.lastBillDate || null),
+        lastBillAmount: mostRecent ? billNetTotal(mostRecent) : null,
+        unpaidBills,
+        advance,
       });
     }
 
-    const records: CustomerDueRecord[] = [];
+    // Fallback for any active walk-in/legacy bills not matched into ledgerCustomers
+    const orphanMap = new Map<string, { name: string; phone: string; bills: Bill[] }>();
+    for (const b of bills) {
+      if (b.status === 'cancelled' || (b as any).cancelled || b.cancellation) continue;
+      if (seenBillIds.has(Number(b.id))) continue;
+      const rawName = (b.retailer || '').trim();
+      if (!rawName) continue;
+      const key = rawName.toLowerCase();
+      if (!orphanMap.has(key)) {
+        orphanMap.set(key, { name: rawName, phone: b.phone || '', bills: [] });
+      }
+      const entry = orphanMap.get(key)!;
+      if (b.phone && !entry.phone) entry.phone = b.phone;
+      entry.bills.push(b);
+    }
 
-    for (const [, data] of map.entries()) {
-      // Sort bills chronological (oldest to newest for FIFO payment allocation)
-      const sortedBills = [...data.allBills].sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-      );
-
-      // Most recent bill
+    for (const [, data] of orphanMap.entries()) {
+      const sortedBills = [...data.bills].sort((a, b) => {
+        const cmp = (a.date || '').localeCompare(b.date || '');
+        if (cmp !== 0) return cmp;
+        return Number(a.id) - Number(b.id);
+      });
       const mostRecent = sortedBills[sortedBills.length - 1];
-
-      // Calculate unpaid bills and total balance due
-      const unpaidBills: { id: number; date: string; due: number }[] = [];
+      const unpaidBills: { id: number; docNo?: string; date: string; due: number }[] = [];
       let totalDue = 0;
-
       for (const bill of sortedBills) {
         const due = billBalance(bill);
         if (due > 0.01) {
           totalDue += due;
-          unpaidBills.push({ id: bill.id, date: bill.date, due });
+          unpaidBills.push({
+            id: bill.id,
+            docNo: formatBillNumber(bill, billingSettings),
+            date: bill.date || '',
+            due,
+          });
         }
       }
-
       records.push({
         name: data.name,
         phone: data.phone,
         balanceDue: Math.round(totalDue * 100) / 100,
-        lastBillDate: mostRecent ? mostRecent.date : null,
-        lastBillAmount: mostRecent ? mostRecent.total : null,
+        lastBillDate: mostRecent ? (mostRecent.date || null) : null,
+        lastBillAmount: mostRecent ? billNetTotal(mostRecent) : null,
         unpaidBills,
-        advance:
-          ledgerCustomers.find(
-            (c) => c.name.trim().toLowerCase() === data.name.trim().toLowerCase(),
-          )?.advance || 0,
+        advance: 0,
       });
     }
 
@@ -196,7 +236,7 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
       if (b.balanceDue !== a.balanceDue) return b.balanceDue - a.balanceDue;
       return a.name.localeCompare(b.name);
     });
-  }, [bills, ledgerCustomers]);
+  }, [bills, ledgerCustomers, getCustomerLedger, billingSettings]);
 
   // Filtered customer records based on query and filterDueOnly
   const filteredCustomers = useMemo(() => {
@@ -245,24 +285,35 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
     const payModeLower = payMode.toLowerCase() as any;
 
     if (selectedBillId !== null) {
-      // Specific invoice selected like owner
+      // Specific invoice selected
       const targetBill = payingCustomer.unpaidBills.find((b) => b.id === selectedBillId);
       const maxAllowed = targetBill ? targetBill.due : payingCustomer.balanceDue;
       const payToApply = Math.min(entered, maxAllowed);
+      const billLabel = targetBill?.docNo || formatBillRef(selectedBillId, bills, billingSettings);
 
       if (recordCustomerPayment) {
-        recordCustomerPayment(payingCustomer.name, payToApply, payDate, payModeLower, payNote.trim() || undefined, selectedBillId);
+        const ok = recordCustomerPayment(
+          payingCustomer.name,
+          payToApply,
+          payDate,
+          payModeLower,
+          payNote.trim() || undefined,
+          selectedBillId,
+          payingCustomer.customerId,
+        );
+        if (!ok) return;
       } else {
         onRecordPayment(selectedBillId, payToApply, payDate, payModeLower, payNote.trim() || undefined);
       }
 
-      const newDue = Math.max(0, payingCustomer.balanceDue - payToApply);
-      const successText = `Payment of ₹${money(payToApply)} (${payMode}) recorded for Invoice #${selectedBillId} (${payingCustomer.name}). Remaining due: ₹${money(newDue)}.`;
+      const newDue = Math.max(0, Math.round((payingCustomer.balanceDue - payToApply) * 100) / 100);
+      const successText = `Payment of ₹${money(payToApply)} (${payMode}) recorded for ${billLabel} (${payingCustomer.name}). Remaining due: ₹${money(newDue)}.`;
       setPaymentSuccessMsg(successText);
       setLastCollectedReceipt({
         payment: {
           id: `pay_${Date.now().toString(36)}`,
           billId: selectedBillId,
+          customerId: payingCustomer.customerId,
           customerName: payingCustomer.name,
           customerPhone: payingCustomer.phone || undefined,
           paymentDate: payDate,
@@ -275,26 +326,47 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
         rawBalance: newDue,
       });
       if (speakAssistiveText) {
-        speakAssistiveText(`Payment of ₹${money(payToApply)} recorded for Invoice #${selectedBillId}.`);
+        speakAssistiveText(`Payment of ₹${money(payToApply)} recorded for ${billLabel}.`);
       }
     } else {
-      // General Account: FIFO allocation across unpaid bills
-      const payToApply = Math.min(entered, payingCustomer.balanceDue);
-      let remaining = payToApply;
-
-      for (const bill of payingCustomer.unpaidBills) {
-        if (remaining <= 0.001) break;
-        const amountForThisBill = Math.min(bill.due, remaining);
-        onRecordPayment(bill.id, amountForThisBill, payDate, payModeLower, payNote.trim() || undefined);
-        remaining -= amountForThisBill;
+      // General Account: atomic FIFO + opening-balance/advance credit via recordCustomerPayment
+      let payToApply = entered;
+      if (recordCustomerPayment) {
+        const ok = recordCustomerPayment(
+          payingCustomer.name,
+          entered,
+          payDate,
+          payModeLower,
+          payNote.trim() || undefined,
+          undefined,
+          payingCustomer.customerId,
+        );
+        if (!ok) return;
+      } else {
+        payToApply = Math.min(entered, payingCustomer.balanceDue);
+        let remaining = payToApply;
+        for (const bill of payingCustomer.unpaidBills) {
+          if (remaining <= 0.001) break;
+          const amountForThisBill = Math.min(bill.due, remaining);
+          onRecordPayment(bill.id, amountForThisBill, payDate, payModeLower, payNote.trim() || undefined);
+          remaining -= amountForThisBill;
+        }
       }
 
-      const newDue = Math.max(0, payingCustomer.balanceDue - payToApply);
-      const successText = `Payment of ₹${money(payToApply)} (${payMode}) recorded for ${payingCustomer.name}. Remaining due: ₹${money(newDue)}.`;
+      const rawAfter = Math.round(((payingCustomer.balanceDue - (payingCustomer.advance || 0)) - payToApply) * 100) / 100;
+      const newDue = Math.max(0, rawAfter);
+      const newAdv = Math.max(0, -rawAfter);
+      const statusSuffix = newDue > 0
+        ? `Remaining due: ₹${money(newDue)}.`
+        : newAdv > 0
+        ? `Advance on account: ₹${money(newAdv)}.`
+        : 'Account settled.';
+      const successText = `Payment of ₹${money(payToApply)} (${payMode}) recorded for ${payingCustomer.name}. ${statusSuffix}`;
       setPaymentSuccessMsg(successText);
       setLastCollectedReceipt({
         payment: {
           id: `pay_${Date.now().toString(36)}`,
+          customerId: payingCustomer.customerId,
           customerName: payingCustomer.name,
           customerPhone: payingCustomer.phone || undefined,
           paymentDate: payDate,
@@ -304,7 +376,7 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
           recordedBy: currentUser?.name || currentUser?.username || 'Salesman',
           createdAt: new Date().toISOString(),
         },
-        rawBalance: newDue,
+        rawBalance: rawAfter,
       });
       if (speakAssistiveText) {
         speakAssistiveText(`Payment of ₹${money(payToApply)} recorded for ${payingCustomer.name}.`);
@@ -328,11 +400,12 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
       if (cust.unpaidBills && cust.unpaidBills.length > 0) {
         lines.push(`\nUnpaid Invoices:`);
         cust.unpaidBills.forEach((b) => {
-          lines.push(`• Invoice #${b.id} (${b.date}): ₹${money(b.due)} due`);
+          const billLabel = b.docNo || formatBillRef(b.id, bills, billingSettings);
+          lines.push(`• ${billLabel} (${b.date}): ₹${money(b.due)} due`);
         });
       }
       if (cust.lastBillDate) {
-        lines.push(`\nLast Bill: ${cust.lastBillDate} (₹${money(cust.lastBillAmount || 0)})`);
+        lines.push(`\nLast Bill: ${cust.lastBillDate}${cust.lastBillAmount !== null ? ` (₹${money(cust.lastBillAmount)})` : ''}`);
       }
       lines.push(`\nPlease clear the outstanding dues. Thank you!`);
     } else if ((cust.advance || 0) > 0.004) {
@@ -468,6 +541,9 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
                 try {
                   const res = await sendPaymentReceiptOnWhatsApp(payment, orgProfile, {
                     rawBalance: liveRawBalance,
+                    billDocNo: payment.billId
+                      ? formatBillRef(payment.billId, bills, billingSettings)
+                      : undefined,
                   });
                   const msg = whatsAppPaymentReceiptMessage(res);
                   if (msg) notify(msg.text, msg.kind);
@@ -596,7 +672,7 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
 
             return (
               <div
-                key={cust.name}
+                key={cust.customerId || cust.name}
                 id={`customer-due-card-${cust.name.replace(/\s+/g, '-').toLowerCase()}`}
                 data-card-tone={cardTone}
                 className="rounded-2xl border p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 transition-all"
@@ -743,7 +819,7 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
               {sharingCustomer.unpaidBills && sharingCustomer.unpaidBills.length > 0 && (
                 <div className="text-xs text-slate-500 pt-1 border-t border-slate-200/80">
                   {sharingCustomer.unpaidBills.length} unpaid bill(s):{' '}
-                  {sharingCustomer.unpaidBills.map((b) => `#${b.id}`).join(', ')}
+                  {sharingCustomer.unpaidBills.map((b) => b.docNo || formatBillRef(b.id, bills, billingSettings)).join(', ')}
                 </div>
               )}
             </div>
@@ -755,9 +831,8 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
                 type="button"
                 onClick={() => {
                   const text = buildShareText(sharingCustomer, orgProfile?.name || 'Hydrate Hub');
-                  const phone = sharingCustomer.phone ? sharingCustomer.phone.replace(/\D/g, '') : '';
-                  const url = `https://wa.me/91${phone}?text=${encodeURIComponent(text)}`;
-                  window.open(url, '_blank');
+                  const url = whatsappLink(sharingCustomer.phone || '', text);
+                  openExternalUrl(url);
                   setSharingCustomer(null);
                 }}
                 className="w-full min-h-[46px] p-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 font-black text-xs sm:text-sm flex items-center justify-between cursor-pointer shadow-xs transition-colors"
@@ -921,15 +996,15 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
                     <option value="">General Account (All Dues / FIFO)</option>
                     {payingCustomer.unpaidBills.map((b) => (
                       <option key={b.id} value={b.id}>
-                        Invoice #{b.id} ({b.date}) • Due: ₹{money(b.due)}
+                        {b.docNo || formatBillRef(b.id, bills, billingSettings)} ({b.date}) • Due: ₹{money(b.due)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
                   {selectedBillId
-                    ? `Payment will be applied specifically to Invoice #${selectedBillId}.`
-                    : 'Payment will clear oldest unpaid bills first (FIFO).'}
+                    ? `Payment will be applied specifically to ${formatBillRef(selectedBillId, bills, billingSettings)}.`
+                    : 'Payment will clear oldest unpaid bills first (FIFO) and credit any extra as advance.'}
                 </p>
               </div>
 
@@ -997,7 +1072,7 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
                     max={
                       selectedBillId !== null
                         ? payingCustomer.unpaidBills.find((b) => b.id === selectedBillId)?.due || payingCustomer.balanceDue
-                        : payingCustomer.balanceDue
+                        : undefined
                     }
                     required
                     value={payAmount}

@@ -630,12 +630,12 @@ export const PromotionsPhoneView: React.FC<PromotionsPhoneViewProps> = ({
                         key={modeOpt.id}
                         type="button"
                         onClick={() => setMobileScopeMode(modeOpt.id)}
-                        className={`hh-set-seg2__btn ${mobileScopeMode === modeOpt.id ? '' : ''}`}
+                        className="hh-set-seg2__btn whitespace-nowrap !text-[12.5px]"
                         aria-pressed={mobileScopeMode === modeOpt.id}
                         style={{
                           borderRadius: '999px',
                           minHeight: '38px',
-                          padding: '0 16px',
+                          padding: '0 14px',
                         }}
                       >
                         {modeOpt.label}

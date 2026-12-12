@@ -52,9 +52,13 @@ function persistOutbox() {
   notifySyncStatus({ pendingCount: ownPendingCount() });
 }
 
+function belongsToCurrentUser(w: PendingWrite): boolean {
+  return !outboxUser || !w.userId || w.userId === outboxUser;
+}
+
 function ownPendingCount(): number {
   let n = 0;
-  for (const w of pendingWrites.values()) if (!outboxUser || w.userId === outboxUser) n++;
+  for (const w of pendingWrites.values()) if (belongsToCurrentUser(w)) n++;
   return n;
 }
 
@@ -63,7 +67,7 @@ export function setStorageUser(userId: string | null, role?: "admin" | "salesman
   outboxUser = userId || "";
   storageRole = role || "";
   notifySyncStatus({ pendingCount: ownPendingCount() });
-  if (outboxUser) setTimeout(() => void flushPendingWrites(), 1500);
+  if (outboxUser) setTimeout(() => void flushPendingWrites(), 300);
 }
 
 // What a salesman's login may write (the server enforces the same list). Anything else the app would try
@@ -82,18 +86,29 @@ export function pendingWriteCount(): number {
 
 // Bill saves that are on their way right now (not failed, not finished). -1 = a whole-list save.
 const inflightBillWrites = new Map<string, number>();
+const syncedBillAt = new Map<number, number>();
 const BILL_URL = /^\/api\/(bills|orders|create_order_with_schemes)$/;
 
 /** True while any bill (optionally one of `billIds`) has not reached the cloud. Closing a trip waits for this. */
 export function hasUnsavedBills(billIds?: (number | string)[]): boolean {
-  const want = billIds ? new Set(billIds.map(Number)) : null;
+  const want = billIds ? new Set(billIds.map(Number).filter((n) => Number.isFinite(n))) : null;
+  if (want && want.size === 0) return false;
+
   for (const id of inflightBillWrites.values()) {
     if (id === -1 || !want || want.has(id)) return true;
   }
   for (const w of pendingWrites.values()) {
-    if (w.billId === undefined && !/^\/api\/(bills|orders)$/.test(w.url)) continue;
-    if (!/^\/api\/(bills|orders|create_order_with_schemes)$/.test(w.url)) continue;
-    if (w.method === "PUT") return true; // a whole-list save: it may hold any bill
+    if (!belongsToCurrentUser(w)) continue;
+    const path = w.url.split("?")[0];
+    if (w.billId === undefined && !/^\/api\/(bills|orders)$/.test(path)) continue;
+    if (!BILL_URL.test(path)) continue;
+    if (w.method === "PUT") {
+      if (want) {
+        const allSyncedAfterPut = Array.from(want).every((id) => (syncedBillAt.get(id) || 0) >= w.savedAt);
+        if (allSyncedAfterPut) continue;
+      }
+      return true; // a whole-list save that may still hold an unsynced trip bill
+    }
     if (!want || (w.billId !== undefined && want.has(Number(w.billId)))) return true;
   }
   return false;
@@ -235,6 +250,17 @@ async function sendWriteInner(
     }
 
     // Remember the stamp the server now holds, so this device's next edit is compared against it.
+    if (BILL_URL.test(url.split("?")[0])) {
+      const now = Date.now();
+      const singleId = Number(opts.billId ?? recId);
+      if (Number.isFinite(singleId) && singleId > 0) syncedBillAt.set(singleId, now);
+      if (method === "PUT" && Array.isArray(payload?.bills)) {
+        for (const b of payload.bills) {
+          const bid = Number(b?.id);
+          if (Number.isFinite(bid) && bid > 0) syncedBillAt.set(bid, now);
+        }
+      }
+    }
     if (kind && recId !== undefined) {
       let stamp = stampOf(payload);
       try {
@@ -285,9 +311,9 @@ export async function flushPendingWrites(): Promise<void> {
   flushingPending = true;
   try {
     for (const [key, w] of Array.from(pendingWrites.entries())) {
-      if (w.userId !== outboxUser) continue; // belongs to somebody else who used this phone
+      if (!belongsToCurrentUser(w)) continue; // belongs to somebody else who used this phone
       const ok = await sendWrite(w.url, w.method, w.payload, { key, billId: w.billId });
-      if (!ok && pendingWrites.has(key)) break; // still offline: keep order, try again later
+      if (!ok && pendingWrites.has(key) && typeof navigator !== "undefined" && navigator.onLine === false) break;
     }
   } finally {
     flushingPending = false;

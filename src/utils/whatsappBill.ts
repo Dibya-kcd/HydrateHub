@@ -14,6 +14,7 @@ import { money, whatsappLink } from './billing';
 import { invoicePdfFilename } from './invoicePdfMeta';
 import { formatBillNumber, isBillGstInvoice } from './invoiceCommon';
 import { preloadInvoicePdf } from './invoicePdfLazy';
+import { openExternalUrl } from './openExternalUrl';
 
 export type WhatsAppBillResult = 'shared' | 'cancelled' | 'downloaded' | 'failed';
 
@@ -53,11 +54,7 @@ export async function sendBillOnWhatsApp(
 
     // No file sharing here (desktop / older phone): save the PDF, then open WhatsApp on the customer's number.
     doc.save(filename);
-    try {
-      window.open(whatsappLink(bill.phone || '', caption + '\n(Receipt PDF attached)'), '_blank');
-    } catch {
-      // pop-up blocked: the PDF is saved anyway
-    }
+    openExternalUrl(whatsappLink(bill.phone || '', caption + '\n(Receipt PDF attached)'));
     return 'downloaded';
   } catch (err) {
     console.warn('[whatsapp] could not prepare the bill PDF:', err);

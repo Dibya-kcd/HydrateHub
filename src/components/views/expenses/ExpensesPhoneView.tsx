@@ -197,10 +197,10 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               type="button"
-              className="hh-set-seg2__btn"
+              className="hh-set-seg2__btn flex-1 min-w-max !px-3 !py-2 !text-[12.5px] whitespace-nowrap"
               aria-pressed={phoneLinkTab === "trip"}
               onClick={() => setPhoneLinkTab("trip")}
             >
@@ -208,7 +208,7 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
             </button>
             <button
               type="button"
-              className="hh-set-seg2__btn"
+              className="hh-set-seg2__btn flex-1 min-w-max !px-3 !py-2 !text-[12.5px] whitespace-nowrap"
               aria-pressed={phoneLinkTab === "invoice"}
               onClick={() => setPhoneLinkTab("invoice")}
             >
@@ -216,7 +216,7 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
             </button>
             <button
               type="button"
-              className="hh-set-seg2__btn"
+              className="hh-set-seg2__btn flex-1 min-w-max !px-3 !py-2 !text-[12.5px] whitespace-nowrap"
               aria-pressed={phoneLinkTab === "reference"}
               onClick={() => setPhoneLinkTab("reference")}
             >

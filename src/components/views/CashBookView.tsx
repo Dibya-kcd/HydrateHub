@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import type { CashAccount, CashBookEntry, CashBookKind, CashBoxEntry, CashBoxSourceType } from '../../types';
+import type { CanonicalActionIntent, CashAccount, CashBookEntry, CashBookKind, CashBoxEntry, CashBoxSourceType } from '../../types';
 import { money } from '../../utils/billing';
 import { todayISO, toLocalISODate } from '../../utils/dateLocal';
 import { notify } from '../../utils/toast';
@@ -31,6 +31,7 @@ import {
   type CashBoxPersonSummary,
   type CashDrillItem,
 } from '../../utils/cashBook';
+import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 import { ConfirmModal } from '../ui';
 
 type PeriodKey = 'today' | '7days' | 'month' | 'all';
@@ -126,6 +127,9 @@ export const CashBookView: React.FC = () => {
     addCashBoxEntry,
     updateCashBoxEntry,
     deleteCashBoxEntry,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
 
   const today = useMemo(() => todayISO(), []);
@@ -158,6 +162,24 @@ export const CashBookView: React.FC = () => {
   const [boxNote, setBoxNote] = useState('');
   const [boxFormError, setBoxFormError] = useState<string | null>(null);
   const [boxToDelete, setBoxToDelete] = useState<CashBoxEntry | null>(null);
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
+  const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== 'cash_entry') return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    setViewTab('entries');
+    setPeriod('all');
+    setAccountFilter('all');
+    setKindFilter('all');
+    setQ('');
+    const target = (cashEntries || []).find((e) => String(e.id) === String(intent.entityId));
+    if (target) {
+      setHighlightedEntryId(String(target.id));
+    }
+  }, [pendingCanonicalAction, cashEntries, clearPendingCanonicalAction]);
 
   const bounds = useMemo(() => periodBounds(period, today), [period, today]);
 
@@ -783,6 +805,17 @@ export const CashBookView: React.FC = () => {
         </header>
 
         <div className="space-y-3">
+          {activeReturnIntent && (
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          )}
           {/* Period pills */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="Period">
             {(
@@ -839,14 +872,14 @@ export const CashBookView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openCreateModal('bank_deposit')}
-                className="rt-btn text-xs py-2 min-h-[40px]"
+                className="rt-btn !px-2.5 !text-[12px] min-h-[40px] whitespace-nowrap"
               >
                 Deposit to Bank
               </button>
               <button
                 type="button"
                 onClick={() => openCreateModal('owner_capital_in')}
-                className="rt-btn-outline rt-btn-outline--primary text-xs py-2 min-h-[40px]"
+                className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12px] min-h-[40px] whitespace-nowrap"
               >
                 + Capital / Other
               </button>
@@ -860,7 +893,7 @@ export const CashBookView: React.FC = () => {
           )}
 
           {/* Sub-tabs */}
-          <div className="grid grid-cols-4 gap-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(
               [
                 { id: 'entries', label: 'Entries' },
@@ -874,7 +907,7 @@ export const CashBookView: React.FC = () => {
                 type="button"
                 aria-pressed={viewTab === tb.id}
                 onClick={() => setViewTab(tb.id)}
-                className="hh-set-seg2__btn text-[11px] px-1"
+                className="hh-set-seg2__btn flex-1 min-w-max !px-2.5 !py-2 !text-[12px] whitespace-nowrap"
               >
                 {tb.label}
               </button>
@@ -927,7 +960,7 @@ export const CashBookView: React.FC = () => {
                         key={ce.id}
                         className={`rt-card space-y-1.5 ${
                           isRevRow || isReversedOrig ? 'opacity-75 bg-slate-50' : ''
-                        }`}
+                        } ${highlightedEntryId === String(ce.id) ? 'ring-2 ring-sky-500' : ''}`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -1060,7 +1093,7 @@ export const CashBookView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => openBoxCreateModal()}
-                    className="rt-btn text-xs py-2 px-3 min-h-[38px]"
+                    className="rt-btn !text-xs !py-2 !px-3 min-h-[38px] whitespace-nowrap shrink-0"
                   >
                     + Log Cash Box
                   </button>
@@ -1191,6 +1224,17 @@ export const CashBookView: React.FC = () => {
   return (
     <div className="w-full min-w-0 text-slate-900 pb-24">
       <div className="hh-view w-full min-w-0 max-w-6xl mx-auto space-y-5">
+        {activeReturnIntent && (
+          <CanonicalReturnBanner
+            intent={activeReturnIntent}
+            onReturn={() => {
+              const intent = activeReturnIntent;
+              setActiveReturnIntent(null);
+              returnFromCanonicalAction(intent);
+            }}
+            onDismiss={() => setActiveReturnIntent(null)}
+          />
+        )}
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1437,7 +1481,7 @@ export const CashBookView: React.FC = () => {
                     key={ce.id}
                     className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm ${
                       isRevRow || isReversedOrig ? 'bg-slate-50 opacity-75' : 'bg-white'
-                    }`}
+                    } ${highlightedEntryId === String(ce.id) ? 'ring-2 ring-inset ring-sky-500 bg-sky-50/40' : ''}`}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">

@@ -11,9 +11,17 @@ import { money } from "../../utils/billing";
 import { allocateReceipt, isAdvanceAdjustmentRow, isRefundRow, signedPaymentAmount } from "../../utils/paymentAllocation";
 import { billBalance, billNetTotal, round2 } from "../../utils/salesReturns";
 import { summarizeCollections } from "../../utils/collectionSummary";
+import { summarizeCashAndInvestment } from "../../utils/cashBook";
 import { todayISO, toLocalISODate } from "../../utils/dateLocal";
+import {
+  findCancelledReversalPairIds,
+  findDateMismatchedReversals,
+  reversedPaymentIds,
+  type DateMismatchedReversal,
+} from "../../utils/paymentReversal";
 import { type PartyOption } from "../common/PartySearchSelect";
 import { formatPaymentId } from "../../utils/beatReports";
+import { formatBillNumber, formatBillRef } from "../../utils/invoiceCommon";
 import { HISTORY_PAGE } from "./payments/paymentsHelpers";
 import {
   PaymentsPhoneRefundView,
@@ -42,6 +50,12 @@ export const PaymentsView: React.FC = () => {
     bills,
     grns,
     expenses,
+    trips,
+    salesmen,
+    supplierPayments,
+    supplierCreditNotes,
+    cashEntries,
+    remainingStock,
     palette,
     orgProfile,
     billingSettings,
@@ -75,6 +89,7 @@ export const PaymentsView: React.FC = () => {
   // Tabs: Recent (today), Due invoices, History (older receipts), Reports (downloadable)
   const [activeTab, setActiveTab] = useState<"recent" | "due" | "history" | "reports">("recent");
   const [historyModeFilter, setHistoryModeFilter] = useState<"all" | PaymentMode | "refund">("all");
+  const [showReversedHistory, setShowReversedHistory] = useState<boolean>(false);
   const [historyVisible, setHistoryVisible] = useState<number>(HISTORY_PAGE);
   const [searchTerm, setSearchTerm] = useState<string>("");
 
@@ -162,11 +177,41 @@ export const PaymentsView: React.FC = () => {
     [bills, allPayments],
   );
 
-  // Realtime Cash in Box / Till Balance & Financial Overview (net of drawer cash expenses & cash refunds)
-  const realtimeCashInBox = useMemo(
-    () => Math.max(0, round2(allTimeSummary.cash - cashExpenses)),
-    [allTimeSummary.cash, cashExpenses],
+  // Realtime Cash in Box (Till) synced 1:1 with Cash Book "Cash in Hand"
+  const cashBookSummary = useMemo(
+    () =>
+      summarizeCashAndInvestment({
+        orgProfile,
+        bills,
+        payments: allPayments,
+        trips,
+        salesmen,
+        expenses,
+        supplierPayments,
+        supplierCreditNotes,
+        cashEntries,
+        grns,
+        products,
+        remainingStock,
+        existingCustomers,
+      }),
+    [
+      orgProfile,
+      bills,
+      allPayments,
+      trips,
+      salesmen,
+      expenses,
+      supplierPayments,
+      supplierCreditNotes,
+      cashEntries,
+      grns,
+      products,
+      remainingStock,
+      existingCustomers,
+    ],
   );
+  const realtimeCashInBox = cashBookSummary.cashBalance;
 
   const totalCollectedAmount = allTimeSummary.total;
 
@@ -274,27 +319,101 @@ export const PaymentsView: React.FC = () => {
       const mode = (p.mode || "").toLowerCase();
       const pId = formatPaymentId(p.id).toLowerCase();
       const rawId = (p.id || "").toLowerCase();
-      return name.includes(q) || ref.includes(q) || mode.includes(q) || pId.includes(q) || rawId.includes(q);
+      const billRef = p.billId ? formatBillRef(p.billId, bills, billingSettings).toLowerCase() : "";
+      const rawBillId = p.billId ? String(p.billId) : "";
+      return (
+        name.includes(q) ||
+        ref.includes(q) ||
+        mode.includes(q) ||
+        pId.includes(q) ||
+        rawId.includes(q) ||
+        (billRef && billRef.includes(q)) ||
+        (rawBillId && rawBillId.includes(q))
+      );
     },
-    [searchTerm],
+    [searchTerm, bills, billingSettings],
   );
 
-  // Recent = receipts dated today or recorded today. Everything older is History.
+  const mismatchedReversals = useMemo(
+    () => findDateMismatchedReversals(allPayments),
+    [allPayments],
+  );
+  const cancelledPairs = useMemo(
+    () => findCancelledReversalPairIds(allPayments),
+    [allPayments],
+  );
+  const reversedOriginalIds = useMemo(
+    () => reversedPaymentIds(allPayments),
+    [allPayments],
+  );
+
+  const handleAlignReversalDates = useCallback(
+    (items: DateMismatchedReversal[]) => {
+      for (const item of items) {
+        const updated: PaymentRecord = {
+          ...item.reversal,
+          paymentDate: item.originalDate,
+        };
+        updatePayment(updated, `Aligned reversal date to original receipt (${item.originalDate})`);
+        if (selectedPaymentForDetails?.id === item.reversal.id) {
+          setSelectedPaymentForDetails(updated);
+        }
+      }
+    },
+    [updatePayment, selectedPaymentForDetails],
+  );
+
+  // Recent = receipts dated today or recorded today (aligned older reversals stay in History on their effective date).
   const isRecent = useCallback(
     (p: PaymentRecord) => {
       const d = String(p.paymentDate || p.createdAt || "").slice(0, 10);
+      if (p.reversalOf) {
+        return d >= todayStr;
+      }
       const rec = toLocalISODate(new Date(p.createdAt || Date.now()));
       return d >= todayStr || rec === todayStr;
     },
     [todayStr],
   );
-  const recentAll = useMemo(() => allPayments.filter(isRecent), [allPayments, isRecent]);
-  const historyAll = useMemo(
+  const mismatchedReversalIds = useMemo(
+    () => new Set(mismatchedReversals.map((m) => String(m.reversal.id))),
+    [mismatchedReversals],
+  );
+  const rawRecentAll = useMemo(() => allPayments.filter(isRecent), [allPayments, isRecent]);
+  const hiddenRecentReversedCount = useMemo(
+    () =>
+      rawRecentAll.filter(
+        (p) => cancelledPairs.pairedIds.has(String(p.id)) && !mismatchedReversalIds.has(String(p.id)),
+      ).length,
+    [rawRecentAll, cancelledPairs, mismatchedReversalIds],
+  );
+  const recentAll = useMemo(
+    () =>
+      showReversedHistory
+        ? rawRecentAll
+        : rawRecentAll.filter(
+            (p) => !cancelledPairs.pairedIds.has(String(p.id)) || mismatchedReversalIds.has(String(p.id)),
+          ),
+    [rawRecentAll, showReversedHistory, cancelledPairs, mismatchedReversalIds],
+  );
+  const rawHistoryAll = useMemo(
     () =>
       allPayments
         .filter((p) => !isRecent(p))
         .sort((a, b) => String(b.paymentDate || b.createdAt).localeCompare(String(a.paymentDate || a.createdAt))),
     [allPayments, isRecent],
+  );
+  const hiddenHistoryReversedCount = useMemo(
+    () => rawHistoryAll.filter((p) => cancelledPairs.pairedIds.has(String(p.id))).length,
+    [rawHistoryAll, cancelledPairs],
+  );
+  const hiddenReversedCount = activeTab === "recent" ? hiddenRecentReversedCount : hiddenHistoryReversedCount;
+  const historyAll = useMemo(
+    () =>
+      showReversedHistory
+        ? rawHistoryAll
+        : rawHistoryAll.filter((p) => !cancelledPairs.pairedIds.has(String(p.id))),
+    [rawHistoryAll, showReversedHistory, cancelledPairs],
   );
   const filteredRecent = useMemo(() => recentAll.filter(matchesSearch), [recentAll, matchesSearch]);
   const filteredHistory = useMemo(() => historyAll.filter(matchesSearch), [historyAll, matchesSearch]);
@@ -330,9 +449,17 @@ export const PaymentsView: React.FC = () => {
       const retailer = (b.retailer || "").toLowerCase();
       const phone = (b.phone || "").toLowerCase();
       const idStr = String(b.id);
-      return retailer.includes(q) || phone.includes(q) || idStr.includes(q);
+      const docNo = (b.docNo || "").toLowerCase();
+      const formattedNo = formatBillNumber(b, billingSettings).toLowerCase();
+      return (
+        retailer.includes(q) ||
+        phone.includes(q) ||
+        idStr.includes(q) ||
+        docNo.includes(q) ||
+        formattedNo.includes(q)
+      );
     });
-  }, [dueBills, searchTerm]);
+  }, [dueBills, searchTerm, billingSettings]);
 
   const phoneRecentCustomerNames = useMemo(() => {
     const out: string[] = [];
@@ -490,7 +617,7 @@ export const PaymentsView: React.FC = () => {
         return;
       }
 
-      const where = split.allocations.map((a) => `#${a.billId}`).join(", ");
+      const where = split.allocations.map((a) => formatBillRef(a.billId, partyBills, billingSettings)).join(", ");
       setFormFeedback({
         type: "success",
         text:
@@ -561,6 +688,7 @@ export const PaymentsView: React.FC = () => {
           setSavedPhonePayment={setSavedPhonePayment}
           existingCustomers={existingCustomers}
           customers={customers}
+          bills={bills}
           orgProfile={orgProfile}
           billingSettings={billingSettings}
           todayStr={todayStr}
@@ -601,7 +729,13 @@ export const PaymentsView: React.FC = () => {
       ) : selectedPaymentForDetails ? (
         <PaymentsDetailView
           payment={selectedPaymentForDetails}
+          isReversedOriginal={Boolean(
+            selectedPaymentForDetails.id &&
+              !selectedPaymentForDetails.reversalOf &&
+              reversedOriginalIds.has(String(selectedPaymentForDetails.id)),
+          )}
           bills={bills}
+          billingSettings={billingSettings}
           existingCustomers={existingCustomers}
           orgProfile={orgProfile}
           loggedInUserName={loggedInUserName}
@@ -638,6 +772,7 @@ export const PaymentsView: React.FC = () => {
           totalInwardSpend={totalInwardSpend}
           totalBilledSales={totalBilledSales}
           getEffectiveBillBalance={getEffectiveBillBalance}
+          bills={bills}
           billingSettings={billingSettings}
           paymentAudit={paymentAudit}
           showAuditLog={showAuditLog}
@@ -663,6 +798,12 @@ export const PaymentsView: React.FC = () => {
           onEditPayment={(p) => setPaymentToEdit(p)}
           onDeletePayment={(p) => setPaymentToDelete(p)}
           getCustomerRawBalance={getCustomerRawBalance}
+          showReversedHistory={showReversedHistory}
+          setShowReversedHistory={setShowReversedHistory}
+          hiddenReversedCount={hiddenReversedCount}
+          reversedOriginalIds={reversedOriginalIds}
+          mismatchedReversals={mismatchedReversals}
+          onAlignReversalDates={handleAlignReversalDates}
         />
       ) : (
         <PaymentsDesktopView
@@ -718,6 +859,12 @@ export const PaymentsView: React.FC = () => {
           showAuditLog={showAuditLog}
           setShowAuditLog={setShowAuditLog}
           onSelectPaymentForDetails={(p) => setSelectedPaymentForDetails(p)}
+          showReversedHistory={showReversedHistory}
+          setShowReversedHistory={setShowReversedHistory}
+          hiddenReversedCount={hiddenReversedCount}
+          reversedOriginalIds={reversedOriginalIds}
+          mismatchedReversals={mismatchedReversals}
+          onAlignReversalDates={handleAlignReversalDates}
         />
       )}
 
@@ -738,6 +885,8 @@ export const PaymentsView: React.FC = () => {
         setSelectedPaymentForDetails={setSelectedPaymentForDetails}
         existingCustomers={existingCustomers}
         bills={bills}
+        allPayments={allPayments}
+        billingSettings={billingSettings}
         palette={palette}
         orgProfile={orgProfile}
         loggedInUserName={loggedInUserName}

@@ -17,7 +17,7 @@ import { money } from "../../../utils/billing";
 import { allocateReceipt } from "../../../utils/paymentAllocation";
 import { billBalance } from "../../../utils/salesReturns";
 import { formatPaymentId } from "../../../utils/beatReports";
-import { formatBillNumber } from "../../../utils/invoiceCommon";
+import { formatBillNumber, formatBillRef } from "../../../utils/invoiceCommon";
 import { resolveRemainingDueParts } from "../../../utils/paymentReceiptText";
 import {
   sendPaymentReceiptOnWhatsApp,
@@ -244,6 +244,7 @@ interface PaymentsPhoneStepFlowProps {
   setSavedPhonePayment: (p: PaymentRecord | null) => void;
   existingCustomers: ExistingCustomer[];
   customers: Customer[];
+  bills: Bill[];
   orgProfile: OrganizationProfile;
   billingSettings: BillingSettings;
   todayStr: string;
@@ -286,6 +287,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
   setSavedPhonePayment,
   existingCustomers,
   customers,
+  bills,
   orgProfile,
   billingSettings,
   todayStr,
@@ -351,7 +353,10 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
         const res = await sendPaymentReceiptOnWhatsApp(
           { ...sp, customerPhone: phone },
           orgProfile,
-          { rawBalance },
+          {
+            rawBalance,
+            billDocNo: sp.billId ? formatBillRef(sp.billId, bills, billingSettings) : undefined,
+          },
         );
         const msg = whatsAppPaymentReceiptMessage(res);
         if (msg) notify(msg.text, msg.kind);
@@ -858,7 +863,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
             >
               <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
               <span>
-                Invoice #{allocSplit.skippedTarget.billId}{" "}
+                {formatBillRef(allocSplit.skippedTarget.billId, partyBills, billingSettings)}{" "}
                 {allocSplit.skippedTarget.reason === "already_paid"
                   ? "is already settled"
                   : "was not found"}{" "}
@@ -920,6 +925,8 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
 
 interface PaymentsPhoneBottomSheetProps {
   phoneSheetPayment: PaymentRecord;
+  bills?: Bill[];
+  billingSettings?: BillingSettings;
   existingCustomers: ExistingCustomer[];
   orgProfile: OrganizationProfile;
   loggedInUserName: string;
@@ -934,6 +941,8 @@ interface PaymentsPhoneBottomSheetProps {
 
 export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> = ({
   phoneSheetPayment: p,
+  bills,
+  billingSettings,
   existingCustomers,
   orgProfile,
   loggedInUserName,
@@ -976,7 +985,10 @@ export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> =
       const res = await sendPaymentReceiptOnWhatsApp(
         { ...p, customerPhone: phone },
         orgProfile,
-        { rawBalance },
+        {
+          rawBalance,
+          billDocNo: p.billId ? formatBillRef(p.billId, bills, billingSettings) : undefined,
+        },
       );
       const msg = whatsAppPaymentReceiptMessage(res);
       if (msg) notify(msg.text, msg.kind);
@@ -999,7 +1011,15 @@ export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> =
           <h2 className="text-[17px] font-extrabold m-0 break-words" style={{ color: "var(--text)" }}>
             {isNegative ? "−" : ""}₹{money(Math.abs(p.amount))} · {p.customerName}
           </h2>
-          <span className={`rt-tag shrink-0 ${isNegative ? "rt-tag--due" : "rt-tag--paid"}`}>
+          <span
+            className={`rt-tag shrink-0 ${
+              isReversal && !isRefund
+                ? "!bg-amber-100 !text-amber-900 !border-amber-300"
+                : isNegative
+                  ? "rt-tag--due"
+                  : "rt-tag--paid"
+            }`}
+          >
             {isReversal && !isRefund ? `Reversed · ${modeLabelText(p.mode)}` : modeLabelText(p.mode, isRefund)}
           </span>
         </div>
@@ -1020,7 +1040,7 @@ export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> =
           <div className="rt-ln">
             <span style={{ color: "var(--text-2)" }}>{t("pay.allocatedInvoice")}</span>
             <span className="font-bold" style={{ color: "var(--text)" }}>
-              {p.billId ? `INV-${p.billId}` : "On account"}
+              {p.billId ? formatBillRef(p.billId, bills, billingSettings) : "On account"}
             </span>
           </div>
           <div className="rt-ln">
@@ -1048,7 +1068,7 @@ export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> =
           <button
             type="button"
             onClick={() => onPrint(p)}
-            className="rt-btn-outline rt-btn-outline--primary"
+            className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12.5px] whitespace-nowrap"
           >
             {t("common.print")}
           </button>
@@ -1057,25 +1077,25 @@ export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> =
             type="button"
             onClick={handleShareWhatsAppPdf}
             disabled={sendingWa}
-            className="rt-btn-outline rt-btn-outline--primary disabled:opacity-60"
+            className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12.5px] whitespace-nowrap disabled:opacity-60"
           >
             {sendingWa ? "Preparing..." : "WhatsApp PDF"}
           </button>
 
-          {onEdit && !isRefund && p.amount >= 0 && !p.reversalOf && (
+          {onEdit && !isRefund && (p.amount >= 0 || isReversal) && (
             <button
               type="button"
               onClick={() => onEdit(p)}
-              className="rt-btn-outline rt-btn-outline--primary"
+              className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12.5px] whitespace-nowrap"
             >
-              {t("common.edit")}
+              {isReversal ? "Edit date" : t("common.edit")}
             </button>
           )}
 
           <button
             type="button"
             onClick={() => onStartRefund(p)}
-            className="rt-btn-outline rt-btn-outline--primary"
+            className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12.5px] whitespace-nowrap"
           >
             {t("pay.refund")}
           </button>
@@ -1084,7 +1104,7 @@ export const PaymentsPhoneBottomSheet: React.FC<PaymentsPhoneBottomSheetProps> =
             <button
               type="button"
               onClick={() => onDelete(p)}
-              className={`rt-btn-outline rt-btn-outline--due ${onEdit && !isRefund && p.amount >= 0 ? "col-span-2" : ""}`}
+              className={`rt-btn-outline rt-btn-outline--due !px-2.5 !text-[12.5px] whitespace-nowrap ${onEdit && !isRefund && p.amount >= 0 ? "col-span-2" : ""}`}
             >
               {t("pay.reverse")}
             </button>

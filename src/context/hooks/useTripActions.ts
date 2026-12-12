@@ -20,7 +20,7 @@ import {
   tripCashDue,
 } from "../../utils/billing";
 import { todayISO } from "../../utils/dateLocal";
-import { hasUnsavedBills, saveTrips } from "../../utils/storage";
+import { flushPendingWrites, hasUnsavedBills, saveTrips } from "../../utils/storage";
 import { tripPrimaryWarehouseId } from "../../utils/tripLoads";
 import { describeOverReturn, findOverReturns } from "../../utils/tripReturns";
 import { cloud, cloudFetch, reserveDocNumber } from "../ledgerHelpers";
@@ -462,10 +462,11 @@ export function useTripActions({
         .filter((b) => billBelongsToTrip(currentTrip, b))
         .map((b) => Number(b.id));
       if (hasUnsavedBills(tripBillIds)) {
+        void flushPendingWrites();
         return {
           ok: false,
           error:
-            "Some bills of this trip are still being saved to the cloud. Wait for the \"waiting to upload\" notice to clear, then close the trip.",
+            "Some bills of this trip are still finishing saving to the server. Retrying now — please wait a few seconds and try closing the trip again.",
         };
       }
     }

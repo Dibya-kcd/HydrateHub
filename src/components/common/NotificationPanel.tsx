@@ -60,6 +60,8 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ isOpen, on
         return <Clock className="w-4 h-4 text-amber-600" />;
       case 'credit-notes':
         return <FileText className="w-4 h-4 text-blue-600" />;
+      case 'rev-date-mismatch':
+        return <AlertTriangle className="w-4 h-4 text-amber-600" />;
       default:
         return <AlertTriangle className="w-4 h-4 text-slate-600" />;
     }

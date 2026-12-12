@@ -10,9 +10,10 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { Bill, ExistingCustomer, OrganizationProfile, PaymentRecord } from "../../../types";
+import { Bill, BillingSettings, ExistingCustomer, OrganizationProfile, PaymentRecord } from "../../../types";
 import { getInitials } from "../../ui/HomeKit";
 import { money } from "../../../utils/billing";
+import { formatBillNumber, formatBillRef } from "../../../utils/invoiceCommon";
 import { todayISO } from "../../../utils/dateLocal";
 import { resolveRemainingDueParts } from "../../../utils/paymentReceiptText";
 import {
@@ -24,7 +25,9 @@ import { formatItemDate } from "./paymentsHelpers";
 
 interface PaymentsDetailViewProps {
   payment: PaymentRecord;
+  isReversedOriginal?: boolean;
   bills: Bill[];
+  billingSettings?: BillingSettings;
   existingCustomers: ExistingCustomer[];
   orgProfile: OrganizationProfile;
   loggedInUserName: string;
@@ -39,7 +42,9 @@ interface PaymentsDetailViewProps {
 
 export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
   payment: p,
+  isReversedOriginal = false,
   bills,
+  billingSettings,
   existingCustomers,
   orgProfile,
   loggedInUserName,
@@ -53,6 +58,11 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
 }) => {
   const [sendingWa, setSendingWa] = useState(false);
   const linkedBill = p.billId ? bills.find((b) => b.id === p.billId) : null;
+  const linkedBillLabel = linkedBill
+    ? formatBillNumber(linkedBill, billingSettings)
+    : p.billId
+      ? formatBillRef(p.billId, bills, billingSettings)
+      : "";
   const matchedCustomer = existingCustomers.find(
     (c) => c.name.trim().toLowerCase() === (p.customerName || "").trim().toLowerCase(),
   );
@@ -76,7 +86,7 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
       const res = await sendPaymentReceiptOnWhatsApp(
         { ...p, customerPhone },
         orgProfile,
-        { rawBalance },
+        { rawBalance, billDocNo: linkedBillLabel || undefined },
       );
       const msg = whatsAppPaymentReceiptMessage(res);
       if (msg) notify(msg.text, msg.kind);
@@ -135,18 +145,41 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
 
       {/* Payment Amount Card with Billing Items Inline */}
       <div
-        data-card-tone={p.amount < 0 ? "due" : "received"}
-        className="rounded-2xl border p-4 sm:p-6 shadow-xs space-y-3"
+        data-card-tone={p.reversalOf ? "warning" : isReversedOriginal ? undefined : p.amount < 0 ? "due" : "received"}
+        className={`rounded-2xl border p-4 sm:p-6 shadow-xs space-y-3 ${
+          isReversedOriginal ? "border-violet-200 bg-violet-50/55" : ""
+        }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-black/5 pb-3">
           <div className="flex flex-wrap items-baseline gap-3">
-            <h1 className={`text-3xl sm:text-4xl font-black tracking-tight font-mono tabular-nums ${p.amount < 0 ? "text-rose-700" : "text-emerald-800"}`}>
+            <h1
+              className={`text-3xl sm:text-4xl font-black tracking-tight font-mono tabular-nums ${
+                p.reversalOf
+                  ? "text-amber-800"
+                  : isReversedOriginal
+                    ? "text-violet-700 line-through decoration-violet-400"
+                    : p.amount < 0
+                      ? "text-rose-700"
+                      : "text-emerald-800"
+              }`}
+            >
               {p.amount < 0 ? "−" : "+"}₹{money(Math.abs(p.amount))}
             </h1>
+            {(p.reversalOf || isReversedOriginal) && (
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide border ${
+                  p.reversalOf
+                    ? "bg-amber-100 text-amber-900 border-amber-300"
+                    : "bg-violet-100 text-violet-800 border-violet-300"
+                }`}
+              >
+                {p.reversalOf ? "Reversed (Reversal Entry)" : "Reversed Receipt"}
+              </span>
+            )}
             {/* Billing items inline with payment +/- sign */}
             {linkedBill && linkedBill.items && linkedBill.items.length > 0 ? (
               <div className="inline-flex items-center gap-1.5 flex-wrap text-xs sm:text-sm font-medium text-slate-700 bg-white/80 px-3 py-1.5 rounded-xl border border-black/5">
-                <span className="font-bold text-slate-900">Invoice #{linkedBill.id}:</span>
+                <span className="font-bold text-slate-900">{linkedBillLabel}:</span>
                 <div className="inline-flex items-center gap-1.5 flex-wrap">
                   {linkedBill.items.map((it, idx) => (
                     <span
@@ -160,7 +193,7 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
               </div>
             ) : p.billId ? (
               <span className="text-xs sm:text-sm font-semibold text-slate-700 bg-white/80 px-2.5 py-1 rounded-lg border border-black/5">
-                Invoice #{p.billId}
+                {linkedBillLabel}
               </span>
             ) : null}
           </div>
@@ -169,18 +202,20 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
         {/* Cash line with Edit icon inline only */}
         <div className="flex items-center gap-2 text-xs sm:text-sm text-slate-600 flex-wrap pt-0.5">
           <span>
-            Received on <strong className="text-slate-900 font-semibold">{formatItemDate(p.paymentDate || p.createdAt)} ({p.paymentDate || p.createdAt?.slice(0, 10)})</strong>
+            {p.reversalOf ? "Reversed entry dated" : "Received on"}{" "}
+            <strong className="text-slate-900 font-semibold">{formatItemDate(p.paymentDate || p.createdAt)} ({p.paymentDate || p.createdAt?.slice(0, 10)})</strong>
             {" "}via <strong className="text-slate-900 font-bold uppercase">{p.mode}</strong>
           </span>
-          {!p.isRefund && p.amount >= 0 && !p.reversalOf && (
+          {!p.isRefund && (p.amount >= 0 || Boolean(p.reversalOf)) && (
             <button
               type="button"
               onClick={() => onEdit(p)}
-              className="p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors cursor-pointer ml-1 inline-flex items-center"
-              title="Edit payment"
-              aria-label="Edit payment"
+              className="p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors cursor-pointer ml-1 inline-flex items-center gap-1"
+              title={p.reversalOf ? "Edit reversal date" : "Edit payment"}
+              aria-label={p.reversalOf ? "Edit reversal date" : "Edit payment"}
             >
               <Edit2 className="w-3.5 h-3.5" />
+              {p.reversalOf && <span className="text-xs font-bold text-emerald-700">Edit date</span>}
             </button>
           )}
         </div>
@@ -281,7 +316,7 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
                 <div>
                   <span className="text-slate-500 text-xs block uppercase font-bold">Allocated Invoice</span>
                   <span className="font-mono text-slate-800 font-bold text-xs mt-0.5 block">
-                    Invoice #{p.billId || linkedBill?.id}
+                    {linkedBillLabel}
                   </span>
                 </div>
                 <button
@@ -301,16 +336,22 @@ export const PaymentsDetailView: React.FC<PaymentsDetailViewProps> = ({
 
       {/* Bottom Action Bar: Icon-only buttons (Delete, WhatsApp, Print Receipt, Invoice) */}
       <div data-card-tone="neutral" className="rounded-2xl border p-3 sm:p-4 shadow-xs flex items-center justify-between gap-3">
-        {/* Delete button (icon only) */}
-        <button
-          type="button"
-          onClick={() => onDelete(p)}
-          className="p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer shadow-xs inline-flex items-center justify-center shrink-0"
-          title="Reverse payment (the original stays in the history)"
-          aria-label="Reverse payment"
-        >
-          <Trash2 className="w-5 h-5" />
-        </button>
+        {/* Delete button (icon only) - hidden on reversals since a reversal cannot be reversed again */}
+        {!p.reversalOf ? (
+          <button
+            type="button"
+            onClick={() => onDelete(p)}
+            className="p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer shadow-xs inline-flex items-center justify-center shrink-0"
+            title="Reverse payment (the original stays in the history)"
+            aria-label="Reverse payment"
+          >
+            <Trash2 className="w-5 h-5" />
+          </button>
+        ) : (
+          <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+            Reversal entry · use Edit date above to align its date
+          </div>
+        )}
 
         {/* WhatsApp, Print Receipt, and Invoice buttons */}
         <div className="flex items-center gap-2.5 sm:gap-3">

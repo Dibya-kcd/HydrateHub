@@ -218,6 +218,22 @@ export function formatBillNumber(
   return `${prefix}-${bill.id}`;
 }
 
+/**
+ * Formats a linked bill ID (e.g. `payment.billId`) using the matched bill's
+ * canonical document number (`INV-653`, `NG-12`, etc.), falling back to `#<id>`
+ * only when the bill is not found in `bills`.
+ */
+export function formatBillRef(
+  billId: number | undefined | null,
+  bills?: Pick<Bill, 'id' | 'docNo' | 'docSeries' | 'gstExclude' | 'invoiceType' | 'isGstInvoice' | 'supplyType' | 'customerGstin' | 'taxStamp'>[],
+  settingsOrPrefix?: BillingSettings | string | null,
+): string {
+  if (!billId) return '';
+  const matched = bills?.find((b) => Number(b.id) === Number(billId));
+  if (matched) return formatBillNumber(matched, settingsOrPrefix);
+  return `#${billId}`;
+}
+
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**

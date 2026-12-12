@@ -11,11 +11,13 @@ import {
   UserPlus,
   Zap,
 } from 'lucide-react';
-import { Bill, OrganizationProfile } from '../../../types';
+import { Bill, BillingSettings, OrganizationProfile } from '../../../types';
 import { useLanguage } from '../../../i18n/LanguageContext';
 import { OdiaName } from '../../common/OdiaName';
-import { money } from '../../../utils/billing';
-import { billBalance } from '../../../utils/salesReturns';
+import { money, whatsappLink } from '../../../utils/billing';
+import { billBalance, billNetTotal } from '../../../utils/salesReturns';
+import { formatBillNumber } from '../../../utils/invoiceCommon';
+import { openExternalUrl } from '../../../utils/openExternalUrl';
 
 export type SalesmanTab = 'home' | 'sell' | 'vanStock' | 'bills' | 'customerDue' | 'trips';
 
@@ -29,6 +31,7 @@ export interface SalesmanHomeTabProps {
   totalLoadedItems: number;
   todayStr: string;
   orgProfile?: OrganizationProfile;
+  billingSettings?: BillingSettings;
   setSalesmanTab: (tab: SalesmanTab) => void;
   onOpenAddCustomerModal: () => void;
   onViewInvoiceModal: (bill: Bill) => void;
@@ -44,6 +47,7 @@ export const SalesmanHomeTab: React.FC<SalesmanHomeTabProps> = ({
   totalLoadedItems,
   todayStr,
   orgProfile,
+  billingSettings,
   setSalesmanTab,
   onOpenAddCustomerModal,
   onViewInvoiceModal,
@@ -316,12 +320,13 @@ export const SalesmanHomeTab: React.FC<SalesmanHomeTabProps> = ({
         ) : (
           <div className="space-y-2.5">
             {todayBills.map((bill) => {
-              const total = Number(bill.total) || 0;
+              const total = billNetTotal(bill);
               const paid = Number(bill.amountPaid) || 0;
               const due = billBalance(bill);
               const isFullyPaid = due <= 0;
               const isPartial = paid > 0 && due > 0;
               const itemCount = (bill.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+              const docLabel = formatBillNumber(bill, billingSettings);
 
               return (
                 <div
@@ -335,7 +340,7 @@ export const SalesmanHomeTab: React.FC<SalesmanHomeTabProps> = ({
                         <OdiaName name={bill.retailer} kind="person" />
                       </span>
                       <span className="font-mono text-xs font-bold text-slate-500">
-                        #{bill.id}
+                        {docLabel}
                       </span>
                       <span
                         className={`text-xs font-black px-2 py-0.5 rounded-full uppercase ${
@@ -390,8 +395,8 @@ export const SalesmanHomeTab: React.FC<SalesmanHomeTabProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          const text = `Invoice #${bill.id} from ${orgProfile?.name || 'MrWater Distribution'}: ₹${bill.total} for ${bill.retailer}. Thank you!`;
-                          window.open(`https://wa.me/${bill.phone ? '91' + bill.phone.replace(/\D/g, '') : ''}?text=${encodeURIComponent(text)}`, '_blank');
+                          const text = `${docLabel} from ${orgProfile?.name || 'MrWater Distribution'}: ₹${money(total)} for ${bill.retailer}. Thank you!`;
+                          openExternalUrl(whatsappLink(bill.phone || '', text));
                         }}
                         className="hh-salesman-bill-btn p-1.5 rounded-lg border border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer inline-flex items-center justify-center"
                         title="Share via WhatsApp"

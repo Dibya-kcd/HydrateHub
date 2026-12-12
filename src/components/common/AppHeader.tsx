@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, ChevronLeft, Package, Receipt, Search, Sparkles, Users, X } from 'lucide-react';
+import { Bell, ChevronLeft, Package, Receipt, Search, Users, X } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useNeedsAttention } from '../../hooks/useNeedsAttention';
@@ -7,6 +7,7 @@ import { money } from '../../utils/billing';
 import { invoiceNo } from '../../utils/beatReports';
 import { billBalance, billNetTotal } from '../../utils/salesReturns';
 import { Bill, TabId } from '../../types';
+import { BrandMark } from './BrandMark';
 import { NotificationPanel } from './NotificationPanel';
 import { ProfileAvatarMenu } from './ProfileAvatarMenu';
 import { TaxInvoiceModal } from './TaxInvoiceModal';
@@ -128,9 +129,7 @@ export const AppHeader: React.FC<AppHeaderProps> = () => {
               className="hh-header__brand focus-ring min-w-0"
               aria-label={t('nav.home')}
             >
-              <span className="hh-header__spark" aria-hidden="true">
-                <Sparkles size={14} strokeWidth={2.5} />
-              </span>
+              <BrandMark className="size-7 rounded-lg text-xs" />
               <span className="hh-header__name">{headerTitle}</span>
             </button>
           ) : (

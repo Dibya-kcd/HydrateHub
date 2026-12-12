@@ -2,6 +2,7 @@ import { nameFromMap } from "../../../hooks/useAutoOdiaName";
 import { ExistingCustomer, OrganizationProfile } from "../../../types";
 import { money } from "../../../utils/billing";
 import { isAdvanceAdjustmentRow, signedPaymentAmount } from "../../../utils/paymentAllocation";
+import { findCancelledReversalPairIds, findDateMismatchedReversals } from "../../../utils/paymentReversal";
 import { billBalance } from "../../../utils/salesReturns";
 import { normCustName } from "../../../context/ledgerHelpers";
 import type { LedgerEntry } from "./customerFormUtils";
@@ -42,6 +43,7 @@ export function computeCustomerDetailLedger(args: {
   customerTypeByName: Map<string, string>;
   orgProfile?: OrganizationProfile;
   ledgerFilter: "all" | "bill" | "payment" | "return";
+  showReversed?: boolean;
   getCustomerLedger: (customerKey: string, phone?: string, altPhone?: string) => any;
   getCustomerCreditSummary: (customerName: string) => any;
 }) {
@@ -53,6 +55,7 @@ export function computeCustomerDetailLedger(args: {
     customerTypeByName,
     orgProfile,
     ledgerFilter,
+    showReversed = false,
     getCustomerLedger,
     getCustomerCreditSummary,
   } = args;
@@ -98,8 +101,11 @@ export function computeCustomerDetailLedger(args: {
       });
     }
   }
+  const cancelledPairs = findCancelledReversalPairIds(ledger.payments || []);
+  const mismatchedReversals = findDateMismatchedReversals(ledger.payments || []);
   const presentPayIds = new Set(ledger.payments.map((p: any) => p.id));
   for (const p of ledger.payments) {
+    if (!showReversed && cancelledPairs.pairedIds.has(String(p.id))) continue;
     const isLegacy = String(p.id || "").startsWith("legacy_pay_");
     ledgerEntries.push({
       kind: "payment",
@@ -187,6 +193,10 @@ export function computeCustomerDetailLedger(args: {
     rawBalance,
     isOverLimit,
     entriesWithBalance,
+    pairedReversedCount: cancelledPairs.pairedIds.size,
+    reversedOriginalIds: cancelledPairs.reversedIds,
+    reversalEntryIds: cancelledPairs.reversalIds,
+    mismatchedReversals,
     statementWaText,
     statementWaUrl,
     customerTypeLabel,

@@ -6,6 +6,7 @@ import { money } from '../../utils/billing';
 import type { Bill, CancelledSalesReturn, SalesReturn } from '../../types';
 import { SalesReturnModal } from '../common/SalesReturnModal';
 import { trackedStage } from './ExpiryReturnsTracker';
+import { formatBillNumber, formatBillRef } from '../../utils/invoiceCommon';
 
 /**
  * Every customer return (credit note), newest first: good crates that went back to stock AND
@@ -13,7 +14,7 @@ import { trackedStage } from './ExpiryReturnsTracker';
  * return of good crates showed up nowhere except on its own invoice.
  */
 export const CustomerReturnsList: React.FC = () => {
-  const { bills, cancelSalesReturn, products, inventoryDispositions } = useLedger();
+  const { bills, billingSettings, cancelSalesReturn, products, inventoryDispositions } = useLedger();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<{ bill: Bill; ret: SalesReturn } | null>(null);
   const [cancelling, setCancelling] = useState<{ bill: Bill; ret: SalesReturn } | null>(null);
@@ -207,7 +208,7 @@ export const CustomerReturnsList: React.FC = () => {
                     <span className="text-sm font-extrabold text-rose-700 tabular-nums shrink-0">−₹{money(r.credit)}</span>
                   </div>
                   <div className="text-xs text-slate-500 leading-snug">
-                    {r.date} · Invoice #{r.billId}
+                    {r.date} · {formatBillNumber(r.bill, billingSettings)}
                     {r.reason ? ` · ${r.reason}` : ''}
                     {r.revised ? ` · ${r.revised}` : ''}
                   </div>
@@ -283,7 +284,7 @@ export const CustomerReturnsList: React.FC = () => {
             {cancelledList.map((c) => (
               <li key={c.key} className="text-xs text-slate-600 flex flex-wrap justify-between gap-2 border-b border-slate-200/70 pb-1.5 last:border-b-0 last:pb-0">
                 <span>
-                  <strong className="text-slate-800">{c.ret.creditNoteNo}</strong> · {c.customer} (Inv #{c.billId}) ·{' '}
+                  <strong className="text-slate-800">{c.ret.creditNoteNo}</strong> · {c.customer} ({formatBillRef(c.billId, bills, billingSettings)}) ·{' '}
                   <span className="italic">{c.ret.cancelReason}</span>
                 </span>
                 <span className="font-mono text-slate-500">₹{money(c.ret.totalCredit)} · {(c.ret.cancelledAt || '').slice(0, 10)}</span>
@@ -301,7 +302,7 @@ export const CustomerReturnsList: React.FC = () => {
         <div role="dialog" aria-modal="true" aria-label="Cancel return" className="fixed inset-0 z-[9998] bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-4 space-y-3 text-sm">
             <h3 className="font-bold text-slate-900">
-              Cancel return {cancelling.ret.creditNoteNo} (invoice #{cancelling.bill.id})
+              Cancel return {cancelling.ret.creditNoteNo} ({formatBillNumber(cancelling.bill, billingSettings)})
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               The ₹{money(cancelling.ret.totalCredit)} credit is reversed, so the invoice owes it again. Crates restocked by

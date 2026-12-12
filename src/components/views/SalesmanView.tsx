@@ -73,6 +73,7 @@ export const SalesmanView: React.FC = () => {
     currentUser,
     todayStr,
     selectedTripId,
+    billingSettings,
     getVehicleStock,
   });
 
@@ -720,6 +721,7 @@ export const SalesmanView: React.FC = () => {
               totalLoadedItems={totalLoadedItems}
               todayStr={todayStr}
               orgProfile={orgProfile}
+              billingSettings={billingSettings}
               setSalesmanTab={setSalesmanTab}
               onOpenAddCustomerModal={() => setShowHomeAddCustomerModal(true)}
               onViewInvoiceModal={setInvoiceModalBill}
@@ -762,6 +764,7 @@ export const SalesmanView: React.FC = () => {
               palette={palette}
               fz={fz}
               orgProfile={orgProfile}
+              billingSettings={billingSettings}
               onViewInvoiceModal={setInvoiceModalBill}
             />
           )}
@@ -859,10 +862,18 @@ export const SalesmanView: React.FC = () => {
           {salesmanTab === 'customerDue' && (
             <SalesmanCustomerDueLookup
               bills={bills}
-              onSelectForSale={(customerName, phone) => {
+              onSelectForSale={(customerName, phone, customerId) => {
                 setSelectedRetailer(customerName);
                 setRetailerPhone(phone);
-                setRetailerCustomerId('');
+                const resolvedId =
+                  customerId ||
+                  existingCustomers.find(
+                    (c) =>
+                      c.name.trim().toLowerCase() === customerName.trim().toLowerCase() &&
+                      (!phone || c.phone === phone),
+                  )?.id ||
+                  '';
+                setRetailerCustomerId(resolvedId);
                 setSalesmanTab('sell');
                 if (isLowVision) speakAssistiveText(`Selected ${customerName} for sale.`);
               }}

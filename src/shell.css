@@ -3303,6 +3303,8 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   #view-expenses > .hh-sales-top,
   #view-crates > .hh-sales-top,
   #view-products > .hh-sales-top,
+  #view-cashbook > .hh-sales-top,
+  #view-supplier-ledger > .hh-sales-top,
   #view-reports .hh-sales-top {
     margin-block-end: 10px !important;
   }
@@ -3318,6 +3320,8 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   #view-expenses,
   #view-crates,
   #view-products,
+  #view-cashbook,
+  #view-supplier-ledger,
   .hh-view {
     overflow: visible !important;
   }
@@ -3468,6 +3472,14 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   .rt-ico--paid {
     background: var(--paid-bg);
     color: var(--paid);
+  }
+  .rt-ico--reversed {
+    background: #f5f3ff;
+    color: #6d28d9;
+  }
+  .rt-ico--amber {
+    background: #fef3c7;
+    color: #b45309;
   }
   .rt-ico--neutral {
     background: #eef0f2;
@@ -4068,10 +4080,8 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
     color: var(--primary);
     font-size: calc(12px * var(--app-font-scale, 1));
     font-weight: 700;
-    max-width: 48%;
+    flex-shrink: 0;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .rt-utabs {
     display: flex;
@@ -4079,13 +4089,19 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
     gap: 2px;
     margin: 0 calc(var(--page-pad) * -1);
     padding: 0 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .rt-utabs::-webkit-scrollbar {
+    display: none;
   }
   .rt-utab {
     position: relative;
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 0 auto;
+    min-width: max-content;
     min-height: 44px;
-    padding: 8px 4px 10px;
+    padding: 8px 8px 10px;
     border: 0;
     border-radius: 0 !important;
     background: transparent;
@@ -4095,8 +4111,6 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
     text-align: center;
     cursor: pointer;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .rt-utab[aria-selected="true"] {
     color: var(--surface);
@@ -4115,6 +4129,10 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
 
   .hh-hist-card--amber {
     border-left-color: var(--soon-edge);
+  }
+  .hh-hist-card--reversed {
+    border-left-color: #7c3aed;
+    background: #faf8ff;
   }
   .hh-hist-card--primary {
     border-left-color: var(--primary);
@@ -4971,13 +4989,15 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   }
   .hh-set-seg2__btn {
     min-height: 42px;
-    padding: 8px 12px;
+    padding: 8px 10px;
     border-radius: 12px !important;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
-    font-size: calc(13px * var(--app-font-scale, 1));
+    font-size: calc(12.5px * var(--app-font-scale, 1));
     font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
     cursor: pointer;
     box-shadow: none !important;
   }

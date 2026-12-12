@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Pencil, Save } from 'lucide-react';
 import { Bill, PaymentRecord, Product, Trip, TripShortageInput, TripShortageReason, Warehouse } from '../../types';
 import { useLedger } from '../../context/LedgerContext';
@@ -7,6 +7,7 @@ import { billBelongsToTrip } from '../../utils/billing';
 import { computeTripMoney } from '../../utils/tripCashExpectation';
 import { describeOverReturn, findOverReturns } from '../../utils/tripReturns';
 import { compareProductsInSequence } from '../../utils/sizeColor';
+import { flushPendingWrites } from '../../utils/storage';
 import {
   FlowBadge,
   FlowFooter,
@@ -78,6 +79,10 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
   const [phoneStep, setPhoneStep] = useState<1 | 2 | 3 | 'finalise'>(1);
   const [draftBadge, setDraftBadge] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void flushPendingWrites();
+  }, []);
   // Typed-but-not-closed values from this device (see DraftExtras); only for an open trip whose saved counts match.
   const [savedDraft] = useState<DraftExtras | null>(() => {
     if (trip.status === 'closed') return null;

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import type { InventoryBatch, Warehouse } from '../../types';
+import type { CanonicalActionIntent, InventoryBatch, Warehouse } from '../../types';
 import { generateBatchNumber } from '../../utils/billing';
 import { todayISO } from "../../utils/dateLocal";
 import {
@@ -23,6 +23,7 @@ import {
 import { PhoneWarehousesFlow } from './warehouses/PhoneWarehousesFlow';
 import { WarehouseSubTabs } from './warehouses/WarehouseSubTabs';
 import { WarehouseModals } from './warehouses/WarehouseModals';
+import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 
 export interface WarehousesViewProps {
   embedded?: boolean;
@@ -51,6 +52,9 @@ export const WarehousesView: React.FC<WarehousesViewProps> = ({
     fz,
     scale,
     setTab,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
   const isPhone = useIsMobile(1023);
 
@@ -61,6 +65,7 @@ export const WarehousesView: React.FC<WarehousesViewProps> = ({
   const [selectedMobileWhId, setSelectedMobileWhId] = useState<string | null>(null);
   const [mobileLotFilter, setMobileLotFilter] = useState<'all' | 'expiring'>('all');
   const [mobileBatchSheet, setMobileBatchSheet] = useState<InventoryBatch | null>(null);
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
 
   // Deletion modals state
   const [warehouseToDelete, setWarehouseToDelete] = useState<Warehouse | null>(null);
@@ -193,6 +198,23 @@ export const WarehousesView: React.FC<WarehousesViewProps> = ({
     });
     setShowWarehouseModal(true);
   };
+
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== 'warehouse') return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    setActiveSubTab('warehouses');
+    const targetWh = (warehouses || []).find((w) => String(w.id) === String(intent.entityId));
+    if (!targetWh) return;
+    if (isPhone && !embedded) {
+      setSelectedMobileWhId(targetWh.id);
+      setMobileWhView('detail');
+    } else {
+      handleOpenEditWarehouse(targetWh);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingCanonicalAction, warehouses]);
 
   const handleSaveWarehouse = (e: React.FormEvent) => {
     e.preventDefault();
@@ -381,6 +403,19 @@ export const WarehousesView: React.FC<WarehousesViewProps> = ({
 
   return (
     <div id="view-warehouses" className={embedded ? 'w-full' : 'py-1 lg:p-6 max-w-none lg:max-w-7xl mx-auto'}>
+      {activeReturnIntent && (
+        <div className="mb-3">
+          <CanonicalReturnBanner
+            intent={activeReturnIntent}
+            onReturn={() => {
+              const intent = activeReturnIntent;
+              setActiveReturnIntent(null);
+              returnFromCanonicalAction(intent);
+            }}
+            onDismiss={() => setActiveReturnIntent(null)}
+          />
+        </div>
+      )}
       {isPhone && !embedded ? (
         <PhoneWarehousesFlow
           showWarehouseModal={showWarehouseModal}

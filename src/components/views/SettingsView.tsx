@@ -5,7 +5,8 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { BeatsSettings } from './BeatsSettings';
 import { useAvatarId } from '../common/UserAvatar';
-import { GstMode, PriceType, Salesman } from '../../types';
+import { CanonicalActionIntent, GstMode, PriceType, Salesman } from '../../types';
+import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 import { validateOrgProfile, summarizeErrors, normalizeGstin } from '../../utils/validation';
 import { SettingsBusinessMobile, SettingsBillingMobile } from './settings/SettingsMobileBusinessBilling';
 import { SettingsFleetMobile, SettingsStaffMobile } from './settings/SettingsMobileFleetStaff';
@@ -63,6 +64,9 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     resetToDefault,
     logout,
     setTab,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
   const avatarId = useAvatarId();
   const isPhone = useIsMobile(1023);
@@ -100,10 +104,26 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
   }, [initialSection, currentUser?.role]);
 
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
+  useEffect(() => {
+    if (!pendingCanonicalAction || pendingCanonicalAction.entityType !== 'settings') return;
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    const idStr = String(intent.entityId || '').toLowerCase();
+    const targetSec: SettingsSection =
+      idStr.includes('billing')
+        ? 'billing'
+        : idStr.includes('opening') && currentUser?.role === 'admin'
+          ? 'opening'
+          : 'business';
+    setActiveSection(targetSec);
+    setMobileSection(targetSec);
+  }, [pendingCanonicalAction, currentUser?.role, clearPendingCanonicalAction]);
+
   const [showMobileAddFleet, setShowMobileAddFleet] = useState(false);
   const [mobileFleetDriver, setMobileFleetDriver] = useState('');
   const [showMobileAddStaff, setShowMobileAddStaff] = useState(false);
-  const [mobileStaffRole, setMobileStaffRole] = useState<'admin' | 'salesman'>('salesman');
   const [showAvatarSheet, setShowAvatarSheet] = useState(false);
   const [showResetSheet, setShowResetSheet] = useState(false);
   const [showMoreBilling, setShowMoreBilling] = useState(false);
@@ -244,8 +264,9 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
   const [newWhRegNo, setNewWhRegNo] = useState('');
 
   // New Staff Form State
+  const [newStaffName, setNewStaffName] = useState('');
   const [newStaffIdentifier, setNewStaffIdentifier] = useState('');
-  const [newStaffRole, setNewStaffRole] = useState<'driver' | 'salesman' | 'manager' | 'accountant' | 'admin'>('driver');
+  const [newStaffRole, setNewStaffRole] = useState<'driver' | 'salesman'>('salesman');
   const [newStaffPin, setNewStaffPin] = useState('');
 
   // Derive distinct vehicles from database trips and salesmen
@@ -396,12 +417,30 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
   // Add Staff Member directly to database
   const handleAddStaffMember = async (e: React.FormEvent): Promise<boolean> => {
     e.preventDefault();
-    if (!newStaffIdentifier.trim()) return false;
+    const rawPhone = newStaffIdentifier.trim();
+    if (!rawPhone) return false;
 
-    const identifier = newStaffIdentifier.trim();
-    const isEmail = identifier.includes('@');
-    const name = isEmail ? identifier.split('@')[0] : identifier;
-    const phone = isEmail ? '9' + Math.floor(100000000 + Math.random() * 900000000) : identifier;
+    if (rawPhone.includes('@')) {
+      setToastMessage('Field staff sign in with a 10-digit mobile number and PIN (emails are not supported).');
+      setTimeout(() => setToastMessage(null), 3500);
+      return false;
+    }
+
+    const digits = rawPhone.replace(/\D/g, '');
+    const normalizedPhone =
+      digits.length > 10 && digits.startsWith('91')
+        ? digits.slice(2, 12)
+        : digits.length === 11 && digits.startsWith('0')
+          ? digits.slice(1)
+          : digits;
+
+    if (!/^\d{10}$/.test(normalizedPhone)) {
+      setToastMessage('Enter a valid 10-digit mobile number for this staff member.');
+      setTimeout(() => setToastMessage(null), 3500);
+      return false;
+    }
+
+    const name = newStaffName.trim() || `Staff ${normalizedPhone.slice(-4)}`;
 
     // A real PIN is required: the old form silently gave everyone 1234.
     if (!/^\d{4,6}$/.test(newStaffPin)) {
@@ -413,7 +452,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     const res = await addSalesman(
       {
         name,
-        phone,
+        phone: normalizedPhone,
         active: true,
         defaultVehicle: existingVehicles[0] || 'Van 1',
       },
@@ -421,7 +460,8 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     );
 
     if (res.success) {
-      setToastMessage(`${name} added. They sign in on the salesman login with phone ${phone} and the PIN you set.`);
+      setToastMessage(`${name} added (${newStaffRole === 'driver' ? 'Delivery Driver' : 'Field Salesman'}). Login: ${normalizedPhone}`);
+      setNewStaffName('');
       setNewStaffIdentifier('');
       setNewStaffPin('');
       setTimeout(() => setToastMessage(null), 3500);
@@ -455,8 +495,20 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
       setEditStaffError('Staff name is required.');
       return;
     }
-    if (!editStaffPhone.trim()) {
-      setEditStaffError('Phone number / login identifier is required.');
+    const rawEditPhone = editStaffPhone.trim();
+    if (!rawEditPhone || rawEditPhone.includes('@')) {
+      setEditStaffError('A valid 10-digit mobile number is required for staff login.');
+      return;
+    }
+    const editDigits = rawEditPhone.replace(/\D/g, '');
+    const normalizedEditPhone =
+      editDigits.length > 10 && editDigits.startsWith('91')
+        ? editDigits.slice(2, 12)
+        : editDigits.length === 11 && editDigits.startsWith('0')
+          ? editDigits.slice(1)
+          : editDigits;
+    if (!/^\d{10}$/.test(normalizedEditPhone)) {
+      setEditStaffError('Enter a valid 10-digit mobile number.');
       return;
     }
     if (editStaffNewPin.trim() && !/^\d{4,6}$/.test(editStaffNewPin.trim())) {
@@ -475,7 +527,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
         editingStaff.id,
         {
           name: editStaffName.trim(),
-          phone: editStaffPhone.trim(),
+          phone: normalizedEditPhone,
           defaultVehicle: editStaffVehicle.trim(),
           seriesCode: cleanSeriesCode || undefined,
           active: editStaffActive,
@@ -592,12 +644,32 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           ? 'a5'
           : 'a4';
 
+    const wrapMobileReturn = (node: React.ReactNode) =>
+      activeReturnIntent ? (
+        <>
+          <div className="hh-view pb-0 pt-2">
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          </div>
+          {node}
+        </>
+      ) : (
+        node
+      );
+
     if (mobileSection === 'beats' && isOwnerAdmin) {
-      return <BeatsSettings onBack={() => setMobileSection(null)} />;
+      return wrapMobileReturn(<BeatsSettings onBack={() => setMobileSection(null)} />);
     }
 
     if (mobileSection === 'opening' && isOwnerAdmin) {
-      return (
+      return wrapMobileReturn(
         <SettingsOpeningMobile
           setMobileSection={setMobileSection}
           toastMessage={toastMessage}
@@ -607,7 +679,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'business') {
-      return (
+      return wrapMobileReturn(
         <SettingsBusinessMobile
           setMobileSection={setMobileSection}
           profileForm={profileForm}
@@ -621,7 +693,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'billing') {
-      return (
+      return wrapMobileReturn(
         <SettingsBillingMobile
           setMobileSection={setMobileSection}
           billingForm={billingForm}
@@ -637,7 +709,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'fleet') {
-      return (
+      return wrapMobileReturn(
         <SettingsFleetMobile
           setMobileSection={setMobileSection}
           showMobileAddFleet={showMobileAddFleet}
@@ -664,7 +736,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'staff') {
-      return (
+      return wrapMobileReturn(
         <SettingsStaffMobile
           setMobileSection={setMobileSection}
           salesmen={salesmen}
@@ -675,8 +747,8 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           existingVehicles={existingVehicles}
           showMobileAddStaff={showMobileAddStaff}
           setShowMobileAddStaff={setShowMobileAddStaff}
-          mobileStaffRole={mobileStaffRole}
-          setMobileStaffRole={setMobileStaffRole}
+          newStaffName={newStaffName}
+          setNewStaffName={setNewStaffName}
           newStaffIdentifier={newStaffIdentifier}
           setNewStaffIdentifier={setNewStaffIdentifier}
           newStaffPin={newStaffPin}
@@ -720,7 +792,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'display') {
-      return (
+      return wrapMobileReturn(
         <SettingsDisplayMobile
           setMobileSection={setMobileSection}
           t={t}
@@ -745,7 +817,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'cloud') {
-      return (
+      return wrapMobileReturn(
         <SettingsCloudMobile
           setMobileSection={setMobileSection}
           supabaseConfig={supabaseConfig}
@@ -762,7 +834,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'backups') {
-      return (
+      return wrapMobileReturn(
         <SettingsBackupsMobile
           setMobileSection={setMobileSection}
           exportBackup={exportBackup}
@@ -791,7 +863,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
       );
     }
 
-    return (
+    return wrapMobileReturn(
       <SettingsHomeMobile
         t={t}
         isOwnerAdmin={isOwnerAdmin}
@@ -809,6 +881,17 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
   return (
     <div id="view-settings" className="hh-view w-full min-w-0 text-neutral-900 font-sans">
       <div className="w-full space-y-3 sm:space-y-5">
+        {activeReturnIntent && (
+          <CanonicalReturnBanner
+            intent={activeReturnIntent}
+            onReturn={() => {
+              const intent = activeReturnIntent;
+              setActiveReturnIntent(null);
+              returnFromCanonicalAction(intent);
+            }}
+            onDismiss={() => setActiveReturnIntent(null)}
+          />
+        )}
         {/* Page Header */}
         <div className="hh-pagehead flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -930,6 +1013,8 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
             handleOpenEditStaff={handleOpenEditStaff}
             handleOpenSetPin={handleOpenSetPin}
             setDeletingStaff={setDeletingStaff}
+            newStaffName={newStaffName}
+            setNewStaffName={setNewStaffName}
             newStaffIdentifier={newStaffIdentifier}
             setNewStaffIdentifier={setNewStaffIdentifier}
             newStaffPin={newStaffPin}

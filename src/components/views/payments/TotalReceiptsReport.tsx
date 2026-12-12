@@ -7,9 +7,16 @@ import { useLanguage } from '../../../i18n/LanguageContext';
 import { money } from '../../../utils/billing';
 import { todayISO } from '../../../utils/dateLocal';
 import { buildDaySummary, buildDueInvoices, buildReceiptRegister, OVERDUE_AFTER_DAYS } from '../../../utils/beatReports';
-import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownload';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectColumnsForTable,
+  type ExportColumnDef,
+} from '../../../utils/reportDownload';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
-import { rsShort } from '../reports/mobile/PhoneKit';
+import { PhoneDownloadBar, rsShort } from '../reports/mobile/PhoneKit';
 import { fmtRs, fmtShort, MODE_LABEL, ShowMore } from './reportUi';
 import {
   ReportBreakdownLine,
@@ -32,6 +39,29 @@ interface Props {
 
 const PAGE = 100;
 
+const PAID_COLUMNS: ExportColumnDef[] = [
+  { id: 'date', label: 'Date', required: true },
+  { id: 'receipt', label: 'Receipt no', required: true },
+  { id: 'customer', label: 'Customer', required: true },
+  { id: 'beat', label: 'Beat' },
+  { id: 'mode', label: 'Mode' },
+  { id: 'invoice', label: 'Invoice' },
+  { id: 'received', label: 'Received (Rs.)' },
+  { id: 'note', label: 'Reference (Excel)' },
+];
+
+const DUE_COLUMNS: ExportColumnDef[] = [
+  { id: 'invoice', label: 'Invoice', required: true },
+  { id: 'date', label: 'Date', required: true },
+  { id: 'customer', label: 'Customer', required: true },
+  { id: 'phone', label: 'Phone (Excel)' },
+  { id: 'beat', label: 'Beat' },
+  { id: 'total', label: 'Invoice total (Rs.)' },
+  { id: 'paid', label: 'Paid (Rs.)' },
+  { id: 'balance', label: 'Balance due (Rs.)' },
+  { id: 'age', label: 'Age (days)' },
+];
+
 /**
  * Total receipts: every receipt in the period ("Paid") or every invoice that still has money to collect ("Due").
  * The download button always downloads the list that is on screen.
@@ -45,6 +75,18 @@ export const TotalReceiptsReport: React.FC<Props> = ({ periodLabel, inPeriod }) 
   const [beat, setBeat] = useState('all');
   const [search, setSearch] = useState('');
   const [visible, setVisible] = useState(PAGE);
+  const [paidCols, setPaidCols] = useState<string[]>(() => PAID_COLUMNS.map((c) => c.id));
+  const [dueCols, setDueCols] = useState<string[]>(() => DUE_COLUMNS.map((c) => c.id));
+
+  const activeColumns = mode === 'paid' ? PAID_COLUMNS : DUE_COLUMNS;
+  const activeColIds = useMemo(
+    () => normalizeSelectedColumns(activeColumns, mode === 'paid' ? paidCols : dueCols),
+    [activeColumns, mode, paidCols, dueCols],
+  );
+  const handleSelectedColsChange = (ids: string[]) => {
+    if (mode === 'paid') setPaidCols(ids);
+    else setDueCols(ids);
+  };
 
   const shop = orgProfile?.name || 'MrWater Distribution';
   const beatLabel = beat === 'all' ? 'All beats' : beat === 'none' ? 'No beat yet' : beats.find((b) => b.id === beat)?.name || 'Beat';
@@ -102,54 +144,68 @@ export const TotalReceiptsReport: React.FC<Props> = ({ periodLabel, inPeriod }) 
   const exportExcel = () => {
     if (mode === 'paid') {
       return downloadXlsx(`total-receipts-paid-${fileStamp()}.xlsx`, [
-        {
-          name: 'Paid receipts',
-          header: ['Date', 'Receipt no', 'Customer', 'Beat', 'Mode', 'Invoice', 'Amount received', 'Reference'],
-          rows: paidRows.map((r) => [r.date, r.receiptNo, r.customerName, r.beatName, MODE_LABEL[r.mode] || r.mode, r.invoiceLabel, r.amount, r.note]),
-          total: ['Total', '', '', '', '', '', reg.total, ''],
-        },
+        selectColumnsForTable(
+          {
+            name: 'Paid receipts',
+            header: ['Date', 'Receipt no', 'Customer', 'Beat', 'Mode', 'Invoice', 'Amount received', 'Reference'],
+            rows: paidRows.map((r) => [r.date, r.receiptNo, r.customerName, r.beatName, MODE_LABEL[r.mode] || r.mode, r.invoiceLabel, r.amount, r.note]),
+            total: ['Total', '', '', '', '', '', reg.total, ''],
+          },
+          ['date', 'receipt', 'customer', 'beat', 'mode', 'invoice', 'received', 'note'],
+          activeColIds,
+        ),
       ]);
     }
     return downloadXlsx(`total-receipts-due-${fileStamp()}.xlsx`, [
-      {
-        name: 'Due invoices',
-        header: ['Invoice', 'Date', 'Customer', 'Phone', 'Beat', 'Invoice total', 'Paid', 'Balance due', 'Age (days)'],
-        rows: due.rows.map((r) => [r.invoiceNo, r.date, r.customerName, r.phone, r.beatName, r.total, r.paid, r.balance, r.ageDays]),
-        total: ['Total', '', '', '', '', '', '', due.total, ''],
-      },
+      selectColumnsForTable(
+        {
+          name: 'Due invoices',
+          header: ['Invoice', 'Date', 'Customer', 'Phone', 'Beat', 'Invoice total', 'Paid', 'Balance due', 'Age (days)'],
+          rows: due.rows.map((r) => [r.invoiceNo, r.date, r.customerName, r.phone, r.beatName, r.total, r.paid, r.balance, r.ageDays]),
+          total: ['Total', '', '', '', '', '', '', due.total, ''],
+        },
+        ['invoice', 'date', 'customer', 'phone', 'beat', 'total', 'paid', 'balance', 'age'],
+        activeColIds,
+      ),
     ]);
   };
 
   const exportPdf = () => {
     if (mode === 'paid') {
+      const section = selectColumnsForTable(
+        {
+          header: ['Date', 'Receipt', 'Customer', 'Beat', 'Mode', 'Invoice', 'Received (Rs.)'],
+          rows: paidRows.map((r) => [r.date, r.receiptNo, r.customerName, r.beatName, MODE_LABEL[r.mode] || r.mode, r.invoiceLabel || '-', money(r.amount)]),
+          total: ['Total', '', '', '', '', '', money(reg.total)],
+          rightAlign: [6],
+        },
+        ['date', 'receipt', 'customer', 'beat', 'mode', 'invoice', 'received'],
+        activeColIds,
+      );
       return downloadPdf({
         filename: `total-receipts-paid-${fileStamp()}.pdf`,
         title: 'Total receipts - paid',
         subtitle: [shop, `Period: ${periodLabel}`, `Beat: ${beatLabel}`],
-        landscape: true,
-        sections: [
-          {
-            header: ['Date', 'Receipt', 'Customer', 'Beat', 'Mode', 'Invoice', 'Received (Rs.)'],
-            rows: paidRows.map((r) => [r.date, r.receiptNo, r.customerName, r.beatName, MODE_LABEL[r.mode] || r.mode, r.invoiceLabel || '-', money(r.amount)]),
-            total: ['Total', '', '', '', '', '', money(reg.total)],
-            rightAlign: [6],
-          },
-        ],
+        landscape: section.header.length > 5,
+        sections: [section],
       });
     }
+    const section = selectColumnsForTable(
+      {
+        header: ['Invoice', 'Date', 'Customer', 'Beat', 'Invoice total (Rs.)', 'Paid (Rs.)', 'Balance due (Rs.)', 'Age (days)'],
+        rows: due.rows.map((r) => [r.invoiceNo, r.date, r.customerName, r.beatName, money(r.total), money(r.paid), money(r.balance), r.ageDays]),
+        total: ['Total', '', '', '', '', '', money(due.total), ''],
+        rightAlign: [4, 5, 6, 7],
+      },
+      ['invoice', 'date', 'customer', 'beat', 'total', 'paid', 'balance', 'age'],
+      activeColIds,
+    );
     return downloadPdf({
       filename: `total-receipts-due-${fileStamp()}.pdf`,
       title: 'Total receipts - due invoices',
       subtitle: [shop, `Due as on ${today}`, `Beat: ${beatLabel}`],
-      landscape: true,
-      sections: [
-        {
-          header: ['Invoice', 'Date', 'Customer', 'Beat', 'Invoice total (Rs.)', 'Paid (Rs.)', 'Balance due (Rs.)', 'Age (days)'],
-          rows: due.rows.map((r) => [r.invoiceNo, r.date, r.customerName, r.beatName, money(r.total), money(r.paid), money(r.balance), r.ageDays]),
-          total: ['Total', '', '', '', '', '', money(due.total), ''],
-          rightAlign: [4, 5, 6, 7],
-        },
-      ],
+      landscape: section.header.length > 5,
+      sections: [section],
     });
   };
 
@@ -363,27 +419,14 @@ export const TotalReceiptsReport: React.FC<Props> = ({ periodLabel, inPeriod }) 
 
         <ShowMore shown={visible} total={shownCount} onMore={() => setVisible((v) => v + PAGE)} />
 
-        <div className="h-20" aria-hidden="true" />
-        <div className="rt-dlbar">
-          <div className="rt-dlbar__grid">
-            <button
-              type="button"
-              disabled={empty}
-              onClick={exportExcel}
-              className="rt-btn-outline rt-btn-outline--primary w-full"
-            >
-              {t('pay.excel')}
-            </button>
-            <button
-              type="button"
-              disabled={empty}
-              onClick={exportPdf}
-              className="rt-btn w-full"
-            >
-              {t('pay.pdf')}
-            </button>
-          </div>
-        </div>
+        <PhoneDownloadBar
+          onExcel={exportExcel}
+          onPdf={exportPdf}
+          disabled={empty}
+          columns={activeColumns}
+          selectedColumns={activeColIds}
+          onSelectedColumnsChange={handleSelectedColsChange}
+        />
       </div>
     );
   }
@@ -393,7 +436,17 @@ export const TotalReceiptsReport: React.FC<Props> = ({ periodLabel, inPeriod }) 
       <ReportTitleBar
         title="Total receipts"
         sub={mode === 'paid' ? `${periodLabel} · every receipt taken` : `Due as on today · ${due.rows.length} invoice${due.rows.length === 1 ? '' : 's'} to collect`}
-        actions={<ReportDownloadButtons onExcel={exportExcel} onPdf={exportPdf} disabled={empty} reportTitle="Total receipts" />}
+        actions={
+          <ReportDownloadButtons
+            onExcel={exportExcel}
+            onPdf={exportPdf}
+            disabled={empty}
+            reportTitle="Total receipts"
+            columns={activeColumns}
+            selectedColumns={activeColIds}
+            onSelectedColumnsChange={handleSelectedColsChange}
+          />
+        }
       />
 
       {mode === 'paid' ? (

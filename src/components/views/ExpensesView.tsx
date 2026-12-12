@@ -17,6 +17,7 @@ import type { BusinessExpenseRecord } from "../../utils/storage";
 import { EXPENSE_LABELS, PAY_CATEGORIES } from "../../utils/netProfit";
 import { money } from "../../utils/billing";
 import { todayISO } from "../../utils/dateLocal";
+import { formatBillRef } from "../../utils/invoiceCommon";
 import type { CanonicalActionIntent } from "../../types";
 import type { PartyOption } from "../common/PartySearchSelect";
 import { CanonicalReturnBanner } from "../common/CanonicalReturnBanner";
@@ -47,6 +48,7 @@ export const ExpensesView: React.FC = () => {
     trips,
     salesmen,
     bills,
+    billingSettings,
     pendingCanonicalAction,
     clearPendingCanonicalAction,
     returnFromCanonicalAction,
@@ -332,14 +334,20 @@ export const ExpensesView: React.FC = () => {
   }, [partyOptions, paidTo]);
 
   const phoneLinkSummary = useMemo(() => {
+    const parsedBillId = Number(billId);
+    const billLabel = billId
+      ? Number.isFinite(parsedBillId) && parsedBillId > 0
+        ? formatBillRef(parsedBillId, bills, billingSettings)
+        : `Bill #${billId}`
+      : "";
     return [
       tripId ? `Trip #${tripId}` : "",
-      billId ? `Invoice #${billId}` : "",
+      billLabel,
       referenceNote.trim() || "",
     ]
       .filter(Boolean)
       .join(" · ");
-  }, [tripId, billId, referenceNote]);
+  }, [tripId, billId, referenceNote, bills, billingSettings]);
 
   const editConfirmModal = pendingExpenseEdit && (
     <ConfirmModal
@@ -637,7 +645,7 @@ export const ExpensesView: React.FC = () => {
                     const sub = [catLabel(e.category), e.mode && e.mode !== "cash" ? String(e.mode).toUpperCase() : "", e.note]
                       .filter(Boolean)
                       .join(" · ");
-                    const links = [e.tripId ? `Trip #${e.tripId}` : "", e.billId ? `Invoice #${e.billId}` : ""]
+                    const links = [e.tripId ? `Trip #${e.tripId}` : "", e.billId ? formatBillRef(e.billId, bills, billingSettings) : ""]
                       .filter(Boolean)
                       .join(" · ");
                     return (

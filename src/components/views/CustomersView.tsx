@@ -22,6 +22,13 @@ import {
   seedFromGrns,
 } from "./customers/supplierStore";
 import {
+  fetchAppCollection,
+  mergeCollectionRecords,
+  saveAppCollection,
+} from "../../lib/supabase/collectionSync";
+
+const SUPPLIERS_CLOUD_KEY = "suppliers_master";
+import {
   emptyCustomerForm,
   emptySupplierForm,
   parseCustomerNotes,
@@ -38,6 +45,7 @@ export type { SupplierMaster };
 export const CustomersView: React.FC = () => {
   const { activeBeats, beats, customerBeat } = useBeats();
   const {
+    currentUser,
     customers,
     existingCustomers,
     addCustomer,
@@ -47,6 +55,7 @@ export const CustomersView: React.FC = () => {
     grns,
     getCustomerLedger,
     recordCustomerPayment,
+    updatePayment,
     getCustomerCreditSummary,
     applyAdvanceToInvoices,
     recordCustomerRefund,
@@ -122,12 +131,38 @@ export const CustomersView: React.FC = () => {
     };
   }, [beatMenuOpen]);
 
+  const suppliersHydratedRef = useRef(false);
+
   useEffect(() => {
     const loaded = loadSuppliers();
     const seeded = seedFromGrns(grns || [], loaded);
     if (seeded !== loaded) saveSuppliers(seeded);
     setSuppliers(seeded);
   }, [grns]);
+
+  useEffect(() => {
+    if (currentUser?.role !== "admin") return;
+    let cancelled = false;
+    (async () => {
+      const res = await fetchAppCollection<SupplierMaster>(SUPPLIERS_CLOUD_KEY);
+      if (cancelled) return;
+      suppliersHydratedRef.current = true;
+      if (!res.ok) return;
+      setSuppliers((prev) => {
+        const merged = seedFromGrns(grns || [], mergeCollectionRecords(res.data, prev));
+        saveSuppliers(merged);
+        const cloudIds = new Set(res.data.map((s) => String(s.id)));
+        const hasNewLocal = merged.some((s) => !cloudIds.has(String(s.id)));
+        if (hasNewLocal) {
+          void saveAppCollection(SUPPLIERS_CLOUD_KEY, merged);
+        }
+        return merged;
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.role, grns]);
 
   useEffect(() => {
     try {
@@ -570,28 +605,30 @@ export const CustomersView: React.FC = () => {
       createdAt: editingSupplier?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    setSuppliers((prev) => {
-      const without = prev.filter(
-        (x) =>
-          x.id !== next.id &&
-          x.name.trim().toLowerCase() !== name.toLowerCase(),
-      );
-      const list = [...without, next].sort((a, b) =>
-        a.name.localeCompare(b.name),
-      );
-      saveSuppliers(list);
-      return list;
-    });
+    const without = suppliers.filter(
+      (x) =>
+        x.id !== next.id &&
+        x.name.trim().toLowerCase() !== name.toLowerCase(),
+    );
+    const list = [...without, next].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    setSuppliers(list);
+    saveSuppliers(list);
+    if (currentUser?.role === "admin" && suppliersHydratedRef.current) {
+      void saveAppCollection(SUPPLIERS_CLOUD_KEY, list);
+    }
     setFormOpen(false);
     setEditingSupplier(null);
   };
 
   const deleteSupplier = (id: string) => {
-    setSuppliers((prev) => {
-      const list = prev.filter((s) => s.id !== id);
-      saveSuppliers(list);
-      return list;
-    });
+    const list = suppliers.filter((s) => s.id !== id);
+    setSuppliers(list);
+    saveSuppliers(list);
+    if (currentUser?.role === "admin" && suppliersHydratedRef.current) {
+      void saveAppCollection(SUPPLIERS_CLOUD_KEY, list);
+    }
   };
 
   const openAdd = () => {
@@ -671,6 +708,7 @@ export const CustomersView: React.FC = () => {
         applyAdvanceToInvoices={applyAdvanceToInvoices}
         recordCustomerRefund={recordCustomerRefund}
         recordCustomerPayment={recordCustomerPayment}
+        updatePayment={updatePayment}
         deleteCustomer={deleteCustomer}
       />
     );

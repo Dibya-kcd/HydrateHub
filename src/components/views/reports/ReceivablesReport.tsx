@@ -3,7 +3,14 @@ import { ChevronDown, MessageCircle, Plus, Search, X } from 'lucide-react';
 import { money } from '../../../utils/billing';
 import { dueGapNote } from '../../../utils/dueSummary';
 import { todayISO, toLocalISODate } from '../../../utils/dateLocal';
-import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownload';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectColumnsForTable,
+  type ExportColumnDef,
+} from '../../../utils/reportDownload';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
 import {
   ExplainBox,
@@ -83,6 +90,29 @@ const formatFriendlyDate = (dateStr?: string) => {
   }
 };
 
+const RECEIVABLE_COLUMNS: ExportColumnDef[] = [
+  { id: 'retailer', label: 'Retailer', required: true },
+  { id: 'phone', label: 'Phone' },
+  { id: 'due', label: 'Due (Rs.)' },
+  { id: 'd15', label: '0-15d (Rs.)' },
+  { id: 'd30', label: '15-30d (Rs.)' },
+  { id: 'over30', label: '>30d (Rs.)' },
+  { id: 'lastBill', label: 'Last bill' },
+  { id: 'bills', label: 'Total bills (Excel)' },
+];
+
+const RECEIVABLE_COL_BY_HEADER = (h: string): string => {
+  const s = h.toLowerCase();
+  if (s.includes('retailer')) return 'retailer';
+  if (s.includes('phone')) return 'phone';
+  if (s.includes('0-15')) return 'd15';
+  if (s.includes('15-30') || s.includes('16-30')) return 'd30';
+  if (s.includes('>30') || s.includes('30+')) return 'over30';
+  if (s.includes('last bill')) return 'lastBill';
+  if (s.includes('total bills')) return 'bills';
+  return 'due';
+};
+
 /**
  * Party credit, laid out like "Daily collection": totals on top, always-visible search + filters, then one
  * collapsed card per customer (open it for the ageing split, invoiced / paid and the Pay / WhatsApp buttons).
@@ -93,6 +123,7 @@ export const ReceivablesReport: React.FC<ReceivablesReportProps> = ({ debtorsLed
   const [search, setSearch] = useState('');
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const [explainOpen, setExplainOpen] = useState(false);
+  const [selectedCols, setSelectedCols] = useState<string[]>(() => RECEIVABLE_COLUMNS.map((c) => c.id));
 
   const todayStr = useMemo(() => todayISO(), []);
   const yesterdayStr = useMemo(() => {
@@ -193,8 +224,13 @@ export const ReceivablesReport: React.FC<ReceivablesReportProps> = ({ debtorsLed
     .filter(Boolean)
     .join(' · ');
 
-  const exportExcel = () =>
-    downloadXlsx(`party-credit-${fileStamp()}.xlsx`, [
+  const activeColIds = useMemo(
+    () => normalizeSelectedColumns(RECEIVABLE_COLUMNS, selectedCols),
+    [selectedCols],
+  );
+
+  const exportExcel = () => {
+    const sheet = selectColumnsForTable(
       {
         name: 'Debtors Aging',
         header: ['Retailer', 'Phone', 'Outstanding Due (Rs)', 'Current 0-15d (Rs)', 'Overdue 15-30d (Rs)', 'Overdue >30d (Rs)', 'Last Bill Date', 'Total Bills'],
@@ -210,31 +246,39 @@ export const ReceivablesReport: React.FC<ReceivablesReportProps> = ({ debtorsLed
           '',
         ],
       },
-    ]);
+      ['retailer', 'phone', 'due', 'd15', 'd30', 'over30', 'lastBill', 'bills'],
+      activeColIds,
+    );
+    return downloadXlsx(`party-credit-${fileStamp()}.xlsx`, [sheet]);
+  };
 
-  const exportPdf = () =>
-    downloadPdf({
+  const exportPdf = () => {
+    const section = selectColumnsForTable(
+      {
+        header: ['Retailer', 'Phone', 'Due (Rs.)', '0-15d (Rs.)', '15-30d (Rs.)', '>30d (Rs.)', 'Last bill'],
+        rows: rows.map((d) => [d.retailer, d.phone || '-', money(d.balance), money(d.aging.current), money(d.aging.due15), money(d.aging.overdue30), formatFriendlyDate(d.lastBillDate)]),
+        total: [
+          'Total',
+          '',
+          money(shownDue),
+          money(rows.reduce((s, d) => s + d.aging.current, 0)),
+          money(rows.reduce((s, d) => s + d.aging.due15, 0)),
+          money(rows.reduce((s, d) => s + d.aging.overdue30, 0)),
+          '',
+        ],
+        rightAlign: [2, 3, 4, 5],
+      },
+      ['retailer', 'phone', 'due', 'd15', 'd30', 'over30', 'lastBill'],
+      activeColIds,
+    );
+    return downloadPdf({
       filename: `party-credit-${fileStamp()}.pdf`,
       title: 'Party credit',
       subtitle: [shop, `Total market credit: Rs. ${money(headlineDue)}`, `As on: ${fileStamp()}`, ...(filterText ? [`Filtered: ${filterText}`] : [])],
-      landscape: true,
-      sections: [
-        {
-          header: ['Retailer', 'Phone', 'Due (Rs.)', '0-15d (Rs.)', '15-30d (Rs.)', '>30d (Rs.)', 'Last bill'],
-          rows: rows.map((d) => [d.retailer, d.phone || '-', money(d.balance), money(d.aging.current), money(d.aging.due15), money(d.aging.overdue30), formatFriendlyDate(d.lastBillDate)]),
-          total: [
-            'Total',
-            '',
-            money(shownDue),
-            money(rows.reduce((s, d) => s + d.aging.current, 0)),
-            money(rows.reduce((s, d) => s + d.aging.due15, 0)),
-            money(rows.reduce((s, d) => s + d.aging.overdue30, 0)),
-            '',
-          ],
-          rightAlign: [2, 3, 4, 5],
-        },
-      ],
+      landscape: section.header.length > 5,
+      sections: [section],
     });
+  };
 
   const hasAny = debtorsLedger.length > 0;
   const ageOptionsWithCount = AGE_OPTIONS.map((o) => ({ ...o, count: ageCounts[o.id] }));
@@ -315,18 +359,22 @@ export const ReceivablesReport: React.FC<ReceivablesReportProps> = ({ debtorsLed
     sheets: [
       {
         name: 'Debtors Aging',
-        header: ['Retailer', 'Phone', 'Outstanding Due (Rs)', 'Current 0-15d (Rs)', 'Overdue 15-30d (Rs)', 'Overdue >30d (Rs)', 'Last Bill Date'],
-        rows: rows.map((d) => [d.retailer, d.phone || '-', d.balance, d.aging.current, d.aging.due15, d.aging.overdue30, d.lastBillDate || '-']),
+        header: ['Retailer', 'Phone', 'Outstanding Due (Rs)', 'Current 0-15d (Rs)', 'Overdue 15-30d (Rs)', 'Overdue >30d (Rs)', 'Last Bill Date', 'Total Bills'],
+        rows: rows.map((d) => [d.retailer, d.phone || '-', d.balance, d.aging.current, d.aging.due15, d.aging.overdue30, d.lastBillDate || '-', d.billsCount]),
       },
     ],
     pdfSections: [
       {
         title: 'Party credit aging',
-        header: ['Retailer', 'Due (Rs.)', '0-15d (Rs.)', '16-30d (Rs.)', '30+d (Rs.)', 'Last bill'],
-        rows: rows.map((d) => [d.retailer, money(d.balance), money(d.aging.current), money(d.aging.due15), money(d.aging.overdue30), formatFriendlyDate(d.lastBillDate)]),
-        rightAlign: [1, 2, 3, 4],
+        header: ['Retailer', 'Phone', 'Due (Rs.)', '0-15d (Rs.)', '15-30d (Rs.)', '>30d (Rs.)', 'Last bill'],
+        rows: rows.map((d) => [d.retailer, d.phone || '-', money(d.balance), money(d.aging.current), money(d.aging.due15), money(d.aging.overdue30), formatFriendlyDate(d.lastBillDate)]),
+        rightAlign: [2, 3, 4, 5],
       },
     ],
+    columns: RECEIVABLE_COLUMNS,
+    selectedColumns: activeColIds,
+    onSelectedColumnsChange: setSelectedCols,
+    matchColumnId: RECEIVABLE_COL_BY_HEADER,
   };
 
   return (
@@ -514,7 +562,14 @@ export const ReceivablesReport: React.FC<ReceivablesReportProps> = ({ debtorsLed
           </section>
         )}
 
-        <PhoneDownloadBar onExcel={exportExcel} onPdf={exportPdf} disabled={!hasAny} />
+        <PhoneDownloadBar
+          onExcel={exportExcel}
+          onPdf={exportPdf}
+          disabled={!hasAny}
+          columns={RECEIVABLE_COLUMNS}
+          selectedColumns={activeColIds}
+          onSelectedColumnsChange={setSelectedCols}
+        />
       </div>
 
       {/* ======================= TABLET / DESKTOP ======================= */}
@@ -522,7 +577,17 @@ export const ReceivablesReport: React.FC<ReceivablesReportProps> = ({ debtorsLed
         <ReportTitleBar
           title="Party credit"
           sub="Outstanding as on today · who owes what, and for how long"
-          actions={<ReportDownloadButtons onExcel={exportExcel} onPdf={exportPdf} disabled={!hasAny} reportTitle="Party credit" />}
+          actions={
+            <ReportDownloadButtons
+              onExcel={exportExcel}
+              onPdf={exportPdf}
+              disabled={!hasAny}
+              reportTitle="Party credit"
+              columns={RECEIVABLE_COLUMNS}
+              selectedColumns={activeColIds}
+              onSelectedColumnsChange={setSelectedCols}
+            />
+          }
         />
 
         <ReportStatGrid>

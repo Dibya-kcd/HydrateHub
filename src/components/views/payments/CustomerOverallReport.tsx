@@ -6,8 +6,16 @@ import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useLanguage } from '../../../i18n/LanguageContext';
 import { money } from '../../../utils/billing';
 import { buildCustomerOverall } from '../../../utils/beatReports';
-import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownload';
+import {
+  downloadPdf,
+  downloadXlsx,
+  fileStamp,
+  normalizeSelectedColumns,
+  selectColumnsForTable,
+  type ExportColumnDef,
+} from '../../../utils/reportDownload';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
+import { PhoneDownloadBar } from '../reports/mobile/PhoneKit';
 import { getInitials } from '../../ui/HomeKit';
 import { fmtShort, ShowMore } from './reportUi';
 import {
@@ -26,6 +34,18 @@ import {
 
 const PAGE = 100;
 
+const CUSTOMER_OVERALL_COLUMNS: ExportColumnDef[] = [
+  { id: 'name', label: 'Customer', required: true },
+  { id: 'phone', label: 'Phone (Excel)' },
+  { id: 'beat', label: 'Beat' },
+  { id: 'bills', label: 'Bills' },
+  { id: 'billed', label: 'Total billed (Rs.)' },
+  { id: 'paid', label: 'Total paid (Rs.)' },
+  { id: 'due', label: 'Due remaining (Rs.)' },
+  { id: 'advance', label: 'Advance (Rs.)' },
+  { id: 'lastReceipt', label: 'Last receipt (Excel)' },
+];
+
 /** Customer-wise overall billed, paid and due (whole life of the customer, not one period). */
 export const CustomerOverallReport: React.FC = () => {
   const isPhone = useIsMobile(767);
@@ -36,6 +56,8 @@ export const CustomerOverallReport: React.FC = () => {
   const [search, setSearch] = useState('');
   const [onlyDue, setOnlyDue] = useState(false);
   const [visible, setVisible] = useState(PAGE);
+  const [selectedCols, setSelectedCols] = useState<string[]>(() => CUSTOMER_OVERALL_COLUMNS.map((c) => c.id));
+  const activeColIds = useMemo(() => normalizeSelectedColumns(CUSTOMER_OVERALL_COLUMNS, selectedCols), [selectedCols]);
 
   const { rows, totals } = useMemo(
     () =>
@@ -61,29 +83,37 @@ export const CustomerOverallReport: React.FC = () => {
 
   const exportExcel = () =>
     downloadXlsx(`customer-wise-due-paid-${fileStamp()}.xlsx`, [
-      {
-        name: 'Customer-wise',
-        header: ['Customer', 'Phone', 'Beat', 'Bills', 'Total billed', 'Total paid', 'Due remaining', 'Advance held', 'Last receipt'],
-        rows: rows.map((r) => [r.name, r.phone, r.beatName, r.bills, r.billed, r.paid, r.due, r.advance, r.lastReceiptDate]),
-        total: ['Total', '', '', '', totals.billed, totals.paid, totals.due, totals.advance, ''],
-      },
+      selectColumnsForTable(
+        {
+          name: 'Customer-wise',
+          header: ['Customer', 'Phone', 'Beat', 'Bills', 'Total billed', 'Total paid', 'Due remaining', 'Advance held', 'Last receipt'],
+          rows: rows.map((r) => [r.name, r.phone, r.beatName, r.bills, r.billed, r.paid, r.due, r.advance, r.lastReceiptDate]),
+          total: ['Total', '', '', '', totals.billed, totals.paid, totals.due, totals.advance, ''],
+        },
+        ['name', 'phone', 'beat', 'bills', 'billed', 'paid', 'due', 'advance', 'lastReceipt'],
+        activeColIds,
+      ),
     ]);
 
-  const exportPdf = () =>
-    downloadPdf({
+  const exportPdf = () => {
+    const section = selectColumnsForTable(
+      {
+        header: ['Customer', 'Beat', 'Bills', 'Total billed (Rs.)', 'Total paid (Rs.)', 'Due remaining (Rs.)', 'Advance (Rs.)'],
+        rows: rows.map((r) => [r.name, r.beatName, r.bills, money(r.billed), money(r.paid), money(r.due), money(r.advance)]),
+        total: ['Total', '', '', money(totals.billed), money(totals.paid), money(totals.due), money(totals.advance)],
+        rightAlign: [2, 3, 4, 5, 6],
+      },
+      ['name', 'beat', 'bills', 'billed', 'paid', 'due', 'advance'],
+      activeColIds,
+    );
+    return downloadPdf({
       filename: `customer-wise-due-paid-${fileStamp()}.pdf`,
       title: 'Customer-wise billed, paid & due',
       subtitle: [shop, `As on ${fileStamp()} (all time)`, `Beat: ${beatLabel}`, onlyDue ? 'Only customers with due' : 'All customers'],
-      landscape: true,
-      sections: [
-        {
-          header: ['Customer', 'Beat', 'Bills', 'Total billed (Rs.)', 'Total paid (Rs.)', 'Due remaining (Rs.)', 'Advance (Rs.)'],
-          rows: rows.map((r) => [r.name, r.beatName, r.bills, money(r.billed), money(r.paid), money(r.due), money(r.advance)]),
-          total: ['Total', '', '', money(totals.billed), money(totals.paid), money(totals.due), money(totals.advance)],
-          rightAlign: [2, 3, 4, 5, 6],
-        },
-      ],
+      landscape: section.header.length > 5,
+      sections: [section],
     });
+  };
 
   const isFiltered = beat !== 'all' || search.trim().length > 0 || onlyDue;
   const resetFilters = () =>
@@ -214,27 +244,14 @@ export const CustomerOverallReport: React.FC = () => {
 
         <ShowMore shown={visible} total={rows.length} onMore={() => setVisible((v) => v + PAGE)} />
 
-        <div className="h-20" aria-hidden="true" />
-        <div className="rt-dlbar">
-          <div className="rt-dlbar__grid">
-            <button
-              type="button"
-              disabled={rows.length === 0}
-              onClick={exportExcel}
-              className="rt-btn-outline rt-btn-outline--primary w-full"
-            >
-              {t('pay.excel')}
-            </button>
-            <button
-              type="button"
-              disabled={rows.length === 0}
-              onClick={exportPdf}
-              className="rt-btn w-full"
-            >
-              {t('pay.pdf')}
-            </button>
-          </div>
-        </div>
+        <PhoneDownloadBar
+          onExcel={exportExcel}
+          onPdf={exportPdf}
+          disabled={rows.length === 0}
+          columns={CUSTOMER_OVERALL_COLUMNS}
+          selectedColumns={activeColIds}
+          onSelectedColumnsChange={setSelectedCols}
+        />
       </div>
     );
   }
@@ -244,7 +261,17 @@ export const CustomerOverallReport: React.FC = () => {
       <ReportTitleBar
         title="Customer-wise due & paid"
         sub={`Overall, as of today · ${totals.customers} customer${totals.customers === 1 ? '' : 's'}`}
-        actions={<ReportDownloadButtons onExcel={exportExcel} onPdf={exportPdf} disabled={rows.length === 0} reportTitle="Customer-wise due and paid" />}
+        actions={
+          <ReportDownloadButtons
+            onExcel={exportExcel}
+            onPdf={exportPdf}
+            disabled={rows.length === 0}
+            reportTitle="Customer-wise due and paid"
+            columns={CUSTOMER_OVERALL_COLUMNS}
+            selectedColumns={activeColIds}
+            onSelectedColumnsChange={setSelectedCols}
+          />
+        }
       />
 
       <ReportStatGrid>

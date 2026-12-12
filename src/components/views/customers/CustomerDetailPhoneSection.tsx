@@ -1,5 +1,4 @@
 import React from "react";
-import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   Edit2,
@@ -15,7 +14,8 @@ import {
   PaymentRecord,
 } from "../../../types";
 import { money } from "../../../utils/billing";
-import { formatBillNumber } from "../../../utils/invoiceCommon";
+import { formatBillNumber, formatBillRef } from "../../../utils/invoiceCommon";
+import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import {
   formatPhoneLedgerDate,
   type LedgerEntryWithBalance,
@@ -27,6 +27,7 @@ export interface CustomerDetailPhoneSectionProps {
   t: (key: string, vars?: Record<string, string | number>) => string;
   customerNameMap: Map<string, string>;
   billingSettings: BillingSettings;
+  bills?: Bill[];
   ledger: any;
   creditLimit: number;
   openingBal: number;
@@ -40,13 +41,18 @@ export interface CustomerDetailPhoneSectionProps {
   statementWaText: string;
   statementWaUrl: string | null;
   phoneLedgerEntries: LedgerEntryWithBalance[];
+  showReversed: boolean;
+  setShowReversed: React.Dispatch<React.SetStateAction<boolean>>;
+  pairedReversedCount: number;
+  reversedOriginalIds: Set<string>;
+  mismatchedReversals: DateMismatchedReversal[];
+  onAlignReversalDates: (items: DateMismatchedReversal[]) => void;
   phoneDetailTab: "summary" | "ledger";
   setPhoneDetailTab: React.Dispatch<React.SetStateAction<"summary" | "ledger">>;
   ledgerFilter: "all" | "bill" | "payment" | "return";
   setLedgerFilter: React.Dispatch<React.SetStateAction<"all" | "bill" | "payment" | "return">>;
   expandedLedgerEntryId: string | null;
   setExpandedLedgerEntryId: React.Dispatch<React.SetStateAction<string | null>>;
-  waPhonePrompt: { text: string; input: string } | null;
   setWaPhonePrompt: React.Dispatch<React.SetStateAction<{ text: string; input: string } | null>>;
   setShowRecordPayment: React.Dispatch<React.SetStateAction<boolean>>;
   setShowRefund: React.Dispatch<React.SetStateAction<boolean>>;
@@ -65,6 +71,7 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
   t,
   customerNameMap,
   billingSettings,
+  bills,
   ledger,
   creditLimit,
   openingBal,
@@ -78,13 +85,18 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
   statementWaText,
   statementWaUrl,
   phoneLedgerEntries,
+  showReversed,
+  setShowReversed,
+  pairedReversedCount,
+  reversedOriginalIds,
+  mismatchedReversals,
+  onAlignReversalDates,
   phoneDetailTab,
   setPhoneDetailTab,
   ledgerFilter,
   setLedgerFilter,
   expandedLedgerEntryId,
   setExpandedLedgerEntryId,
-  waPhonePrompt,
   setWaPhonePrompt,
   setShowRecordPayment,
   setShowRefund,
@@ -151,7 +163,36 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
               {chip.label}
             </button>
           ))}
+          {pairedReversedCount > 0 && (
+            <button
+              type="button"
+              aria-pressed={showReversed}
+              onClick={() => setShowReversed((v) => !v)}
+              className="rt-chip shrink-0"
+            >
+              {showReversed ? "Hide reversed" : `Reversed (${pairedReversedCount})`}
+            </button>
+          )}
         </div>
+
+        {mismatchedReversals.length > 0 && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950">
+            <span className="min-w-0">
+              {mismatchedReversals.length === 1
+                ? `Reversal dated ${formatPhoneLedgerDate(mismatchedReversals[0].reversalDate)} (bill ${formatPhoneLedgerDate(mismatchedReversals[0].originalDate)})`
+                : `${mismatchedReversals.length} reversals on newer dates`}
+            </span>
+            <button
+              type="button"
+              onClick={() => onAlignReversalDates(mismatchedReversals)}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-700 text-white font-bold text-xs shrink-0 cursor-pointer"
+            >
+              {mismatchedReversals.length === 1
+                ? `Move to ${formatPhoneLedgerDate(mismatchedReversals[0].originalDate)}`
+                : "Move all"}
+            </button>
+          </div>
+        )}
 
         {phoneLedgerEntries.length === 0 ? (
           <div className="rt-card px-5 py-10 text-center text-[13px]" style={{ color: "var(--text-2)" }}>
@@ -160,6 +201,11 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
         ) : (
           <div className="hh-timeline pt-1">
             {phoneLedgerEntries.map((entry) => {
+              const balLabel =
+                entry.runningBalance < 0
+                  ? `Adv ₹${money(Math.abs(entry.runningBalance))}`
+                  : `Bal ₹${money(entry.runningBalance)}`;
+
               if (entry.kind === "opening") {
                 return (
                   <div key={entry.id} className="hh-timeline__item">
@@ -173,11 +219,16 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
                           {formatPhoneLedgerDate(entry.date)}
                         </div>
                       </div>
-                      <div
-                        className="text-[13.5px] font-extrabold tabular-nums shrink-0"
-                        style={{ color: entry.amount > 0 ? "var(--due)" : "var(--paid)" }}
-                      >
-                        {entry.amount > 0 ? "+" : "−"}₹{money(Math.abs(entry.amount))}
+                      <div className="text-right shrink-0">
+                        <div
+                          className="text-[13.5px] font-extrabold tabular-nums"
+                          style={{ color: entry.amount > 0 ? "var(--due)" : "var(--paid)" }}
+                        >
+                          {entry.amount > 0 ? "+" : "−"}₹{money(Math.abs(entry.amount))}
+                        </div>
+                        <div className="text-[11px] tabular-nums mt-0.5" style={{ color: "var(--text-2)" }}>
+                          {balLabel}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -199,8 +250,13 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
                           {ret.creditNoteNo ? ` · CN-${ret.creditNoteNo}` : ""}
                         </div>
                       </div>
-                      <div className="text-[13.5px] font-extrabold tabular-nums shrink-0" style={{ color: "var(--paid)" }}>
-                        −₹{money(entry.amount)}
+                      <div className="text-right shrink-0">
+                        <div className="text-[13.5px] font-extrabold tabular-nums" style={{ color: "var(--paid)" }}>
+                          −₹{money(entry.amount)}
+                        </div>
+                        <div className="text-[11px] tabular-nums mt-0.5" style={{ color: "var(--text-2)" }}>
+                          {balLabel}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -229,8 +285,13 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
                           {formatPhoneLedgerDate(entry.date)} · {t("trips.casesCount", { n: qtyCases })}
                         </span>
                       </span>
-                      <span className="text-[13.5px] font-extrabold tabular-nums shrink-0" style={{ color: "var(--due)" }}>
-                        +₹{money(entry.amount)}
+                      <span className="text-right shrink-0">
+                        <span className="block text-[13.5px] font-extrabold tabular-nums" style={{ color: "var(--due)" }}>
+                          +₹{money(entry.amount)}
+                        </span>
+                        <span className="block text-[11px] tabular-nums mt-0.5" style={{ color: "var(--text-2)" }}>
+                          {balLabel}
+                        </span>
                       </span>
                     </button>
                     {isExpanded && (
@@ -259,6 +320,8 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
 
               const p = entry.payment;
               const isExpanded = expandedLedgerEntryId === entry.id;
+              const isReversal = Boolean(p.reversalOf);
+              const isReversedOrig = Boolean(p.id && reversedOriginalIds.has(String(p.id)));
               const modeText =
                 String(p.mode || "cash").toLowerCase() === "upi"
                   ? "UPI"
@@ -271,7 +334,17 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
                         : "Cash";
               return (
                 <div key={entry.id} className="hh-timeline__item">
-                  <span className={`hh-timeline__dot ${entry.amount < 0 ? "hh-timeline__dot--due" : "hh-timeline__dot--paid"}`} />
+                  <span
+                    className={`hh-timeline__dot ${
+                      isReversal
+                        ? "!bg-amber-600"
+                        : isReversedOrig
+                          ? "!bg-violet-600"
+                          : entry.amount < 0
+                            ? "hh-timeline__dot--due"
+                            : "hh-timeline__dot--paid"
+                    }`}
+                  />
                   <button
                     type="button"
                     onClick={() => !entry.isLegacy && setExpandedLedgerEntryId(isExpanded ? null : entry.id)}
@@ -281,39 +354,62 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13.5px] font-bold break-words" style={{ color: "var(--text)" }}>
                         {p.isRefund ? t("pay.refundTag") : t("parties.paymentPrefix")} · {modeText}
+                        {isReversal && (
+                          <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10.5px] font-bold align-middle">
+                            Reversed (Reversal)
+                          </span>
+                        )}
+                        {isReversedOrig && (
+                          <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 border border-violet-300 text-[10.5px] font-bold align-middle">
+                            Reversed
+                          </span>
+                        )}
                       </span>
                       <span className="block text-xs mt-0.5" style={{ color: "var(--text-2)" }}>
                         {formatPhoneLedgerDate(entry.date)}
-                        {p.referenceNote ? ` · ${p.referenceNote}` : p.billId ? ` · INV-${p.billId}` : ` · RCT-${String(p.id).slice(-4).toUpperCase()}`}
+                        {p.referenceNote ? ` · ${p.referenceNote}` : p.billId ? ` · ${formatBillRef(p.billId, bills ?? ledger?.bills, billingSettings)}` : ` · RCT-${String(p.id).slice(-4).toUpperCase()}`}
                       </span>
                     </span>
-                    <span
-                      className="text-[13.5px] font-extrabold tabular-nums shrink-0"
-                      style={{ color: entry.amount < 0 ? "var(--due)" : "var(--paid)" }}
-                    >
-                      {entry.amount < 0 ? "+" : "−"}₹{money(Math.abs(entry.amount))}
+                    <span className="text-right shrink-0">
+                      <span
+                        className={`block text-[13.5px] font-extrabold tabular-nums ${
+                          isReversal
+                            ? "text-amber-800"
+                            : isReversedOrig
+                              ? "text-violet-700 line-through decoration-violet-400"
+                              : ""
+                        }`}
+                        style={!isReversal && !isReversedOrig ? { color: entry.amount < 0 ? "var(--due)" : "var(--paid)" } : undefined}
+                      >
+                        {entry.amount < 0 ? "+" : "−"}₹{money(Math.abs(entry.amount))}
+                      </span>
+                      <span className="block text-[11px] tabular-nums mt-0.5" style={{ color: "var(--text-2)" }}>
+                        {balLabel}
+                      </span>
                     </span>
                   </button>
                   {!entry.isLegacy && isExpanded && (
                     <div className="flex items-center gap-3 mt-1.5 pb-1">
-                      {!p.isRefund && (
+                      {!p.isRefund && !isReversedOrig && (
                         <button
                           type="button"
                           onClick={() => onRoutePaymentAction(p, "edit")}
                           className="text-xs font-bold bg-transparent border-0 p-0 cursor-pointer"
                           style={{ color: "var(--primary)", minHeight: "28px" }}
                         >
-                          {t("common.edit")}
+                          {isReversal ? "Edit date" : t("common.edit")}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => onRoutePaymentAction(p, "delete")}
-                        className="text-xs font-bold bg-transparent border-0 p-0 cursor-pointer"
-                        style={{ color: "var(--due)", minHeight: "28px" }}
-                      >
-                        {t("common.delete")}
-                      </button>
+                      {!isReversal && !isReversedOrig && (
+                        <button
+                          type="button"
+                          onClick={() => onRoutePaymentAction(p, "delete")}
+                          className="text-xs font-bold bg-transparent border-0 p-0 cursor-pointer"
+                          style={{ color: "var(--due)", minHeight: "28px" }}
+                        >
+                          {t("common.delete")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -346,7 +442,7 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
           <button
             type="button"
             onClick={() => startBillForCustomer(c.name, c.phone)}
-            className="rt-btn"
+            className="rt-btn !px-2.5 !text-[12.5px] whitespace-nowrap"
           >
             {t("parties.newSale")}
           </button>
@@ -354,7 +450,7 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
             type="button"
             onClick={() => setShowRefund(true)}
             disabled={creditSummary.refundable <= 0.004}
-            className="rt-btn-outline rt-btn-outline--primary"
+            className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12.5px] whitespace-nowrap"
           >
             {t("parties.refundAmt", {
               amt: `₹${money(creditSummary.refundable || Math.abs(rawBalance))}`,
@@ -523,14 +619,14 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
           <button
             type="button"
             onClick={() => setShowRecordPayment(true)}
-            className="rt-btn"
+            className="rt-btn !px-2.5 !text-[12.5px] whitespace-nowrap"
           >
             {t("parties.recordPayment")}
           </button>
           <button
             type="button"
             onClick={() => startBillForCustomer(c.name, c.phone)}
-            className="rt-btn-outline rt-btn-outline--primary"
+            className="rt-btn-outline rt-btn-outline--primary !px-2.5 !text-[12.5px] whitespace-nowrap"
           >
             {t("parties.newSale")}
           </button>
@@ -594,49 +690,5 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
         </div>
       </div>
     )}
-
-    {waPhonePrompt &&
-      createPortal(
-        <div
-          className="rt-bsheet-scrim"
-          onClick={() => setWaPhonePrompt(null)}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
-            <div className="hh-grab" />
-            <div className="text-[16px] font-extrabold" style={{ color: "var(--text)" }}>
-              {t("parties.whatsappReminder")}
-            </div>
-            <label className="rt-in">
-              <span className="rt-in__label uppercase">{t("parties.phoneLabel")}</span>
-              <input
-                className="rt-in__control"
-                type="tel"
-                inputMode="tel"
-                placeholder="98765 43210"
-                value={waPhonePrompt.input}
-                onChange={(e) => setWaPhonePrompt((prev) => (prev ? { ...prev, input: e.target.value } : null))}
-                autoFocus
-              />
-            </label>
-            <button
-              type="button"
-              disabled={waPhonePrompt.input.replace(/\D/g, "").length < 10}
-              onClick={() => {
-                const digits = waPhonePrompt.input.replace(/\D/g, "");
-                const dest = digits.length === 10 ? `91${digits}` : digits;
-                const url = `https://wa.me/${dest}?text=${encodeURIComponent(waPhonePrompt.text)}`;
-                window.location.assign(url);
-                setWaPhonePrompt(null);
-              }}
-              className="rt-btn rt-btn--wa w-full"
-            >
-              <MessageCircle size={16} /> {t("parties.whatsappReminder")}
-            </button>
-          </div>
-        </div>,
-        document.body,
-      )}
   </>
 );

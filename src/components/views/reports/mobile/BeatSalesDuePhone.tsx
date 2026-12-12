@@ -4,12 +4,17 @@ import { type BeatSummary, OVERDUE_AFTER_DAYS } from '../../../../utils/beatRepo
 import { money } from '../../../../utils/billing';
 import { MobileReportTopBar } from './MobileReportContext';
 import { PhoneDownloadBar, rs } from './PhoneKit';
+import type { ExportColumnDef } from '../../../../utils/reportDownload';
 
 export interface BeatSalesDuePhoneProps {
   summary: BeatSummary;
   periodLabel: string;
   onExcel: () => Promise<void> | void;
   onPdf: () => Promise<void> | void;
+  columns?: ExportColumnDef[];
+  selectedColumns?: string[];
+  onSelectedColumnsChange?: (ids: string[]) => void;
+  matchColumnId?: (headerText: string, index: number) => string;
 }
 
 const compactRs = (n: number): string => {
@@ -20,7 +25,15 @@ const compactRs = (n: number): string => {
   return `${sign}₹${money(abs)}`;
 };
 
-export const BeatSalesDuePhone: React.FC<BeatSalesDuePhoneProps> = ({ summary, onExcel, onPdf }) => {
+export const BeatSalesDuePhone: React.FC<BeatSalesDuePhoneProps> = ({
+  summary,
+  onExcel,
+  onPdf,
+  columns,
+  selectedColumns,
+  onSelectedColumnsChange,
+  matchColumnId,
+}) => {
   const { rows, totals } = summary;
   const [open, setOpen] = useState<Set<string>>(new Set());
 
@@ -57,6 +70,10 @@ export const BeatSalesDuePhone: React.FC<BeatSalesDuePhoneProps> = ({ summary, o
         rightAlign: [1, 2, 3, 4],
       },
     ],
+    columns,
+    selectedColumns,
+    onSelectedColumnsChange,
+    matchColumnId,
   };
 
   return (
@@ -196,7 +213,14 @@ export const BeatSalesDuePhone: React.FC<BeatSalesDuePhoneProps> = ({ summary, o
         })}
       </div>
 
-      <PhoneDownloadBar onExcel={onExcel} onPdf={onPdf} disabled={rows.length === 0} />
+      <PhoneDownloadBar
+        onExcel={onExcel}
+        onPdf={onPdf}
+        disabled={rows.length === 0}
+        columns={columns}
+        selectedColumns={selectedColumns}
+        onSelectedColumnsChange={onSelectedColumnsChange}
+      />
     </div>
   );
 };

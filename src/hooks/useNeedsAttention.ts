@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useLedger } from '../context/LedgerContext';
 import { collectExpiryAlerts } from '../utils/fefo';
 import { isClaimLinkedNote } from '../utils/supplierSchemes';
+import { findDateMismatchedReversals } from '../utils/paymentReversal';
 import { todayISO } from '../utils/dateLocal';
 import type { TabId } from '../types';
 
@@ -28,6 +29,7 @@ export function useNeedsAttention(): { items: AttentionItem[]; total: number } {
   const {
     customers,
     products,
+    payments,
     remainingStock,
     getCustomerLedger,
     tripsWithDiscrepancy,
@@ -64,8 +66,22 @@ export function useNeedsAttention(): { items: AttentionItem[]; total: number } {
     [supplierCreditNotes],
   );
 
+  const mismatchedReversals = useMemo(
+    () => findDateMismatchedReversals(payments || []).length,
+    [payments],
+  );
+
   return useMemo(() => {
     const items: AttentionItem[] = [];
+    if (mismatchedReversals > 0)
+      items.push({
+        id: 'rev-date-mismatch',
+        tone: 'warning',
+        count: mismatchedReversals,
+        titleKey: 'attn.reversalDate',
+        subKey: 'attn.reversalDateSub',
+        tab: 'payments',
+      });
     if (overCredit > 0)
       items.push({ id: 'credit', tone: 'due', count: overCredit, titleKey: 'attn.creditLimit', subKey: 'attn.creditLimitSub', tab: 'customers' });
     const trips = typeof tripsWithDiscrepancy === 'number' ? tripsWithDiscrepancy : 0;
@@ -86,7 +102,7 @@ export function useNeedsAttention(): { items: AttentionItem[]; total: number } {
         session: ['mrwater_open_supplier_cn', 'pending'],
       });
     return { items, total: items.reduce((s, i) => s + i.count, 0) };
-  }, [overCredit, lowStock, expiring, creditNotes, tripsWithDiscrepancy]);
+  }, [mismatchedReversals, overCredit, lowStock, expiring, creditNotes, tripsWithDiscrepancy]);
 }
 
 /** Bell action: go Home and bring the "Needs attention" block into view. */

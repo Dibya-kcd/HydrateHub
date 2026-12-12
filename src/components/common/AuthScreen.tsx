@@ -13,7 +13,6 @@ import {
   Delete,
   CheckCircle2,
   ChevronLeft,
-  Sparkles,
   Hourglass,
   WifiOff,
   PlayCircle,
@@ -22,7 +21,9 @@ import {
   Truck,
   Download,
   MessageCircle,
+  Copy,
 } from 'lucide-react';
+import { openExternalUrl } from '../../utils/openExternalUrl';
 import { BrandMark } from './BrandMark';
 import { LanguageToggle } from './LanguageToggle';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
@@ -95,6 +96,7 @@ export const AuthScreen: React.FC = () => {
   const [reqRole, setReqRole] = useState<'salesman' | 'admin'>('salesman');
   const [reqError, setReqError] = useState<string | null>(null);
   const [reqSubmitted, setReqSubmitted] = useState(false);
+  const [reqCopied, setReqCopied] = useState(false);
 
   const [authMode, setAuthMode] = useState<'salesman' | 'admin'>(() => (readRememberedSalesman() ? 'salesman' : 'admin'));
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -367,13 +369,13 @@ export const AuthScreen: React.FC = () => {
     </div>
   ) : null;
 
+  const accessRequestMessage = `Hello, I am ${reqName.trim() || 'a team member'} (+91 ${cleanPhone10(reqPhone)}). Please enable my ${reqRole === 'admin' ? 'Admin' : 'Salesman'} login in ${content.brandName.trim() || orgProfile?.name || 'the app'}.`;
+
   // The request is stored only on this phone, so the owner never sees it by itself: offer a direct message instead.
   const ownerPhone10 = cleanPhone10(orgProfile?.phone || '');
   const ownerWhatsAppUrl =
     ownerPhone10.length === 10 && /^[6-9]/.test(ownerPhone10)
-      ? `https://wa.me/91${ownerPhone10}?text=${encodeURIComponent(
-          `Hello, I am ${reqName.trim() || 'a team member'} (${cleanPhone10(reqPhone)}). Please enable my ${reqRole === 'admin' ? 'Admin' : 'Salesman'} login in ${content.brandName.trim() || orgProfile?.name || 'the app'}.`,
-        )}`
+      ? `https://wa.me/91${ownerPhone10}?text=${encodeURIComponent(accessRequestMessage)}`
       : '';
 
   const requestAccessModal = showRequestAccess ? (
@@ -394,7 +396,7 @@ export const AuthScreen: React.FC = () => {
               Request access
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 mb-0">
-              Share your mobile number so the depot owner can activate your account.
+              Prepare your details to share with the depot owner so they can enable your login.
             </p>
           </div>
           <button
@@ -408,30 +410,45 @@ export const AuthScreen: React.FC = () => {
         </div>
 
         {reqSubmitted ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
             <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm font-medium flex items-start gap-2.5">
               <CheckCircle2 size={18} className="shrink-0 text-emerald-600 mt-0.5" />
               <span>
-                Request saved for <strong>{reqName}</strong> (+91 {cleanPhone10(reqPhone)}). Ask the owner to enable your{' '}
-                {reqRole === 'admin' ? 'Admin' : 'Salesman'} login in Staff Settings.
+                Note saved on this device for <strong>{reqName}</strong> (+91 {cleanPhone10(reqPhone)}). Send the details directly to the depot owner — the owner is not notified automatically until you message them.
               </span>
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard?.writeText(accessRequestMessage);
+                  setReqCopied(true);
+                  setTimeout(() => setReqCopied(false), 2500);
+                } catch {
+                  setReqCopied(false);
+                }
+              }}
+              className="hh-sign-phone__outline"
+            >
+              <Copy size={15} aria-hidden="true" />
+              <span>{reqCopied ? 'Copied message — send to owner' : 'Copy message for owner'}</span>
+            </button>
             {ownerWhatsAppUrl && (
-              <a
-                href={ownerWhatsAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => openExternalUrl(ownerWhatsAppUrl)}
                 className="hh-land-install hh-land-install--solid"
               >
                 <MessageCircle size={16} aria-hidden="true" />
                 <span>Message the owner on WhatsApp</span>
-              </a>
+              </button>
             )}
             <button
               type="button"
               onClick={() => {
                 setShowRequestAccess(false);
                 setReqSubmitted(false);
+                setReqCopied(false);
                 setReqName('');
                 setReqPhone('');
               }}
@@ -502,7 +519,7 @@ export const AuthScreen: React.FC = () => {
             </div>
 
             <button type="submit" className="hh-sign-phone__primary">
-              Submit request
+              Prepare request message
             </button>
           </form>
         )}
@@ -587,9 +604,7 @@ export const AuthScreen: React.FC = () => {
           <section className="hh-land-phone__hero">
             <header className="hh-land-phone__bar">
               <div className="hh-land-phone__brand">
-                <span className="hh-auth-spark" aria-hidden="true">
-                  <Sparkles size={14} strokeWidth={2.5} />
-                </span>
+                <BrandMark letter={brandLetter} className="size-8 rounded-xl text-sm" />
                 <span>{brand}</span>
               </div>
               <LanguageToggle />
@@ -641,8 +656,13 @@ export const AuthScreen: React.FC = () => {
             </div>
 
             <footer className="hh-land-phone__foot">
-              {brand}
-              {content.footer.trim() ? ` · ${content.footer}` : ''}
+              <span>{brand}</span>
+              {content.footer.trim() ? (
+                <>
+                  {' · '}
+                  <span>{content.footer}</span>
+                </>
+              ) : null}
             </footer>
           </section>
         </div>
@@ -716,7 +736,13 @@ export const AuthScreen: React.FC = () => {
           </main>
 
           <footer className="hh-land__foot">
-            {brand}{content.footer.trim() ? ` · ${content.footer}` : ''}
+            <span>{brand}</span>
+            {content.footer.trim() ? (
+              <>
+                {' · '}
+                <span>{content.footer}</span>
+              </>
+            ) : null}
           </footer>
         </div>
       </div>
@@ -756,9 +782,7 @@ export const AuthScreen: React.FC = () => {
             <ChevronLeft size={20} strokeWidth={2.5} aria-hidden="true" />
             <span>Back to home</span>
           </button>
-          <span className="hh-auth-spark" aria-hidden="true">
-            <Sparkles size={14} strokeWidth={2.5} />
-          </span>
+          <BrandMark letter={brandLetter} className="size-8 rounded-xl text-sm" />
         </header>
 
         <main className="hh-sign-phone__sheet">
@@ -906,18 +930,6 @@ export const AuthScreen: React.FC = () => {
                   ) : (
                     'Sign in'
                   )}
-                </button>
-
-                <button
-                  type="button"
-                  id="btn-continue-google"
-                  onClick={() =>
-                    setAdminError('Google sign-in is not configured in this build. Use email or phone & password.')
-                  }
-                  className="hh-sign-phone__outline"
-                >
-                  <span className="font-extrabold">G</span>
-                  <span>Continue with Google</span>
                 </button>
 
                 {DEMO_LOGIN_ENABLED && (
@@ -1351,12 +1363,6 @@ export const AuthScreen: React.FC = () => {
               <button type="submit" id="btn-admin-login-submit" disabled={adminLoading}
                 className="hh-cta hh-cta--primary w-full disabled:opacity-60">
                 {adminLoading ? 'Signing in…' : 'Sign in'}
-              </button>
-
-              <button type="button" id="btn-continue-google"
-                onClick={() => setAdminError('Google sign-in is not configured in this build. Use email or phone & password.')}
-                className="hh-cta hh-cta--ghost w-full">
-                Continue with Google
               </button>
 
               {DEMO_LOGIN_ENABLED && (

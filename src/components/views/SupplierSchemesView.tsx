@@ -3,9 +3,10 @@ import { FileClock, HandCoins, PackagePlus, Plus, TrendingUp } from 'lucide-reac
 import { useLedger } from '../../context/LedgerContext';
 import { Badge, Button, Card, CardContent } from '../ui';
 import { InfoTip } from '../common/InfoTip';
-import { SupplierCreditNote, SupplierScheme } from '../../types';
+import { CanonicalActionIntent, SupplierCreditNote, SupplierScheme } from '../../types';
 import { buildMonthlyIncentiveReport, isClaimLinkedNote } from '../../utils/supplierSchemes';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 import {
   CnFilter,
   emptySchemeForm,
@@ -33,10 +34,14 @@ export const SupplierSchemesView: React.FC = () => {
     updateSupplierCreditNote,
     deleteSupplierCreditNote,
     recordSupplierCreditNoteReceipt,
+    pendingCanonicalAction,
+    clearPendingCanonicalAction,
+    returnFromCanonicalAction,
   } = useLedger();
 
   const [tab, setTab] = useState<TabKey>('schemes');
   const [cnFilter, setCnFilter] = useState<CnFilter>('all');
+  const [activeReturnIntent, setActiveReturnIntent] = useState<CanonicalActionIntent | null>(null);
 
   // Dashboard "credit notes not settled" lands straight on the Credit notes tab.
   useEffect(() => {
@@ -235,6 +240,32 @@ export const SupplierSchemesView: React.FC = () => {
     setEditingNote(null);
   };
 
+  useEffect(() => {
+    if (
+      !pendingCanonicalAction ||
+      (pendingCanonicalAction.entityType !== 'supplierScheme' &&
+        pendingCanonicalAction.entityType !== 'creditNote')
+    ) {
+      return;
+    }
+    const intent = pendingCanonicalAction;
+    clearPendingCanonicalAction();
+    if (intent.returnTab) setActiveReturnIntent(intent);
+    if (intent.entityType === 'supplierScheme') {
+      setTab('schemes');
+      const target = (supplierSchemes || []).find((s) => String(s.id) === String(intent.entityId));
+      if (target) openEdit(target);
+    } else if (intent.entityType === 'creditNote') {
+      setTab('credit_notes');
+      setCnFilter('all');
+      const targetCn = (supplierCreditNotes || []).find(
+        (n) => String(n.id) === String(intent.entityId),
+      );
+      if (targetCn) openEditNote(targetCn);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingCanonicalAction, supplierSchemes, supplierCreditNotes]);
+
   const openClaim = () => {
     try {
       sessionStorage.setItem('mrwater_open_dispositions', 'claims');
@@ -296,7 +327,21 @@ export const SupplierSchemesView: React.FC = () => {
 
   if (isPhone) {
     return (
-      <SupplierSchemesPhoneView
+      <>
+        {activeReturnIntent && (
+          <div className="hh-view pb-0 pt-2">
+            <CanonicalReturnBanner
+              intent={activeReturnIntent}
+              onReturn={() => {
+                const intent = activeReturnIntent;
+                setActiveReturnIntent(null);
+                returnFromCanonicalAction(intent);
+              }}
+              onDismiss={() => setActiveReturnIntent(null)}
+            />
+          </div>
+        )}
+        <SupplierSchemesPhoneView
         tab={tab}
         setTab={setTab}
         cnFilter={cnFilter}
@@ -375,11 +420,23 @@ export const SupplierSchemesView: React.FC = () => {
         updateSupplierCreditNote={updateSupplierCreditNote}
         deleteSupplierCreditNote={deleteSupplierCreditNote}
       />
+      </>
     );
   }
 
   return (
     <div id="view-supplier-schemes" className="hh-view space-y-4 min-w-0">
+      {activeReturnIntent && (
+        <CanonicalReturnBanner
+          intent={activeReturnIntent}
+          onReturn={() => {
+            const intent = activeReturnIntent;
+            setActiveReturnIntent(null);
+            returnFromCanonicalAction(intent);
+          }}
+          onDismiss={() => setActiveReturnIntent(null)}
+        />
+      )}
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 min-w-0">

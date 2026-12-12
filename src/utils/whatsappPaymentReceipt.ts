@@ -8,6 +8,7 @@
 import type { OrganizationProfile, PaymentRecord } from '../types';
 import { formatPaymentId } from './beatReports';
 import { whatsappLink } from './billing';
+import { openExternalUrl } from './openExternalUrl';
 import {
   buildPaymentReceiptCaption,
   paymentReceiptPdfFilename,
@@ -55,14 +56,9 @@ export async function sendPaymentReceiptOnWhatsApp(
     if (result !== 'unsupported') return result;
 
     doc.save(filename);
-    try {
-      window.open(
-        whatsappLink(payment.customerPhone || '', `${caption}\n(Payment Receipt PDF attached)`),
-        '_blank',
-      );
-    } catch {
-      // pop-up blocked: the PDF is downloaded anyway
-    }
+    openExternalUrl(
+      whatsappLink(payment.customerPhone || '', `${caption}\n(Payment Receipt PDF attached)`),
+    );
     return 'downloaded';
   } catch (err) {
     console.warn('[whatsapp] could not prepare the payment receipt PDF:', err);

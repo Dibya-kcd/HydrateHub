@@ -1,7 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Share2, FileSpreadsheet, FileText, MessageSquare, Loader2, Check } from 'lucide-react';
+import {
+  Share2,
+  FileSpreadsheet,
+  FileText,
+  MessageSquare,
+  Loader2,
+  Check,
+  Columns3,
+  ChevronDown,
+  Lock,
+} from 'lucide-react';
+import { openExternalUrl } from '../../utils/openExternalUrl';
+import { normalizeSelectedColumns, type ExportColumnDef } from '../../utils/reportDownload';
 
-/** Unified Share & Export menu: Share via WhatsApp, Download as PDF, Download as Excel. */
+/** Unified Share & Export menu: Share via WhatsApp, Download as PDF, Download as Excel (with optional column picker). */
 export const ReportDownloadButtons: React.FC<{
   onExcel: () => Promise<void> | void;
   onPdf: () => Promise<void> | void;
@@ -9,8 +21,22 @@ export const ReportDownloadButtons: React.FC<{
   reportTitle?: string;
   whatsappText?: string;
   disabled?: boolean;
-}> = ({ onExcel, onPdf, onWhatsApp, reportTitle, whatsappText, disabled }) => {
+  columns?: ExportColumnDef[];
+  selectedColumns?: string[];
+  onSelectedColumnsChange?: (ids: string[]) => void;
+}> = ({
+  onExcel,
+  onPdf,
+  onWhatsApp,
+  reportTitle,
+  whatsappText,
+  disabled,
+  columns,
+  selectedColumns,
+  onSelectedColumnsChange,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [colsOpen, setColsOpen] = useState(false);
   const [busy, setBusy] = useState<'xlsx' | 'pdf' | 'whatsapp' | null>(null);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState(false);
@@ -29,6 +55,25 @@ export const ReportDownloadButtons: React.FC<{
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isOpen]);
+
+  const hasColumnPicker = Boolean(columns && columns.length > 0 && onSelectedColumnsChange);
+  const activeColIds = columns
+    ? normalizeSelectedColumns(columns, selectedColumns)
+    : [];
+  const activeColSet = new Set(activeColIds);
+
+  const toggleColumn = (col: ExportColumnDef) => {
+    if (!columns || !onSelectedColumnsChange || col.required) return;
+    const next = activeColSet.has(col.id)
+      ? activeColIds.filter((id) => id !== col.id)
+      : [...activeColIds, col.id];
+    onSelectedColumnsChange(normalizeSelectedColumns(columns, next));
+  };
+
+  const resetColumns = () => {
+    if (!columns || !onSelectedColumnsChange) return;
+    onSelectedColumnsChange(columns.map((c) => c.id));
+  };
 
   const run = async (kind: 'xlsx' | 'pdf' | 'whatsapp', fn: () => Promise<void> | void) => {
     setBusy(kind);
@@ -51,9 +96,7 @@ export const ReportDownloadButtons: React.FC<{
     const title = reportTitle || document.title || 'Business Report';
     const text = whatsappText || `📊 *${title}*\nReport summary from Hydrate Hub.\n_Generated on ${new Date().toLocaleDateString('en-IN')}_`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    try {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch {
+    if (!openExternalUrl(url)) {
       navigator.clipboard?.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
@@ -80,7 +123,7 @@ export const ReportDownloadButtons: React.FC<{
 
       {/* Popover Menu */}
       {isOpen && (
-        <div className="absolute right-0 mt-1.5 w-56 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-100 text-left">
+        <div className="absolute right-0 mt-1.5 w-64 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-100 text-left">
           <div className="px-3 py-1.5 border-b border-slate-100 mb-1">
             <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
               Share & Export
@@ -124,7 +167,9 @@ export const ReportDownloadButtons: React.FC<{
                 <div className="text-xs font-bold text-slate-900 group-hover:text-rose-900">
                   Download as PDF
                 </div>
-                <div className="text-xs text-slate-400">Print-ready document</div>
+                <div className="text-xs text-slate-400">
+                  {hasColumnPicker ? `${activeColIds.length}/${columns!.length} columns · A4 print` : 'Print-ready document'}
+                </div>
               </div>
             </button>
 
@@ -142,10 +187,69 @@ export const ReportDownloadButtons: React.FC<{
                 <div className="text-xs font-bold text-slate-900 group-hover:text-emerald-900">
                   Download as Excel
                 </div>
-                <div className="text-xs text-slate-400">.xlsx spreadsheet</div>
+                <div className="text-xs text-slate-400">
+                  {hasColumnPicker ? `${activeColIds.length}/${columns!.length} columns · .xlsx` : '.xlsx spreadsheet'}
+                </div>
               </div>
             </button>
           </div>
+
+          {hasColumnPicker && columns && (
+            <div className="mt-1 pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setColsOpen((v) => !v)}
+                aria-expanded={colsOpen}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Columns3 size={14} className="text-slate-500" />
+                  <span>Choose columns ({activeColIds.length}/{columns.length})</span>
+                </span>
+                <ChevronDown size={14} className={`text-slate-400 transition-transform ${colsOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {colsOpen && (
+                <div className="px-2 pb-1.5 pt-1 space-y-1 max-h-56 overflow-y-auto">
+                  <div className="flex items-center justify-between px-1 pb-1">
+                    <span className="text-[11px] font-semibold text-slate-400">Include in PDF & Excel</span>
+                    {activeColIds.length < columns.length && (
+                      <button
+                        type="button"
+                        onClick={resetColumns}
+                        className="text-[11px] font-bold text-[var(--primary)] hover:underline cursor-pointer"
+                      >
+                        Select all
+                      </button>
+                    )}
+                  </div>
+                  {columns.map((col) => {
+                    const checked = activeColSet.has(col.id);
+                    return (
+                      <label
+                        key={col.id}
+                        className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs select-none ${
+                          col.required ? 'text-slate-500 bg-slate-50 cursor-default' : 'text-slate-800 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={col.required}
+                            onChange={() => toggleColumn(col)}
+                            className="size-3.5 accent-[var(--primary)] shrink-0"
+                          />
+                          <span className="truncate font-medium">{col.label}</span>
+                        </span>
+                        {col.required && <Lock size={11} className="text-slate-400 shrink-0" />}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

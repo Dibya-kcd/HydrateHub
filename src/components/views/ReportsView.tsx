@@ -81,6 +81,7 @@ import {
 } from "../../utils/gstReports";
 import { money, resolveProductGstRate } from "../../utils/billing";
 import { isGstExcludedBill } from "../../utils/invoiceCommon";
+import { openExternalUrl } from "../../utils/openExternalUrl";
 
 // High-fidelity components matching user mock images
 import { ReportsOverview } from "./reports/ReportsOverview";
@@ -430,6 +431,15 @@ export const ReportsView: React.FC = () => {
     > = {};
 
     const now = new Date().getTime();
+    const customerById = new Map((customers || []).map((c) => [c.id, c]));
+    const nameMatchCount = new Map<string, number>();
+    const uniqueCustomerByName = new Map<string, (typeof customers)[number]>();
+    for (const c of customers || []) {
+      const n = (c.name || "").trim().toLowerCase();
+      if (!n) continue;
+      nameMatchCount.set(n, (nameMatchCount.get(n) || 0) + 1);
+      uniqueCustomerByName.set(n, c);
+    }
 
     (bills || []).forEach((b) => {
       // Cancelled bills are not owed (they used to be counted here, which inflated Party credit).
@@ -437,11 +447,18 @@ export const ReportsView: React.FC = () => {
       const balance = billBalance(b);
       if (balance <= 0) return;
 
-      const key = (b.retailer || "Customer").trim().toLowerCase();
+      const normName = (b.retailer || "Customer").trim().toLowerCase();
+      const matchedById = b.customerId ? customerById.get(b.customerId) : undefined;
+      const matchedUnique =
+        !b.customerId && nameMatchCount.get(normName) === 1
+          ? uniqueCustomerByName.get(normName)
+          : undefined;
+      const resolvedId = b.customerId || matchedUnique?.id;
+      const key = resolvedId ? `id:${resolvedId}` : `name:${normName}`;
       if (!partyMap[key]) {
         partyMap[key] = {
-          retailer: b.retailer,
-          phone: b.phone || "",
+          retailer: matchedById?.name || matchedUnique?.name || b.retailer,
+          phone: b.phone || matchedById?.phone || matchedUnique?.phone || "",
           totalBilled: 0,
           totalPaid: 0,
           balance: 0,
@@ -452,6 +469,7 @@ export const ReportsView: React.FC = () => {
       }
 
       const party = partyMap[key];
+      if (!party.phone && b.phone) party.phone = b.phone;
       party.totalBilled += billNetTotal(b);
       party.totalPaid += Number(b.amountPaid) || 0;
       party.balance += balance;
@@ -468,7 +486,7 @@ export const ReportsView: React.FC = () => {
     });
 
     return Object.values(partyMap).sort((a, b) => b.balance - a.balance);
-  }, [bills]);
+  }, [bills, customers]);
 
   // GST Summary (excludes Non-GST / Trading cash memos)
   const gstTaxSummary = useMemo(() => {
@@ -612,9 +630,7 @@ export const ReportsView: React.FC = () => {
       `• Total Due: ₹${money(totalDueNow)}\n` +
       `• Net GST Payable: ₹${money(gstTaxSummary.netGstPayable)}`;
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-    try {
-      window.open(url, "_blank", "noopener,noreferrer");
-    } catch {
+    if (!openExternalUrl(url)) {
       navigator.clipboard?.writeText(text);
     }
   };
