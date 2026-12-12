@@ -18,7 +18,7 @@
  *   GEMINI_MODELS    comma separated model ids, best first
  *                    (default: gemini-3.8-flash, gemini-flash-latest, gemini-3.1-flash-lite)
  */
-import { GoogleGenAI, MediaResolution, Type } from '@google/genai';
+import { GoogleGenAI, MediaResolution, ThinkingLevel, Type } from '@google/genai';
 import {
   AiInvoice,
   AiIssue,
@@ -32,7 +32,7 @@ import {
 
 // Best quality FIRST. The lightest model is the last resort: it is the one most likely to
 // skip rows or misread small print, so it must not be the default.
-const DEFAULT_MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+const DEFAULT_MODELS = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-flash-latest'];
 
 const coolDownUntil: Record<string, number> = {};
 
@@ -234,6 +234,7 @@ async function generate(
       const { schema, hiRes } = ladder[rung];
       try {
         console.log(`[invoice-ai] ${model} (schema=${schema}, hiRes=${hiRes}, try ${transientTries + 1})`);
+        const isGemini4 = model.startsWith('gemini-4-');
         const response = await ai.models.generateContent({
           model,
           contents: [{ role: 'user', parts }],
@@ -242,7 +243,9 @@ async function generate(
             responseMimeType: 'application/json',
             ...(schema ? { responseSchema: RESPONSE_SCHEMA as any } : {}),
             ...(hiRes ? { mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH } : {}),
-            temperature: 0.1,
+            ...(isGemini4
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : { temperature: 0.1 }),
             // thinking tokens count against this limit, and a 60-row invoice is a long JSON
             maxOutputTokens: 32768,
           },
@@ -271,6 +274,12 @@ async function generate(
           break;
         }
         if (status === 400) {
+          if (/location is not supported|User location is not supported/i.test(msg)) {
+            throw new FatalAiError(
+              'Gemini API rejected the request because the server region is not supported ("User location is not supported for the API use"). Redeploy your Render service in a supported US region (such as Oregon or Ohio), or set GEMINI_BASE_URL on the server to a supported gateway.',
+              403,
+            );
+          }
           const configRelated = /schema|resolution|responseMimeType|response_mime|mime type|unsupported|not supported|thinking/i.test(msg);
           if (configRelated && rung < ladder.length - 1) {
             rung++; // retry the same model without the optional feature
@@ -382,14 +391,107 @@ export interface RecognizeResult {
   repaired: boolean;
 }
 
-export async function recognizeInvoiceWithGemini(input: RecognizeInput): Promise<RecognizeResult> {
-  const ai = new GoogleGenAI({
-    apiKey: input.apiKey,
+function buildGeminiClient(apiKey: string): GoogleGenAI {
+  const customBaseUrl = (process.env.GEMINI_BASE_URL || process.env.GOOGLE_GEMINI_BASE_URL || '').trim();
+  return new GoogleGenAI({
+    apiKey: apiKey,
     httpOptions: {
+      ...(customBaseUrl ? { baseUrl: customBaseUrl } : {}),
       timeout: 90_000,
-      headers: { 'User-Agent': 'aistudio-build' },
+      headers: {
+        'User-Agent': 'aistudio-build',
+        // optional extra headers for a proxy, as JSON, e.g. {"x-proxy-secret":"...","x-region":"us-east-1"}
+        ...parseProxyHeaders(process.env.GEMINI_PROXY_HEADERS),
+      },
     },
   });
+}
+
+export interface GeminiCheckResult {
+  ok: boolean;
+  /** ok | region_blocked | key_invalid | quota | model_not_found | proxy_unreachable | proxy_rejected | timeout | other */
+  category: string;
+  message: string;
+  model?: string;
+  ms: number;
+  config: { hasKey: boolean; route: string; proxyHeadersSet: boolean; models: string[] };
+}
+
+/** Sends one tiny request through the exact same route real invoice reads use. */
+export async function checkGeminiConnection(apiKey: string): Promise<GeminiCheckResult> {
+  const base = (process.env.GEMINI_BASE_URL || process.env.GOOGLE_GEMINI_BASE_URL || '').trim();
+  let route = 'direct to Google';
+  if (base) {
+    try {
+      route = 'via proxy ' + new URL(base).host;
+    } catch {
+      route = 'via proxy (GEMINI_BASE_URL is not a valid URL)';
+    }
+  }
+  const models = getCandidateModels();
+  const config = {
+    hasKey: !!apiKey,
+    route,
+    proxyHeadersSet: !!process.env.GEMINI_PROXY_HEADERS,
+    models,
+  };
+  const t0 = Date.now();
+  if (!apiKey) {
+    return { ok: false, category: 'key_invalid', message: 'GEMINI_API_KEY is not set on the server.', ms: 0, config };
+  }
+  let lastMsg = '';
+  let lastCategory = 'other';
+  for (const model of models) {
+    try {
+      const ai = buildGeminiClient(apiKey);
+      await ai.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }],
+        config: { maxOutputTokens: 64, temperature: 0 },
+      });
+      return { ok: true, category: 'ok', message: 'Gemini answered. AI invoice reading is available.', model, ms: Date.now() - t0, config };
+    } catch (e: any) {
+      const status = errorStatus(e);
+      const msg = errorMessage(e);
+      lastMsg = msg.slice(0, 300);
+      if (/location is not supported|FAILED_PRECONDITION/i.test(msg)) {
+        return { ok: false, category: 'region_blocked', message: 'Google refuses requests from this server\'s region. Use the proxy (GEMINI_BASE_URL) in a supported region.', model, ms: Date.now() - t0, config };
+      }
+      if (status === 401 || status === 403 || /API key (not valid|expired)|API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) {
+        return { ok: false, category: base && /forbidden/i.test(msg) ? 'proxy_rejected' : 'key_invalid', message: base && /forbidden/i.test(msg) ? 'The proxy rejected the call: PROXY_SECRET does not match GEMINI_PROXY_HEADERS.' : 'The Gemini API key is invalid, expired or not allowed.', model, ms: Date.now() - t0, config };
+      }
+      if (status === 404 || /not found|no longer available/i.test(msg)) {
+        lastCategory = 'model_not_found';
+        continue; // try the next model
+      }
+      if (status === 429) {
+        return { ok: false, category: 'quota', message: 'The key works but its quota is used up for now.', model, ms: Date.now() - t0, config };
+      }
+      if (status === 502 || status === 504 || /fetch failed|ECONN|ENOTFOUND|socket/i.test(msg)) {
+        return { ok: false, category: 'proxy_unreachable', message: base ? 'The proxy did not answer (502/unreachable). Check that the Supabase function is deployed, Verify JWT is off, and the URL is correct.' : 'Google could not be reached from this server.', model, ms: Date.now() - t0, config };
+      }
+      if (/timeout|timed out|abort/i.test(msg)) {
+        return { ok: false, category: 'timeout', message: 'Gemini did not answer in time.', model, ms: Date.now() - t0, config };
+      }
+      lastCategory = 'other';
+    }
+  }
+  return { ok: false, category: lastCategory, message: lastMsg || 'No configured model answered.', ms: Date.now() - t0, config };
+}
+
+function parseProxyHeaders(raw?: string): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? (v as Record<string, string>) : {};
+  } catch {
+    console.warn('[invoice-ai] GEMINI_PROXY_HEADERS is not valid JSON - ignored');
+    return {};
+  }
+}
+
+export async function recognizeInvoiceWithGemini(input: RecognizeInput): Promise<RecognizeResult> {
+  const ai = buildGeminiClient(input.apiKey);
 
   // the document goes first, the instruction after it (best practice for multimodal prompts)
   const contentParts: any[] =
