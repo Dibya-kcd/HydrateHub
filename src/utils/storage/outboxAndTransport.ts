@@ -39,7 +39,7 @@ function loadOutbox(): Map<string, PendingWrite> {
 
 // Latest payload per key wins: whole-list writes carry everything, single-record writes replace the older copy.
 const pendingWrites = new Map<string, PendingWrite>(loadOutbox());
-let flushingPending = false;
+let flushingPromise: Promise<void> | null = null;
 let outboxUser = "";
 let storageRole: "admin" | "salesman" | "" = "";
 
@@ -53,7 +53,8 @@ function persistOutbox() {
 }
 
 function belongsToCurrentUser(w: PendingWrite): boolean {
-  return !outboxUser || !w.userId || w.userId === outboxUser;
+  if (!outboxUser) return !w.userId;
+  return !w.userId || w.userId === outboxUser;
 }
 
 function ownPendingCount(): number {
@@ -95,7 +96,8 @@ export function hasUnsavedBills(billIds?: (number | string)[]): boolean {
   if (want && want.size === 0) return false;
 
   for (const id of inflightBillWrites.values()) {
-    if (id === -1 || !want || want.has(id)) return true;
+    if (!want) return true;
+    if (id !== -1 && want.has(id)) return true;
   }
   for (const w of pendingWrites.values()) {
     if (!belongsToCurrentUser(w)) continue;
@@ -103,11 +105,11 @@ export function hasUnsavedBills(billIds?: (number | string)[]): boolean {
     if (w.billId === undefined && !/^\/api\/(bills|orders)$/.test(path)) continue;
     if (!BILL_URL.test(path)) continue;
     if (w.method === "PUT") {
-      if (want) {
-        const allSyncedAfterPut = Array.from(want).every((id) => (syncedBillAt.get(id) || 0) >= w.savedAt);
-        if (allSyncedAfterPut) continue;
-      }
-      return true; // a whole-list save that may still hold an unsynced trip bill
+      // When checking a specific trip's bills, a background whole-list PUT /api/bills mirror
+      // (which can fail/time out on slow servers or carry unrelated bills) must not deadlock
+      // closing the trip: every bill mutation already tracks its own single-bill POST write.
+      if (want) continue;
+      return true;
     }
     if (!want || (w.billId !== undefined && want.has(Number(w.billId)))) return true;
   }
@@ -224,11 +226,16 @@ async function sendWriteInner(
       ...(opts.headers || {}),
       ...(baseUpdatedAt ? { "X-Base-Updated-At": baseUpdatedAt } : {}),
     };
-    const res = await fetchWithTimeout(url, {
-      method,
-      headers,
-      ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
-    });
+    const timeoutMs = method === "PUT" || (existing?.attempts || 0) > 0 ? 35000 : undefined;
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method,
+        headers,
+        ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+      },
+      timeoutMs,
+    );
 
     if (!res.ok) {
       const txt = await res.text().catch(() => "");
@@ -306,18 +313,21 @@ async function sendWriteInner(
 }
 
 export async function flushPendingWrites(): Promise<void> {
-  if (flushingPending || pendingWrites.size === 0 || !outboxUser) return;
+  if (flushingPromise) return flushingPromise;
+  if (pendingWrites.size === 0) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-  flushingPending = true;
-  try {
-    for (const [key, w] of Array.from(pendingWrites.entries())) {
-      if (!belongsToCurrentUser(w)) continue; // belongs to somebody else who used this phone
-      const ok = await sendWrite(w.url, w.method, w.payload, { key, billId: w.billId });
-      if (!ok && pendingWrites.has(key) && typeof navigator !== "undefined" && navigator.onLine === false) break;
+  flushingPromise = (async () => {
+    try {
+      for (const [key, w] of Array.from(pendingWrites.entries())) {
+        if (!belongsToCurrentUser(w)) continue; // belongs to somebody else who used this phone
+        const ok = await sendWrite(w.url, w.method, w.payload, { key, billId: w.billId });
+        if (!ok && pendingWrites.has(key) && typeof navigator !== "undefined" && navigator.onLine === false) break;
+      }
+    } finally {
+      flushingPromise = null;
     }
-  } finally {
-    flushingPending = false;
-  }
+  })();
+  return flushingPromise;
 }
 
 if (typeof window !== "undefined") {

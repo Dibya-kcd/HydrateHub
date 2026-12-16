@@ -7,7 +7,7 @@ import { billBelongsToTrip } from '../../utils/billing';
 import { computeTripMoney } from '../../utils/tripCashExpectation';
 import { describeOverReturn, findOverReturns } from '../../utils/tripReturns';
 import { compareProductsInSequence } from '../../utils/sizeColor';
-import { flushPendingWrites } from '../../utils/storage';
+import { flushPendingWrites, hasUnsavedBills } from '../../utils/storage';
 import {
   FlowBadge,
   FlowFooter,
@@ -79,6 +79,7 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
   const [phoneStep, setPhoneStep] = useState<1 | 2 | 3 | 'finalise'>(1);
   const [draftBadge, setDraftBadge] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     void flushPendingWrites();
@@ -229,7 +230,8 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
     document.getElementById('close-trip-scroll')?.scrollTo({ top: 0 });
   };
 
-  const closeTrip = () => {
+  const closeTrip = async () => {
+    if (closing) return;
     const p = stockProblem();
     if (p) {
       setStep(1);
@@ -256,6 +258,17 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
     const booked = diff < 0 && bookShort ? Math.round(-diff) / 100 : null;
     const note = [remarks.trim(), diff < 0 ? `cash short ${inr(-diff / 100)}` : ''].filter(Boolean).join('; ') || undefined;
     setError(null);
+    const tripBillIds = bills
+      .filter((b) => billBelongsToTrip(trip, b))
+      .map((b) => Number(b.id));
+    if (hasUnsavedBills(tripBillIds)) {
+      setClosing(true);
+      try {
+        await flushPendingWrites();
+      } finally {
+        setClosing(false);
+      }
+    }
     const refused = onSaveReturn(trip.id, buildReturn(), true, picked, actual, booked, { amount: expense, note });
     if (typeof refused === 'string' && refused) setError(refused);
     else clearDraft(trip.id);
@@ -305,6 +318,7 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
         stockProblem={stockProblem}
         saveDraft={saveDraft}
         closeTrip={closeTrip}
+        closing={closing}
         onBack={onBack}
       />
     );
@@ -400,9 +414,9 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
             )}
           </button>
         ) : (
-          <button type="button" onClick={closeTrip} className={`${flowBtn.primary} ${flowFooterPrimary}`}>
+          <button type="button" onClick={closeTrip} disabled={closing} className={`${flowBtn.primary} ${flowFooterPrimary} disabled:opacity-60`}>
             <CheckCircle2 size={18} className="shrink-0" />
-            <span className="truncate">Close Trip &amp; Post to Ledger</span>
+            <span className="truncate">{closing ? 'Saving bills & closing trip...' : 'Close Trip & Post to Ledger'}</span>
           </button>
         )}
         {!closed && (

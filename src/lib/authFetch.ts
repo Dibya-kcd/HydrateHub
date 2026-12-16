@@ -244,24 +244,29 @@ export function installAuthFetch() {
           nextInit = { ...init, headers };
         }
         const res = await original(input, nextInit);
-        if (res.status === 401 && !skipAuth && token) {
-          const refreshed = await recoverFreshToken(token);
-          if (refreshed) {
-            const retryHeaders = new Headers(init?.headers || (retryBase instanceof Request ? retryBase.headers : undefined));
-            retryHeaders.set("Authorization", `Bearer ${refreshed}`);
-            const retryRes = await original(retryBase, { ...init, headers: retryHeaders });
-            if (retryRes.status !== 401) {
+        if (res.status === 401 && !skipAuth) {
+          if (token) {
+            const refreshed = await recoverFreshToken(token);
+            if (refreshed) {
+              const retryHeaders = new Headers(init?.headers || (retryBase instanceof Request ? retryBase.headers : undefined));
+              retryHeaders.set("Authorization", `Bearer ${refreshed}`);
+              const retryRes = await original(retryBase, { ...init, headers: retryHeaders });
+              if (retryRes.status !== 401) {
+                return retryRes;
+              }
+              const activeOwn = readApiSession()?.token;
+              if (!activeOwn || activeOwn === refreshed) {
+                setApiSession(null);
+                dispatchAuthExpiredOnce();
+              }
               return retryRes;
             }
             const activeOwn = readApiSession()?.token;
-            if (!activeOwn || activeOwn === refreshed) {
+            if (!activeOwn || activeOwn === token) {
               setApiSession(null);
               dispatchAuthExpiredOnce();
             }
-            return retryRes;
-          }
-          const activeOwn = readApiSession()?.token;
-          if (!activeOwn || activeOwn === token) {
+          } else {
             setApiSession(null);
             dispatchAuthExpiredOnce();
           }

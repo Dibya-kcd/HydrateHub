@@ -45,6 +45,7 @@ interface TripRecordReturnPhoneViewProps {
   stockProblem: () => string | null;
   saveDraft: () => void;
   closeTrip: () => void;
+  closing?: boolean;
   onBack: () => void;
 }
 
@@ -86,6 +87,7 @@ export const TripRecordReturnPhoneView: React.FC<TripRecordReturnPhoneViewProps>
   stockProblem,
   saveDraft,
   closeTrip,
+  closing = false,
   onBack,
 }) => {
   const { t } = useLanguage();
@@ -640,8 +642,8 @@ export const TripRecordReturnPhoneView: React.FC<TripRecordReturnPhoneViewProps>
               {t('trips.backToTrips')}
             </button>
           ) : (
-            <button type="button" onClick={closeTrip} className="rt-btn rt-btn--accent w-full">
-              {t('trips.finaliseCloseTrip')}
+            <button type="button" onClick={closeTrip} disabled={closing} className="rt-btn rt-btn--accent w-full disabled:opacity-60">
+              {closing ? 'Saving bills & closing trip...' : t('trips.finaliseCloseTrip')}
             </button>
           )
         )}

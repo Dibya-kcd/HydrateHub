@@ -160,9 +160,13 @@ export function withTimeout<T>(work: PromiseLike<T>, ms = REQUEST_TIMEOUT_MS): P
   });
 }
 
-export async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchWithTimeout(
+  url: string,
+  init?: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = setTimeout(() => ctrl?.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl?.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: ctrl?.signal });
   } catch (err: any) {

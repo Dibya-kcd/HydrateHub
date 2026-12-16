@@ -20,7 +20,7 @@ import {
   tripCashDue,
 } from "../../utils/billing";
 import { todayISO } from "../../utils/dateLocal";
-import { flushPendingWrites, hasUnsavedBills, saveTrips } from "../../utils/storage";
+import { flushPendingWrites, getSyncStatus, hasUnsavedBills, saveTrips } from "../../utils/storage";
 import { tripPrimaryWarehouseId } from "../../utils/tripLoads";
 import { describeOverReturn, findOverReturns } from "../../utils/tripReturns";
 import { cloud, cloudFetch, reserveDocNumber } from "../ledgerHelpers";
@@ -463,10 +463,15 @@ export function useTripActions({
         .map((b) => Number(b.id));
       if (hasUnsavedBills(tripBillIds)) {
         void flushPendingWrites();
+        const st = getSyncStatus();
+        const reason = !st.isOnline
+          ? "You appear to be offline — reconnect to the internet and try again."
+          : st.lastError
+            ? `Last server error: ${st.lastError}`
+            : "Retrying now — please wait a few seconds and try closing the trip again.";
         return {
           ok: false,
-          error:
-            "Some bills of this trip are still finishing saving to the server. Retrying now — please wait a few seconds and try closing the trip again.",
+          error: `Some bills of this trip are still finishing saving to the server. ${reason}`,
         };
       }
     }
