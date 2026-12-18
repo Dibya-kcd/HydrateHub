@@ -8,6 +8,7 @@ import {
   EstimatedCostReason,
   RepairApplyMode,
 } from '../../../utils/billCostRepair';
+import { BodyPortal } from '../../ui';
 
 export interface BillCostRepairModalProps {
   open: boolean;
@@ -96,13 +97,14 @@ export const BillCostRepairModal: React.FC<BillCostRepairModalProps> = ({
   };
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[80] bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="bill-cost-repair-title"
     >
-      <div className="bg-white rounded-2xl border border-black/10 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl border border-black/10 shadow-2xl w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-black/10 flex items-start justify-between gap-3">
           <div>
@@ -364,5 +366,6 @@ export const BillCostRepairModal: React.FC<BillCostRepairModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

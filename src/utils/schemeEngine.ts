@@ -311,7 +311,7 @@ export function previewPricing(
       const it = regular[i];
       if (!productMatchesPromo(promo, it.productId)) continue;
       // Respect per-line override / skip
-      if (it.schemeSkipped) continue;
+      if (it.schemeSkipped || it.noScheme) continue;
       if (it.appliedPromo && Number(it.appliedPromo.id) !== Number(promo.id) && it.customPriceEdited) {
         // Staff locked a different promo on this line
         continue;
@@ -341,7 +341,9 @@ export function previewPricing(
 
       const forcedPromo =
         it.appliedPromo && Number(it.appliedPromo.id) === Number(promo.id) ? it.appliedPromo : promo;
-      const computed = computeLine(prod, priceType, qty, forcedPromo, it.rate, it.discount);
+      const priorWasScheme = Boolean(it.schemeId || it.appliedPromo);
+      const manualDisc = priorWasScheme ? 0 : (Number(it.discount) || 0);
+      const computed = computeLine(prod, priceType, qty, forcedPromo, it.rate, manualDisc);
 
       let disc = Number(computed.discount) || 0;
       if (promo.type === 'percent' && promo.config?.maxPercentCap != null) {

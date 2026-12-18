@@ -15,6 +15,7 @@ import { useLedger } from '../../context/LedgerContext';
 import { FontSize } from '../../types';
 import { UserAvatar } from './UserAvatar';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface ProfileAvatarMenuProps {
   className?: string;
@@ -281,41 +282,43 @@ export const ProfileAvatarMenu: React.FC<ProfileAvatarMenuProps> = ({ className 
 
       {/* Log Out Confirmation Dialog */}
       {showLogoutConfirm && (
-        <div role="dialog" aria-modal="true" aria-label="Sign out of account" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div
-            className="w-full max-w-sm bg-white rounded-2xl p-5 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-                <LogOut className="w-5 h-5" />
+        <BodyPortal>
+          <div role="dialog" aria-modal="true" aria-label="Sign out of account" className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+            <div
+              className="w-full max-w-sm bg-white rounded-2xl p-5 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <LogOut className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Sign Out of Account</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Are you sure you want to log out from <strong className="text-slate-800">{businessName}</strong>? All pending transactions remain saved on this device.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Sign Out of Account</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Are you sure you want to log out from <strong className="text-slate-800">{businessName}</strong>? All pending transactions remain saved on this device.
-                </p>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowLogoutConfirm(false)}
-                className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmLogout}
-                className="py-2 px-3 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition-colors"
-              >
-                Confirm Log Out
-              </button>
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowLogoutConfirm(false)}
+                  className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmLogout}
+                  className="py-2 px-3 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition-colors"
+                >
+                  Confirm Log Out
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </BodyPortal>
       )}
     </div>
   );

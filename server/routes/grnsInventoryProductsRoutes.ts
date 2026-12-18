@@ -185,6 +185,42 @@ export function registerGrnsInventoryProductsRoutes(app: Express) {
         updated_at: new Date().toISOString(),
       };
 
+      const createdAppBatches: any[] = Array.isArray(g.items)
+        ? g.items.map((it: any) =>
+            mapDbBatchRowToApp(
+              formatBatchRowForServer({
+                id: `batch_${g.id}_${it.id || it.productId}`,
+                productId: Number(it.productId),
+                sku: it.sku || "",
+                batchNumber: it.batchNumber || `LOT-${g.invoiceNo || Date.now()}`,
+                mfgDate: it.mfgDate || null,
+                expiryDate: it.expiry || null,
+                warehouseId: g.warehouseId || null,
+                quantity:
+                  Number(it.totalReceivedQty || it.qty || 0) +
+                  Number(it.supplierSchemeFreeQty || 0),
+                billedQuantity: Number(it.billedQty ?? it.qty ?? it.totalReceivedQty ?? 0),
+                freeQuantity:
+                  Number(it.freeQty || 0) + Number(it.supplierSchemeFreeQty || 0),
+                costPrice: Number(it.unitPrice || 0),
+                effectiveCostPrice: Number(
+                  it.effectiveCostPerUnit ||
+                    it.landedCostPerUnit ||
+                    it.unitPrice ||
+                    0,
+                ),
+                landedCostPerCrate: Number(it.landedCostPerCrate || it.landedCostPerUnit || 0),
+                mrp: Number(it.retailRate || 0),
+                scheme: it.scheme || "",
+                notes: `GRN: ${g.grnNumber || g.id} · Inv: ${g.invoiceNo || ""}`,
+                supplierInvoiceNo: g.invoiceNo || "",
+                supplierName: g.supplierName || "",
+                inwardDate: g.inwardDate || todayISO(),
+              }),
+            ),
+          )
+        : [];
+
       if (isSupabaseAvailable()) {
         const { error: upErr } = (await withSupabaseTimeout(
           supabase.from("grns").upsert(grnPayload, { onConflict: "id" }),
@@ -194,42 +230,21 @@ export function registerGrnsInventoryProductsRoutes(app: Express) {
           console.warn("Notice: public.grns upsert:", upErr.message);
         }
 
-        if (Array.isArray(g.items) && g.items.length > 0) {
-          const batchRows = g.items.map((it: any) =>
-            formatBatchRowForServer({
-              id: `batch_${g.id}_${it.id || it.productId}`,
-              productId: Number(it.productId),
-              sku: it.sku || "",
-              batchNumber: it.batchNumber || `LOT-${g.invoiceNo || Date.now()}`,
-              mfgDate: it.mfgDate || null,
-              expiryDate: it.expiry || null,
-              warehouseId: g.warehouseId || null,
-              quantity:
-                Number(it.totalReceivedQty || it.qty || 0) +
-                Number(it.supplierSchemeFreeQty || 0),
-              billedQuantity: Number(it.billedQty ?? it.qty ?? it.totalReceivedQty ?? 0),
-              freeQuantity:
-                Number(it.freeQty || 0) + Number(it.supplierSchemeFreeQty || 0),
-              costPrice: Number(it.unitPrice || 0),
-              effectiveCostPrice: Number(
-                it.effectiveCostPerUnit ||
-                  it.landedCostPerUnit ||
-                  it.unitPrice ||
-                  0,
-              ),
-              landedCostPerCrate: Number(it.landedCostPerCrate || it.landedCostPerUnit || 0),
-              mrp: Number(it.retailRate || 0),
-              scheme: it.scheme || "",
-              notes: `GRN: ${g.grnNumber || g.id} · Inv: ${g.invoiceNo || ""}`,
-              supplierInvoiceNo: g.invoiceNo || "",
-              supplierName: g.supplierName || "",
-              inwardDate: g.inwardDate || todayISO(),
-            }),
-          );
+        if (createdAppBatches.length > 0) {
+          const batchRows = createdAppBatches.map(formatBatchRowForServer);
           await resilientUpsert(supabase, "inventory_batches", batchRows, {
             onConflict: "id",
           }).catch(() => {});
         }
+      }
+
+      if (createdAppBatches.length > 0) {
+        const existingBatches = await getCollectionData("inventory_batches");
+        const batchList = Array.isArray(existingBatches) ? existingBatches : [];
+        const byId = new Map<string, any>();
+        for (const b of batchList) if (b?.id) byId.set(String(b.id), b);
+        for (const b of createdAppBatches) byId.set(String(b.id), b);
+        await setCollectionData("inventory_batches", Array.from(byId.values()));
       }
 
       const existing = await getCollectionData("inward_grns");
@@ -239,6 +254,7 @@ export function registerGrnsInventoryProductsRoutes(app: Express) {
         ...list.filter((x: any) => String(x.id) !== String(g.id)),
       ];
       await setCollectionData("inward_grns", updated);
+      emitSyncEvent({ topic: "batches" });
       emitSyncEvent({ topic: "inventory", key: "inward_grns" });
 
       return res.status(201).json({ success: true, data: g });

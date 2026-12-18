@@ -527,6 +527,7 @@ export interface ExistingCustomer {
 export interface CartState {
   retailer: string;
   phone: string;
+  customerId?: string;
   date: string;
   items: BillItem[];
   warehouseId?: string;

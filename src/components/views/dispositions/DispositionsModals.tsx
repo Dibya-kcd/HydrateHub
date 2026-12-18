@@ -3,6 +3,7 @@ import { Gift, RotateCcw, Truck, X } from 'lucide-react';
 import { GRN, InventoryBatch, InventoryDisposition, InventoryDispositionType, Warehouse } from '../../../types';
 import { money } from '../../../utils/billing';
 import { ClaimSchemeChoice, isFreeIssue, needsCompensation, TYPE_OPTIONS } from './dispositionConstants';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface DispositionsModalsProps {
   showForm: boolean;
@@ -187,8 +188,9 @@ export const DispositionsModals: React.FC<DispositionsModalsProps> = ({
     <>
       {/* New disposition modal */}
       {showForm && (
-        <div aria-modal="true" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog">
-          <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto">
+        <BodyPortal>
+        <div aria-modal="true" className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]" role="dialog">
+          <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] overflow-y-auto pb-[env(safe-area-inset-bottom,0px)]">
             <div className="sticky top-0 bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between">
               <h3 className="font-black text-slate-900 text-sm">New return / disposal</h3>
               <button aria-label="Close" type="button" onClick={() => setShowForm(false)} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
@@ -538,6 +540,7 @@ export const DispositionsModals: React.FC<DispositionsModalsProps> = ({
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Compensation / CN modal */}
@@ -545,8 +548,9 @@ export const DispositionsModals: React.FC<DispositionsModalsProps> = ({
         const targetRow = inventoryDispositions.find((d) => d.id === compId);
         const isSettled = targetRow?.compensationStatus === 'settled' || Number(targetRow?.compensatedAmount || 0) > 0;
         return (
-          <div aria-modal="true" className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog">
-            <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+          <BodyPortal>
+          <div aria-modal="true" className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]" role="dialog">
+            <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom,0px)]">
               <div className="shrink-0 sticky top-0 z-10 bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between">
                 <div className="min-w-0 pr-2">
                   <h3 className="font-black text-slate-900 text-sm">
@@ -741,13 +745,15 @@ export const DispositionsModals: React.FC<DispositionsModalsProps> = ({
               </div>
             </div>
           </div>
+          </BodyPortal>
         );
       })()}
 
       {/* Multi-line supplier CN */}
       {showMultiCn && (
-        <div aria-modal="true" className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog">
-          <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <BodyPortal>
+        <div aria-modal="true" className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]" role="dialog">
+          <div className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom,0px)]">
             <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="font-black text-sm text-slate-900">Multi-line Supplier Credit Note</h3>
@@ -790,6 +796,7 @@ export const DispositionsModals: React.FC<DispositionsModalsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </>
   );

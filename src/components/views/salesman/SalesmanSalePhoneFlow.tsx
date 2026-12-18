@@ -26,6 +26,7 @@ import { nameFromMap } from '../../../hooks/useAutoOdiaName';
 import { BeatFilterBar } from '../../common/BeatFilterBar';
 import { sizeTheme, packTheme } from '../../../utils/sizeColor';
 import { SalesmanProductMedia, SalesmanSaleSmartHint } from './salesmanSaleShared';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface SalesmanSalePhoneFlowProps {
   cart: { items: BillItem[]; date?: string };
@@ -142,6 +143,22 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
   salesmanSmartHints,
 }) => {
   const { t, isOdia, language } = useLanguage();
+  const customerDropdownRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!showCustomerDropdown) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (customerDropdownRef.current && !customerDropdownRef.current.contains(e.target as Node)) {
+        setShowCustomerDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, [showCustomerDropdown, setShowCustomerDropdown]);
 
   const selectedCustomerDue = (() => {
     if (!selectedRetailer) return 0;
@@ -381,7 +398,7 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
                 </div>
               )}
               <BeatFilterBar value={beatFilter.value} onChange={beatFilter.setValue} options={beatFilter.options} />
-              <div className="relative">
+              <div ref={customerDropdownRef} className="relative">
                 <div className="relative flex items-center">
                   <Search size={16} className="absolute left-3 text-[var(--text-2)] pointer-events-none" />
                   <input
@@ -412,7 +429,7 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
                 </div>
 
                 {showCustomerDropdown && filteredCustomerSuggestions.length > 0 && (
-                  <div className="rt-card absolute top-full left-0 right-0 z-30 mt-1.5 p-0! overflow-hidden divide-y divide-[var(--border)] max-h-64 overflow-y-auto">
+                  <div className="rt-card absolute top-full left-0 right-0 z-[65] mt-1.5 p-0! overflow-hidden divide-y divide-[var(--border)] max-h-64 overflow-y-auto shadow-xl">
                     {filteredCustomerSuggestions.map((cust) => (
                       <button
                         key={`${cust.id || ''}|${cust.phone || ''}|${cust.name}`}
@@ -460,7 +477,7 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
                 )}
 
                 {showCustomerDropdown && customerSearchQuery.trim() && filteredCustomerSuggestions.length === 0 && (
-                  <div className="rt-card absolute top-full left-0 right-0 z-30 mt-1.5 text-center space-y-2.5">
+                  <div className="rt-card absolute top-full left-0 right-0 z-[65] mt-1.5 text-center space-y-2.5 shadow-xl">
                     <p className="text-xs font-semibold text-[var(--text-2)]">
                       No registered shop found matching "{customerSearchQuery}".
                     </p>
@@ -757,10 +774,11 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
       )}
 
       {showCancelConfirm && (
+        <BodyPortal>
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-black/60 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
         >
           <div className="rt-card w-full max-w-sm space-y-4">
             <div className="flex items-center gap-2 text-[var(--due)] font-bold text-base">
@@ -791,6 +809,7 @@ export const SalesmanSalePhoneFlow: React.FC<SalesmanSalePhoneFlowProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       <AddCustomerModal

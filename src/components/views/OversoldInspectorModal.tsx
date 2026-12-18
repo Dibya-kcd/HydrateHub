@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, AlertTriangle, ChevronRight } from 'lucide-react';
 import { OVERSOLD_REASONS, type OversoldItem, type ReassignSummary } from '../../utils/oversoldDiagnostic';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface Props {
   items: OversoldItem[];
@@ -95,6 +96,7 @@ export const OversoldInspectorModal: React.FC<Props> = ({
   if (isPhone) {
     const bestTarget = item?.targets.find((t) => t.availableCases > 0) || item?.targets[0];
     return (
+      <BodyPortal>
       <div className="rt-bsheet-scrim" onClick={onClose}>
         <div
           role="dialog"
@@ -405,16 +407,18 @@ export const OversoldInspectorModal: React.FC<Props> = ({
           )}
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" onClick={onClose}>
+    <BodyPortal>
+    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Oversold godown inspector"
-        className="w-full sm:max-w-3xl max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white shadow-xl"
+        className="w-full sm:max-w-3xl max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 flex items-center justify-between gap-2 border-b border-rose-100 bg-rose-50 px-4 py-3">
@@ -664,5 +668,6 @@ export const OversoldInspectorModal: React.FC<Props> = ({
         )}
       </div>
     </div>
+    </BodyPortal>
   );
 };

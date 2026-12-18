@@ -111,7 +111,7 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
       {receiptPayment &&
         createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
+            className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain"
             role="dialog"
             aria-modal="true"
           >
@@ -439,7 +439,7 @@ export const PaymentsModals: React.FC<PaymentsModalsProps> = ({
       {whatsAppPromptPayment &&
         createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
+            className="fixed inset-0 z-[9999] flex items-start sm:items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain"
             role="dialog"
             aria-modal="true"
           >

@@ -190,7 +190,7 @@ export const PartySearchSelect: React.FC<PartySearchSelectProps> = ({
       </div>
 
       {open && (
-        <div className="absolute z-30 left-0 right-0 mt-1.5 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+        <div className="absolute z-[65] left-0 right-0 mt-1.5 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
           {trimmedQuery && !exactMatch && (
             <div
               role="button"

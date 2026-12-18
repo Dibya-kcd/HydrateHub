@@ -19,9 +19,9 @@ import {
 import { COMPLETE_SQL_SCHEMA_SCRIPT } from '../../../lib/supabase';
 import { FontSize } from '../../../types';
 import { AVATAR_IDS, AvatarId, writeAvatar } from '../../../utils/avatar';
-import { confirmDialog } from '../../../utils/dialogs';
 import { UserAvatar } from '../../common/UserAvatar';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
+import { BodyPortal } from '../../ui';
 import { SettingsPhoneToast } from './SettingsPhoneToast';
 import { SettingsSection } from './settingsTypes';
 
@@ -66,6 +66,7 @@ export const SettingsDisplayMobile: React.FC<DisplayMobileProps> = ({
   toastMessage,
   setToastMessage,
 }) => (
+  <BodyPortal>
   <div id="view-settings" className="rt-flow-phone">
     <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
       <div className="hh-sales-top__row">
@@ -196,6 +197,7 @@ export const SettingsDisplayMobile: React.FC<DisplayMobileProps> = ({
     <SettingsPhoneToast isSaving={isSaving} toastMessage={toastMessage} />
 
     {showAvatarSheet && (
+      <BodyPortal>
       <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-label="Choose profile avatar" onClick={() => setShowAvatarSheet(false)}>
         <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
           <div className="hh-grab" aria-hidden="true" />
@@ -226,8 +228,10 @@ export const SettingsDisplayMobile: React.FC<DisplayMobileProps> = ({
           </div>
         </div>
       </div>
+      </BodyPortal>
     )}
   </div>
+  </BodyPortal>
 );
 
 interface CloudMobileProps {
@@ -268,6 +272,7 @@ export const SettingsCloudMobile: React.FC<CloudMobileProps> = ({
     missingTables.length > 0;
 
   return (
+  <BodyPortal>
   <div id="view-settings" className="rt-flow-phone">
     <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
       <div className="hh-sales-top__row">
@@ -387,6 +392,7 @@ export const SettingsCloudMobile: React.FC<CloudMobileProps> = ({
       </button>
     </div>
   </div>
+  </BodyPortal>
   );
 };
 
@@ -395,25 +401,8 @@ interface BackupsMobileProps {
   exportBackup: () => void;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   handleFileUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  isOwnerAdmin: boolean;
-  showResetSheet: boolean;
-  setShowResetSheet: React.Dispatch<React.SetStateAction<boolean>>;
-  clearTransactions: () => void;
-  resetToDefault: () => void;
   isSaving: boolean;
   toastMessage: string | null;
-  setToastMessage: React.Dispatch<React.SetStateAction<string | null>>;
-  counts: {
-    bills: number;
-    payments: number;
-    trips: number;
-    audits: number;
-    stockTransfers: number;
-    customers: number;
-    products: number;
-    grns: number;
-    warehouses: number;
-  };
 }
 
 export const SettingsBackupsMobile: React.FC<BackupsMobileProps> = ({
@@ -421,16 +410,10 @@ export const SettingsBackupsMobile: React.FC<BackupsMobileProps> = ({
   exportBackup,
   fileInputRef,
   handleFileUpload,
-  isOwnerAdmin,
-  showResetSheet,
-  setShowResetSheet,
-  clearTransactions,
-  resetToDefault,
   isSaving,
   toastMessage,
-  setToastMessage,
-  counts,
 }) => (
+  <BodyPortal>
   <div id="view-settings" className="rt-flow-phone">
     <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
       <div className="hh-sales-top__row">
@@ -458,112 +441,11 @@ export const SettingsBackupsMobile: React.FC<BackupsMobileProps> = ({
           />
         </label>
       </div>
-
-      <div>
-        <div className="hh-set-section-lbl !text-rose-600">DANGER OPERATIONS</div>
-        <div className="hh-inv-card hh-inv-card--alert-red space-y-3">
-          <div>
-            <div className="text-sm font-extrabold text-rose-600">Reset data</div>
-            <p className="text-xs text-slate-500 mt-0.5 leading-snug">
-              {isOwnerAdmin
-                ? 'Clearing or resetting data can only be done by the owner.'
-                : 'Clearing or resetting data can only be done by the owner.'}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={!isOwnerAdmin}
-            onClick={() => setShowResetSheet(true)}
-            className="hh-set-btn-danger-outline w-full disabled:opacity-45 disabled:cursor-not-allowed"
-          >
-            Reset...
-          </button>
-        </div>
-      </div>
     </div>
 
     <SettingsPhoneToast isSaving={isSaving} toastMessage={toastMessage} />
-
-    {showResetSheet && isOwnerAdmin && (
-      <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-label="Reset options" onClick={() => setShowResetSheet(false)}>
-        <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
-          <div className="hh-grab" aria-hidden="true" />
-          <h3 className="text-base font-extrabold text-rose-600">Reset data</h3>
-          <p className="text-xs text-slate-600">
-            These cannot be undone. Each asks you to download a backup and type a confirmation word.
-          </p>
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              onClick={async () => {
-                setShowResetSheet(false);
-                const ok = await confirmDialog({
-                  title: 'Clear all bills, payments and trips?',
-                  message:
-                    'This deletes every transaction record on this device and in the cloud. Your products, customers, GRNs, stock batches and company settings are kept.',
-                  details: [
-                    `${counts.bills} bills`,
-                    `${counts.payments} payments / receipts`,
-                    `${counts.trips} vehicle trips`,
-                    `${counts.audits} stock audits`,
-                    `${counts.stockTransfers} stock transfers`,
-                  ],
-                  confirmLabel: 'Clear records',
-                  tone: 'danger',
-                  typeToConfirm: 'CLEAR',
-                  extraAction: { label: 'Download a backup file first', onClick: () => exportBackup() },
-                });
-                if (!ok) return;
-                clearTransactions();
-                setToastMessage('Bills, payments and trips cleared.');
-                setTimeout(() => setToastMessage(null), 3000);
-              }}
-              className="w-full p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-left cursor-pointer"
-            >
-              <div className="text-sm font-bold text-amber-900">Clear Bills, Payments &amp; Trips</div>
-              <div className="text-xs text-amber-800/80 mt-0.5">Keeps products, customers, stock batches and company settings.</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                setShowResetSheet(false);
-                const ok = await confirmDialog({
-                  title: 'Factory reset: erase everything?',
-                  message:
-                    'This deletes all business data and puts the company profile and billing / GST settings back to defaults.',
-                  details: [
-                    `${counts.bills} bills and ${counts.payments} payments`,
-                    `${counts.customers} customers`,
-                    `${counts.products} products`,
-                    `${counts.grns} GRNs (purchases)`,
-                    `${counts.warehouses} warehouses / vehicles (reset to the default one)`,
-                    'Company profile and billing / GST settings',
-                  ],
-                  confirmLabel: 'Erase everything',
-                  tone: 'danger',
-                  typeToConfirm: 'RESET',
-                  extraAction: { label: 'Download a backup file first', onClick: () => exportBackup() },
-                });
-                if (!ok) return;
-                resetToDefault();
-                setToastMessage('Ledger reset to defaults.');
-                setTimeout(() => setToastMessage(null), 3000);
-              }}
-              className="w-full p-3.5 rounded-xl border border-rose-300 bg-rose-50 text-left cursor-pointer"
-            >
-              <div className="text-sm font-bold text-rose-700">Factory Reset</div>
-              <div className="text-xs text-rose-600/80 mt-0.5">Erases all records and resets company &amp; billing settings.</div>
-            </button>
-
-            <button type="button" onClick={() => setShowResetSheet(false)} className="hh-inv-btn-outline w-full">
-              Cancel
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
   </div>
+  </BodyPortal>
 );
 
 interface SettingsHomeMobileProps {
@@ -659,7 +541,7 @@ export const SettingsHomeMobile: React.FC<SettingsHomeMobileProps> = ({
     {
       id: 'backups',
       title: t('settings.section.backups'),
-      subtitle: 'Export, restore and reset',
+      subtitle: 'Export and restore ledger backups',
       icon: <Database size={17} aria-hidden="true" />,
       iconClass: 'bg-slate-100 text-slate-600',
     },

@@ -173,7 +173,25 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const [initial] = useState(loadInitialState);
 
-  const [tab, setTab] = useState<TabId>("dashboard");
+  const [tab, setTabRaw] = useState<TabId>("dashboard");
+  const tabRef = useRef<TabId>(tab);
+  tabRef.current = tab;
+  const [tabHistory, setTabHistory] = useState<TabId[]>([]);
+  const setTab = useCallback((next: TabId) => {
+    const cur = tabRef.current;
+    if (cur !== next) {
+      setTabHistory((h) => [...h.slice(-9), cur]);
+      setTabRaw(next);
+    }
+  }, []);
+  const previousTab: TabId = tabHistory.length > 0 ? tabHistory[tabHistory.length - 1] : "dashboard";
+  const goBack = useCallback(() => {
+    setTabHistory((h) => {
+      const prev = h[h.length - 1];
+      setTabRaw(prev || "dashboard");
+      return h.slice(0, -1);
+    });
+  }, []);
   const [grns, setGrns] = useState<GRN[]>(initial.grns);
   const [activeGrnToEdit, setActiveGrnToEdit] = useState<GRN | null>(null);
 
@@ -210,6 +228,8 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
   const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>(
     initial.stockTransfers,
   );
+  const stockTransfersRef = useRef<StockTransfer[]>(stockTransfers);
+  stockTransfersRef.current = stockTransfers;
   const [promotions, setPromotions] = useState<Promotion[]>(initial.promotions);
   const [supplierSchemes, setSupplierSchemes] = useState<SupplierScheme[]>([]);
   const [supplierSchemeApplications, setSupplierSchemeApplications] = useState<
@@ -324,6 +344,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
       const cleanCustomer = (customerName || "").trim().toLowerCase();
       if (cleanCustomer) {
         const custKey = `${cleanCustomer}_${productId}`;
+        customerProductPricesRef.current = {
+          ...customerProductPricesRef.current,
+          [custKey]: rate,
+        };
         setCustomerProductPrices((prev) => {
           if (prev[custKey] === rate) return prev;
           const next = { ...prev, [custKey]: rate };
@@ -336,8 +360,12 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const getPreviousCustomPrice = useCallback(
-    (_productId: number, _customerName?: string): number | null => {
-      return null;
+    (productId: number, customerName?: string): number | null => {
+      if (!productId) return null;
+      const cleanCustomer = (customerName || "").trim().toLowerCase();
+      if (!cleanCustomer) return null;
+      const price = customerProductPricesRef.current[`${cleanCustomer}_${productId}`];
+      return typeof price === "number" && !isNaN(price) && price > 0 ? price : null;
     },
     [],
   );
@@ -701,6 +729,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     setInventoryBatches,
     warehouses,
     setWarehouses,
+    stockTransfersRef,
     setStockTransfers,
     bills,
     orgProfile,
@@ -877,8 +906,18 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     setGstMode,
     payments: customerPayments.payments,
     setPayments: customerPayments.setPayments,
+    customers: customerPayments.customers,
     setCustomers: customerPayments.setCustomers,
+    inventoryDispositions,
     setInventoryDispositions,
+    cashBoxEntries: payablesCashApi.cashBoxEntries,
+    setCashBoxEntries: payablesCashApi.setCashBoxEntries,
+    auditSessions,
+    setAuditSessions,
+    reconciliationTransactions,
+    setReconciliationTransactions,
+    stockLedgerEntries,
+    setStockLedgerEntries,
     setCart,
     setEditingBillId,
     setJustFinalizedBillId,
@@ -1697,7 +1736,9 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     <LedgerContext.Provider
       value={{
         tab,
+        previousTab,
         setTab,
+        goBack,
         grns,
         setGrns,
         postGrn: postGrnAudited,

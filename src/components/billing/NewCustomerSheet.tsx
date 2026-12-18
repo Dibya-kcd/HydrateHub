@@ -3,6 +3,7 @@ import { ChevronDown, X } from 'lucide-react';
 import { validatePhone } from '../../utils/validation';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { BodyPortal } from '../ui/BodyPortal';
 
 /**
  * "New Customer / Shop" form. Bottom sheet below 768px, centred modal from 768px up.
@@ -52,12 +53,13 @@ export const NewCustomerSheet: React.FC<NewCustomerSheetProps> = ({
 
   if (isPhone) {
     return (
+      <BodyPortal>
       <div
         data-esc-close
         role="dialog"
         aria-modal="true"
         aria-label={t('sell.newCustomerShop')}
-        className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
+        className="fixed inset-0 z-[95] bg-black/45 flex items-end justify-center pt-[env(safe-area-inset-top,0px)]"
         onClick={onClose}
       >
         <form
@@ -214,16 +216,18 @@ export const NewCustomerSheet: React.FC<NewCustomerSheetProps> = ({
           </div>
         </form>
       </div>
+      </BodyPortal>
     );
   }
 
   return (
+  <BodyPortal>
   <div
     data-esc-close
     role="dialog"
     aria-modal="true"
     aria-label="New customer"
-    className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center md:justify-center md:p-4"
+    className="fixed inset-0 z-[95] bg-black/50 flex items-end md:items-center md:justify-center md:p-4 pt-[env(safe-area-inset-top,0px)]"
     onClick={onClose}
   >
     <form
@@ -232,7 +236,7 @@ export const NewCustomerSheet: React.FC<NewCustomerSheetProps> = ({
         if (name.trim() && !phoneErr) onSave();
       }}
       onClick={(e) => e.stopPropagation()}
-      className="w-full rounded-t-2xl md:max-w-xl md:rounded-2xl bg-white shadow-xl max-h-[90vh] flex flex-col"
+      className="w-full rounded-t-2xl md:max-w-xl md:rounded-2xl bg-white shadow-xl max-h-[90dvh] flex flex-col"
     >
       <div className="flex items-center justify-between px-4 pt-4 pb-3 border-b border-gray-100 shrink-0">
         <h3 className="font-bold text-[#0A1F44] text-base">New Customer / Shop</h3>
@@ -370,5 +374,6 @@ export const NewCustomerSheet: React.FC<NewCustomerSheetProps> = ({
       </div>
     </form>
   </div>
+  </BodyPortal>
   );
 };

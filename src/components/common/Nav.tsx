@@ -26,6 +26,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { TabId } from '../../types';
 import { UserAvatar } from './UserAvatar';
 import { BrandMark } from './BrandMark';
+import { BodyPortal } from '../ui/BodyPortal';
 
 export interface NavItem {
   id: TabId;
@@ -140,15 +141,16 @@ export const Nav: React.FC<NavProps> = ({ open, onClose }) => {
   };
 
   return (
-    <div
-      id="mobile-menu-sheet"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center lg:hidden"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('nav.menu')}
-    >
-      <button type="button" className="hh-sheet__scrim absolute inset-0 cursor-pointer" aria-label={t('nav.closeMenu')} onClick={onClose} />
-      <div className="hh-sheet relative w-full sm:max-w-lg max-h-[88vh] overflow-y-auto">
+    <BodyPortal>
+      <div
+        id="mobile-menu-sheet"
+        className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center lg:hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('nav.menu')}
+      >
+        <button type="button" className="hh-sheet__scrim absolute inset-0 cursor-pointer" aria-label={t('nav.closeMenu')} onClick={onClose} />
+        <div className="hh-sheet relative w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto">
         <div className="hh-grab md:hidden" aria-hidden="true" />
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
@@ -199,7 +201,8 @@ export const Nav: React.FC<NavProps> = ({ open, onClose }) => {
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </BodyPortal>
   );
 };
 

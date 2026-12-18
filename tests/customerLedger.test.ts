@@ -155,8 +155,8 @@ t("Bill #462 appears in Biswajit Ray ledger even with duplicate master profile I
 });
 
 t("All 24 previously missing bills are correctly matched in their customer ledgers", (t) => {
-  if (!orders || orders.length === 0) {
-    t.skip("Skipping test: no orders in collections.json");
+  if (!orders || orders.length === 0 || !customers || customers.length === 0) {
+    t.skip("Skipping test: collections.json does not contain both orders and customers");
     return;
   }
   const missingBillIds = [

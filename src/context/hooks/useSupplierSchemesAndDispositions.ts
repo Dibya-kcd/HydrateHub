@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   deleteInventoryDispositionFromSupabase,
   deleteSupplierCreditNoteFromSupabase,
@@ -55,6 +55,13 @@ export function useSupplierSchemesAndDispositions({
   productWarehouseStock,
   notify,
 }: UseSupplierSchemesAndDispositionsParams) {
+  const supplierSchemesRef = useRef(supplierSchemes);
+  supplierSchemesRef.current = supplierSchemes;
+  const supplierCreditNotesRef = useRef(supplierCreditNotes);
+  supplierCreditNotesRef.current = supplierCreditNotes;
+  const inventoryDispositionsRef = useRef(inventoryDispositions);
+  inventoryDispositionsRef.current = inventoryDispositions;
+
   // Supplier Schemes & Incentives: local + backend sync
   useEffect(() => {
     saveSupplierSchemes(supplierSchemes).catch(() => {});
@@ -79,7 +86,9 @@ export function useSupplierSchemesAndDispositions({
       createdAt: now,
       updatedAt: now,
     };
-    setSupplierSchemes((prev) => [newScheme, ...prev]);
+    const next = [newScheme, ...supplierSchemesRef.current];
+    supplierSchemesRef.current = next;
+    setSupplierSchemes(next);
     cloud(
       "pushSupplierSchemeToSupabase",
       pushSupplierSchemeToSupabase(newScheme),
@@ -88,24 +97,28 @@ export function useSupplierSchemesAndDispositions({
   }
 
   function updateSupplierScheme(id: string, updates: Partial<SupplierScheme>) {
-    setSupplierSchemes((prev) => {
-      const next = prev.map((s) =>
-        s.id === id
-          ? { ...s, ...updates, id, updatedAt: new Date().toISOString() }
-          : s,
-      );
-      const updated = next.find((s) => s.id === id);
-      if (updated)
-        cloud(
-          "pushSupplierSchemeToSupabase",
-          pushSupplierSchemeToSupabase(updated),
-        );
-      return next;
-    });
+    const cur = supplierSchemesRef.current;
+    const existing = cur.find((s) => s.id === id);
+    if (!existing) return;
+    const updated: SupplierScheme = {
+      ...existing,
+      ...updates,
+      id,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = cur.map((s) => (s.id === id ? updated : s));
+    supplierSchemesRef.current = next;
+    setSupplierSchemes(next);
+    cloud(
+      "pushSupplierSchemeToSupabase",
+      pushSupplierSchemeToSupabase(updated),
+    );
   }
 
   function deleteSupplierScheme(id: string) {
-    setSupplierSchemes((prev) => prev.filter((s) => s.id !== id));
+    const next = supplierSchemesRef.current.filter((s) => s.id !== id);
+    supplierSchemesRef.current = next;
+    setSupplierSchemes(next);
     cloud(
       "deleteSupplierSchemeFromSupabase",
       deleteSupplierSchemeFromSupabase(id),
@@ -146,7 +159,9 @@ export function useSupplierSchemesAndDispositions({
       createdAt: now,
       updatedAt: now,
     };
-    setSupplierCreditNotes((prev) => [newNote, ...prev]);
+    const next = [newNote, ...supplierCreditNotesRef.current];
+    supplierCreditNotesRef.current = next;
+    setSupplierCreditNotes(next);
     cloud(
       "pushSupplierCreditNoteToSupabase",
       pushSupplierCreditNoteToSupabase(newNote),
@@ -158,76 +173,77 @@ export function useSupplierSchemesAndDispositions({
     id: string,
     updates: Partial<SupplierCreditNote>,
   ) {
-    setSupplierCreditNotes((prev) => {
-      const next = prev.map((n) => {
-        if (n.id !== id) return n;
-        const merged = {
-          ...n,
-          ...updates,
-          id,
+    const curNotes = supplierCreditNotesRef.current;
+    const target = curNotes.find((n) => n.id === id);
+    if (!target) {
+      notify("Supplier credit note updated successfully.");
+      return;
+    }
+    const merged: SupplierCreditNote = {
+      ...target,
+      ...updates,
+      id,
+      updatedAt: new Date().toISOString(),
+    };
+    merged.status = updates.status
+      ? updates.status
+      : creditNoteStatus(merged.expectedAmount, merged.actualAmount);
+
+    const nextNotes = curNotes.map((n) => (n.id === id ? merged : n));
+    supplierCreditNotesRef.current = nextNotes;
+    setSupplierCreditNotes(nextNotes);
+    saveSupplierCreditNotes(nextNotes).catch(() => {});
+    cloud(
+      "pushSupplierCreditNoteToSupabase",
+      pushSupplierCreditNoteToSupabase(merged),
+    );
+
+    const curDisps = inventoryDispositionsRef.current;
+    const touchedDisps: InventoryDisposition[] = [];
+    const nextDisps = curDisps.map((d) => {
+      if (
+        (merged.creditNoteNumber &&
+          d.creditNoteNumber === merged.creditNoteNumber) ||
+        (merged.notes && merged.notes.includes(d.id))
+      ) {
+        const newStatus =
+          merged.actualAmount <= 0
+            ? "pending"
+            : merged.actualAmount + 0.009 >= (d.costValue || 0)
+              ? "settled"
+              : "partial";
+        const updD: InventoryDisposition = {
+          ...d,
+          compensatedAmount: merged.actualAmount,
+          compensationStatus: newStatus,
+          creditNoteNumber: merged.creditNoteNumber || d.creditNoteNumber,
+          creditNoteDate: merged.creditNoteDate || d.creditNoteDate,
+          ...(merged.grnId !== undefined ? { grnId: merged.grnId || undefined } : {}),
           updatedAt: new Date().toISOString(),
         };
-        if (updates.status) {
-          merged.status = updates.status;
-        } else {
-          merged.status = creditNoteStatus(
-            merged.expectedAmount,
-            merged.actualAmount,
-          );
-        }
-        return merged;
-      });
-      saveSupplierCreditNotes(next).catch(() => {});
-      const updated = next.find((n) => n.id === id);
-      if (updated) {
-        cloud(
-          "pushSupplierCreditNoteToSupabase",
-          pushSupplierCreditNoteToSupabase(updated),
-        );
-        setInventoryDispositions((disps) => {
-          let touched = false;
-          const nextDisps = disps.map((d) => {
-            if (
-              (updated.creditNoteNumber &&
-                d.creditNoteNumber === updated.creditNoteNumber) ||
-              (updated.notes && updated.notes.includes(d.id))
-            ) {
-              touched = true;
-              const newStatus =
-                updated.actualAmount <= 0
-                  ? "pending"
-                  : updated.actualAmount + 0.009 >= (d.costValue || 0)
-                    ? "settled"
-                    : "partial";
-              const updD: InventoryDisposition = {
-                ...d,
-                compensatedAmount: updated.actualAmount,
-                compensationStatus: newStatus,
-                creditNoteNumber:
-                  updated.creditNoteNumber || d.creditNoteNumber,
-                creditNoteDate: updated.creditNoteDate || d.creditNoteDate,
-                ...(updated.grnId !== undefined ? { grnId: updated.grnId || undefined } : {}),
-                updatedAt: new Date().toISOString(),
-              };
-              cloud(
-                "pushInventoryDispositionToSupabase",
-                pushInventoryDispositionToSupabase(updD),
-              );
-              return updD;
-            }
-            return d;
-          });
-          if (touched) saveInventoryDispositions(nextDisps).catch(() => {});
-          return nextDisps;
-        });
+        touchedDisps.push(updD);
+        return updD;
       }
-      return next;
+      return d;
     });
+
+    if (touchedDisps.length > 0) {
+      inventoryDispositionsRef.current = nextDisps;
+      setInventoryDispositions(nextDisps);
+      saveInventoryDispositions(nextDisps).catch(() => {});
+      touchedDisps.forEach((updD) =>
+        cloud(
+          "pushInventoryDispositionToSupabase",
+          pushInventoryDispositionToSupabase(updD),
+        ),
+      );
+    }
+
     notify("Supplier credit note updated successfully.");
   }
 
   function deleteSupplierCreditNote(id: string) {
-    const note = supplierCreditNotes.find((n) => n.id === id);
+    const note = supplierCreditNotesRef.current.find((n) => n.id === id);
     try {
       const tombstones = new Set(
         JSON.parse(
@@ -242,42 +258,45 @@ export function useSupplierSchemesAndDispositions({
     } catch {}
 
     if (note) {
-      setInventoryDispositions((prev) => {
-        let touched = false;
-        const next = prev.map((d) => {
-          if (
-            (note.notes && note.notes.includes(d.id)) ||
-            (!(note.notes || "").includes("Linked disposition") &&
-              note.creditNoteNumber &&
-              d.creditNoteNumber === note.creditNoteNumber)
-          ) {
-            touched = true;
-            const updatedDisp: InventoryDisposition = {
-              ...d,
-              compensationStatus: "pending",
-              compensatedAmount: 0,
-              creditNoteNumber: undefined,
-              creditNoteDate: undefined,
-              updatedAt: new Date().toISOString(),
-            };
-            cloud(
-              "pushInventoryDispositionToSupabase",
-              pushInventoryDispositionToSupabase(updatedDisp),
-            );
-            return updatedDisp;
-          }
-          return d;
-        });
-        if (touched) saveInventoryDispositions(next).catch(() => {});
-        return next;
+      const curDisps = inventoryDispositionsRef.current;
+      const touchedDisps: InventoryDisposition[] = [];
+      const nextDisps = curDisps.map((d) => {
+        if (
+          (note.notes && note.notes.includes(d.id)) ||
+          (!(note.notes || "").includes("Linked disposition") &&
+            note.creditNoteNumber &&
+            d.creditNoteNumber === note.creditNoteNumber)
+        ) {
+          const updatedDisp: InventoryDisposition = {
+            ...d,
+            compensationStatus: "pending",
+            compensatedAmount: 0,
+            creditNoteNumber: undefined,
+            creditNoteDate: undefined,
+            updatedAt: new Date().toISOString(),
+          };
+          touchedDisps.push(updatedDisp);
+          return updatedDisp;
+        }
+        return d;
       });
+      if (touchedDisps.length > 0) {
+        inventoryDispositionsRef.current = nextDisps;
+        setInventoryDispositions(nextDisps);
+        saveInventoryDispositions(nextDisps).catch(() => {});
+        touchedDisps.forEach((updatedDisp) =>
+          cloud(
+            "pushInventoryDispositionToSupabase",
+            pushInventoryDispositionToSupabase(updatedDisp),
+          ),
+        );
+      }
     }
 
-    setSupplierCreditNotes((prev) => {
-      const next = prev.filter((n) => n.id !== id);
-      saveSupplierCreditNotes(next).catch(() => {});
-      return next;
-    });
+    const nextNotes = supplierCreditNotesRef.current.filter((n) => n.id !== id);
+    supplierCreditNotesRef.current = nextNotes;
+    setSupplierCreditNotes(nextNotes);
+    saveSupplierCreditNotes(nextNotes).catch(() => {});
     cloud(
       "deleteSupplierCreditNoteFromSupabase",
       deleteSupplierCreditNoteFromSupabase(id),
@@ -333,7 +352,7 @@ export function useSupplierSchemesAndDispositions({
             if (al.batchId === d.batchId) used += Number(al.qty) || 0;
         }
       }
-      for (const dp of inventoryDispositions) {
+      for (const dp of inventoryDispositionsRef.current) {
         if (dp.stockApplied !== false && dp.batchId === d.batchId)
           used += Number(dp.quantity) || 0;
       }
@@ -376,11 +395,10 @@ export function useSupplierSchemesAndDispositions({
       updatedAt: now,
     };
 
-    setInventoryDispositions((prev) => {
-      const next = [newDisp, ...prev];
-      saveInventoryDispositions(next).catch(() => {});
-      return next;
-    });
+    const next = [newDisp, ...inventoryDispositionsRef.current];
+    inventoryDispositionsRef.current = next;
+    setInventoryDispositions(next);
+    saveInventoryDispositions(next).catch(() => {});
     cloud(
       "pushInventoryDispositionToSupabase",
       pushInventoryDispositionToSupabase(newDisp),
@@ -392,25 +410,23 @@ export function useSupplierSchemesAndDispositions({
     id: string,
     updates: Partial<InventoryDisposition>,
   ) {
-    setInventoryDispositions((prev) => {
-      const next = prev.map((row) => {
-        if (row.id !== id) return row;
-        const merged = {
-          ...row,
-          ...updates,
-          id,
-          updatedAt: new Date().toISOString(),
-        };
-        return merged;
-      });
-      const updated = next.find((r) => r.id === id);
-      if (updated)
-        cloud(
-          "pushInventoryDispositionToSupabase",
-          pushInventoryDispositionToSupabase(updated),
-        );
-      return next;
-    });
+    const cur = inventoryDispositionsRef.current;
+    const row = cur.find((r) => r.id === id);
+    if (!row) return;
+    const updated: InventoryDisposition = {
+      ...row,
+      ...updates,
+      id,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = cur.map((r) => (r.id === id ? updated : r));
+    inventoryDispositionsRef.current = next;
+    setInventoryDispositions(next);
+    saveInventoryDispositions(next).catch(() => {});
+    cloud(
+      "pushInventoryDispositionToSupabase",
+      pushInventoryDispositionToSupabase(updated),
+    );
   }
 
   function deleteInventoryDisposition(
@@ -418,7 +434,7 @@ export function useSupplierSchemesAndDispositions({
     _opts?: { restoreStock?: boolean },
   ) {
     addDispositionTombstone(id);
-    const linked = supplierCreditNotes.filter((n) =>
+    const linked = supplierCreditNotesRef.current.filter((n) =>
       (n.notes || "").includes(`Linked disposition ${id}`),
     );
     linked.forEach((n) => {
@@ -437,7 +453,10 @@ export function useSupplierSchemesAndDispositions({
     });
     if (linked.length > 0) {
       const ids = new Set(linked.map((n) => n.id));
-      setSupplierCreditNotes((prev) => prev.filter((n) => !ids.has(n.id)));
+      const nextNotes = supplierCreditNotesRef.current.filter((n) => !ids.has(n.id));
+      supplierCreditNotesRef.current = nextNotes;
+      setSupplierCreditNotes(nextNotes);
+      saveSupplierCreditNotes(nextNotes).catch(() => {});
       linked.forEach((n) =>
         cloud(
           "deleteSupplierCreditNoteFromSupabase",
@@ -445,11 +464,10 @@ export function useSupplierSchemesAndDispositions({
         ),
       );
     }
-    setInventoryDispositions((prev) => {
-      const next = prev.filter((r) => r.id !== id);
-      saveInventoryDispositions(next).catch(() => {});
-      return next;
-    });
+    const nextDisps = inventoryDispositionsRef.current.filter((r) => r.id !== id);
+    inventoryDispositionsRef.current = nextDisps;
+    setInventoryDispositions(nextDisps);
+    saveInventoryDispositions(nextDisps).catch(() => {});
     cloud(
       "deleteInventoryDispositionFromSupabase",
       deleteInventoryDispositionFromSupabase(id),
@@ -474,7 +492,7 @@ export function useSupplierSchemesAndDispositions({
       attachmentRef?: string;
     },
   ) {
-    const row0 = inventoryDispositions.find((r) => r.id === id);
+    const row0 = inventoryDispositionsRef.current.find((r) => r.id === id);
     if (!row0) return;
     const newCostValue =
       params.costValue !== undefined && Number(params.costValue) > 0
@@ -555,11 +573,12 @@ export function useSupplierSchemesAndDispositions({
         notes: `Linked disposition ${id}${row.batchNumber ? ` · batch ${row.batchNumber}` : ""}${row.reason ? ` · ${row.reason}` : ""}`,
       };
       const normalizedCnNo = (cnNo || "").trim();
+      const notesList = supplierCreditNotesRef.current;
       const existing =
-        supplierCreditNotes.find((n) =>
+        notesList.find((n) =>
           (n.notes || "").includes(`Linked disposition ${id}`),
         ) ||
-        supplierCreditNotes.find(
+        notesList.find(
           (n) =>
             normalizedCnNo &&
             (n.creditNoteNumber || "").trim().toLowerCase() ===

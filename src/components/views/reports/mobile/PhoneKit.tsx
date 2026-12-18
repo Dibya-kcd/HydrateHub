@@ -17,6 +17,7 @@ import {
   ChevronDown,
   Check,
 } from 'lucide-react';
+import { BodyPortal } from '../../../ui';
 
 /**
  * Phone look for the money reports (Customer receipts, Daily collection, Beat-wise sales & due,
@@ -474,16 +475,17 @@ export const PhoneDownloadBar: React.FC<{
       </div>
 
       {hasColumnPicker && columns && colsSheetOpen && (
+        <BodyPortal>
         <div
           data-esc-close
-          className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-xs flex items-end justify-center"
+          className="fixed inset-0 z-[90] bg-slate-950/60 backdrop-blur-xs flex items-end justify-center pt-[env(safe-area-inset-top)]"
           onClick={() => setColsSheetOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Choose download columns"
         >
           <div
-            className="w-full max-w-md bg-white rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 max-h-[82vh] overflow-y-auto text-slate-900"
+            className="w-full max-w-md bg-white rounded-t-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 max-h-[82dvh] overflow-y-auto overscroll-contain text-slate-900"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
@@ -580,6 +582,7 @@ export const PhoneDownloadBar: React.FC<{
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </>
   );
@@ -673,14 +676,15 @@ export const PhoneFilterBottomSheet: React.FC<{
 }) => {
   if (!isOpen) return null;
   return (
+    <BodyPortal>
     <div data-esc-close
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top)] animate-in fade-in duration-200"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-4 max-h-[88vh] overflow-y-auto animate-in slide-in-from-bottom duration-300 text-slate-900"
+        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-4 max-h-[88dvh] overflow-y-auto overscroll-contain animate-in slide-in-from-bottom duration-300 text-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sheet Header */}
@@ -729,6 +733,7 @@ export const PhoneFilterBottomSheet: React.FC<{
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };
 

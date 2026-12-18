@@ -42,13 +42,6 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     toggleSalesmanActive,
     currentUser,
     trips,
-    bills,
-    payments,
-    customers,
-    products,
-    grns,
-    audits,
-    stockTransfers,
     fontSize,
     setFontSize,
     highContrast,
@@ -61,8 +54,6 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     syncToCloud,
     exportBackup,
     importBackup,
-    clearTransactions,
-    resetToDefault,
     logout,
     setTab,
     pendingCanonicalAction,
@@ -126,7 +117,6 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
   const [mobileFleetDriver, setMobileFleetDriver] = useState('');
   const [showMobileAddStaff, setShowMobileAddStaff] = useState(false);
   const [showAvatarSheet, setShowAvatarSheet] = useState(false);
-  const [showResetSheet, setShowResetSheet] = useState(false);
   const [showMoreBilling, setShowMoreBilling] = useState(false);
   const [prefLang, setPrefLang] = useState<'en' | 'or'>(() => {
     try {
@@ -848,25 +838,8 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           exportBackup={exportBackup}
           fileInputRef={fileInputRef}
           handleFileUpload={handleFileUpload}
-          isOwnerAdmin={isOwnerAdmin}
-          showResetSheet={showResetSheet}
-          setShowResetSheet={setShowResetSheet}
-          clearTransactions={clearTransactions}
-          resetToDefault={resetToDefault}
           isSaving={isSaving}
           toastMessage={toastMessage}
-          setToastMessage={setToastMessage}
-          counts={{
-            bills: bills.length,
-            payments: payments.length,
-            trips: trips.length,
-            audits: audits.length,
-            stockTransfers: stockTransfers.length,
-            customers: customers.length,
-            products: products.length,
-            grns: grns.length,
-            warehouses: warehouses.length,
-          }}
         />
       );
     }
@@ -1071,24 +1044,9 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
         {/* ========================================================================= */}
         {activeSection === 'backups' && (
           <SettingsBackupsDesktop
-            currentUserRole={currentUser?.role}
             exportBackup={exportBackup}
             fileInputRef={fileInputRef}
             handleFileUpload={handleFileUpload}
-            clearTransactions={clearTransactions}
-            resetToDefault={resetToDefault}
-            setToastMessage={setToastMessage}
-            counts={{
-              bills: bills.length,
-              payments: payments.length,
-              trips: trips.length,
-              audits: audits.length,
-              stockTransfers: stockTransfers.length,
-              customers: customers.length,
-              products: products.length,
-              grns: grns.length,
-              warehouses: warehouses.length,
-            }}
           />
         )}
       </div>

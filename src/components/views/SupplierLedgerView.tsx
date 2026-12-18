@@ -25,7 +25,7 @@ import {
 } from '../../utils/supplierLedger';
 import { PaySupplierModal } from '../common/PaySupplierModal';
 import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
-import { ConfirmModal } from '../ui';
+import { BodyPortal, ConfirmModal } from '../ui';
 
 type FilterMode = 'all' | 'due' | 'advance' | 'settled';
 
@@ -455,6 +455,7 @@ export const SupplierLedgerView: React.FC = () => {
 
         {/* Phone Supplier Detail Bottom Sheet */}
         {activeSupplier && (
+          <BodyPortal>
           <div
             className="rt-bsheet-scrim"
             role="dialog"
@@ -463,7 +464,7 @@ export const SupplierLedgerView: React.FC = () => {
             onClick={() => setSelectedSupplierKey(null)}
           >
             <div
-              className="rt-bsheet rt-bsheet--white space-y-3 max-h-[90vh] overflow-y-auto"
+              className="rt-bsheet rt-bsheet--white space-y-3 max-h-[90dvh] overflow-y-auto overscroll-contain"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="hh-grab" />
@@ -723,6 +724,7 @@ export const SupplierLedgerView: React.FC = () => {
               )}
             </div>
           </div>
+          </BodyPortal>
         )}
 
         <PaySupplierModal

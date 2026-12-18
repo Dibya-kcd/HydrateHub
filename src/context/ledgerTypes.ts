@@ -164,7 +164,9 @@ export type SplitBillsResult = {
 
 export interface LedgerContextType {
   tab: TabId;
+  previousTab: TabId;
   setTab: (t: TabId) => void;
+  goBack: () => void;
 
   // Inward (GRN) Single Source of Truth
   grns: GRN[];
@@ -642,6 +644,7 @@ export interface LedgerContextType {
     paymentDate: string,
     mode?: PaymentMode,
     note?: string,
+    customerId?: string,
   ) => boolean;
 
   // Customers Master & Ledger

@@ -10,6 +10,7 @@ import {
 import { CATS } from '../constants/initialData';
 import { todayISO } from "./dateLocal";
 import { formatBillNumber, isGstExcludedBill, isLineNonGst, parseGstSeriesSeq } from './invoiceCommon';
+import { normCustomerName, realLast10Phone } from './customerDedupe';
 
 export type GstLineBreakdown = {
   billId: number;
@@ -63,13 +64,43 @@ function downloadCsv(filename: string, lines: string[]) {
   URL.revokeObjectURL(url);
 }
 
-function customerGstinMap(customers: Customer[]): Record<string, string> {
-  const map: Record<string, string> = {};
+function buildCustomerLookup(customers: Customer[]) {
+  const byId = new Map<string, Customer>();
+  const byNormName = new Map<string, Customer[]>();
+  const byAlias = new Map<string, Customer[]>();
   for (const c of customers) {
-    const key = (c.name || '').trim().toLowerCase();
-    if (key && c.gstin) map[key] = c.gstin.trim().toUpperCase();
+    if (c.id) byId.set(c.id, c);
+    const key = normCustomerName(c.name);
+    if (key) {
+      const arr = byNormName.get(key) || [];
+      arr.push(c);
+      byNormName.set(key, arr);
+    }
+    for (const a of c.aliases || []) {
+      const aKey = normCustomerName(a);
+      if (aKey) {
+        const arr = byAlias.get(aKey) || [];
+        arr.push(c);
+        byAlias.set(aKey, arr);
+      }
+    }
   }
-  return map;
+  return (b: Bill): Customer | undefined => {
+    if (b.customerId && byId.has(b.customerId)) return byId.get(b.customerId);
+    const nKey = normCustomerName(b.retailer);
+    if (!nKey) return undefined;
+    const cands = byNormName.get(nKey) || byAlias.get(nKey) || [];
+    if (cands.length === 0) return undefined;
+    if (cands.length === 1) return cands[0];
+    const bPh = realLast10Phone(b.phone);
+    if (bPh) {
+      const byPh = cands.find(
+        (c) => realLast10Phone(c.phone) === bPh || realLast10Phone(c.altPhone) === bPh,
+      );
+      if (byPh) return byPh;
+    }
+    return cands.find((c) => Boolean(c.gstin && c.gstin.trim())) || cands[0];
+  };
 }
 
 function hsnForItem(item: BillItem, products: Product[]): string {
@@ -252,14 +283,12 @@ export function orgStateCodeFromProfile(org?: OrganizationProfile | null): strin
   return /^[0-9]{2}/.test(g) ? g.slice(0, 2) : '';
 }
 
-function customerStateMap(customers: Customer[]): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const c of customers) {
-    const key = (c.name || '').trim().toLowerCase();
-    const code = String((c as any).stateCode || '').trim();
-    if (key && /^[0-9]{2}$/.test(code)) map[key] = code;
-  }
-  return map;
+function customerStateCode(c?: Customer): string {
+  if (!c) return '';
+  const rawCode = String((c as any).stateCode || '').trim();
+  if (/^[0-9]{2}$/.test(rawCode)) return rawCode;
+  const g = String(c.gstin || '').trim();
+  return /^[0-9]{2}/.test(g) ? g.slice(0, 2) : '';
 }
 
 export function buildGstLines(
@@ -269,17 +298,16 @@ export function buildGstLines(
   invoicePrefix = 'INV',
   opts: GstBuildOptions = {}
 ): GstLineBreakdown[] {
-  const gstinMap = customerGstinMap(customers);
-  const stateMap = customerStateMap(customers);
+  const resolveBillCustomer = buildCustomerLookup(customers);
   const orgState = opts.orgStateCode || '';
   const lines: GstLineBreakdown[] = [];
 
   for (const b of bills) {
     if (b.status === 'cancelled' || (b as any).cancelled) continue;
     if (isGstExcludedBill(b, products)) continue;
-    const custKey = (b.retailer || '').trim().toLowerCase();
+    const cust = resolveBillCustomer(b);
     // Invoice-level GSTIN wins; else customer master; supplyType B2C forces B2C
-    const gstinRaw = (b.customerGstin || gstinMap[custKey] || '').trim().toUpperCase();
+    const gstinRaw = (b.customerGstin || cust?.gstin || '').trim().toUpperCase();
     const gstinValid = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(gstinRaw);
     const isB2B =
       b.supplyType === 'B2C'
@@ -289,7 +317,7 @@ export function buildGstLines(
           : gstinValid;
     const gstin = isB2B ? gstinRaw : '';
     // Place of supply: GSTIN state for B2B, customer-master state for B2C, else the supplier state
-    const pos = gstin ? gstin.slice(0, 2) : stateMap[custKey] || '';
+    const pos = gstin ? gstin.slice(0, 2) : customerStateCode(cust);
     const interState = !!orgState && !!pos && pos !== orgState;
     const invoiceNo = formatBillNumber(b, invoicePrefix);
 

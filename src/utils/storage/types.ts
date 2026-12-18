@@ -198,4 +198,5 @@ export const STORAGE_KEYS = {
   supplier_payments: "mrwater_cache_supplier_payments",
   cash_entries: "mrwater_cache_cash_entries",
   cash_box_entries: "mrwater_cache_cash_box_entries",
+  stock_transfers: "mrwater_cache_stock_transfers",
 } as const;

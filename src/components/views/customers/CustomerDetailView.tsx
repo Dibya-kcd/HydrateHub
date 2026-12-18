@@ -64,6 +64,7 @@ export interface CustomerDetailViewProps {
     date: string,
     mode?: PaymentMode,
     note?: string,
+    customerId?: string,
   ) => boolean;
   recordCustomerPayment: (
     customerName: string,
@@ -286,7 +287,7 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           maxAmount={getCustomerCreditSummary(c.name).refundable}
           onClose={() => setShowRefund(false)}
           onSave={(amount, date, mode, note) =>
-            recordCustomerRefund(c.name, amount, date, mode, note)
+            recordCustomerRefund(c.name, amount, date, mode, note, c.id)
           }
         />
       )}
@@ -319,14 +320,14 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
         createPortal(
           <div
             data-esc-close
-            className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]"
             onClick={() => setWaPhonePrompt(null)}
             role="dialog"
             aria-modal="true"
             aria-label={t("parties.whatsappReminder")}
           >
             <div
-              className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 text-slate-900"
+              className="w-full sm:max-w-sm max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 text-slate-900"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto sm:hidden" />

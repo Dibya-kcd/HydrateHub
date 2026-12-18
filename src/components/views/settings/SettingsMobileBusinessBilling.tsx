@@ -3,6 +3,7 @@ import { ChevronDown, ChevronLeft } from 'lucide-react';
 import GstRegistrationCard from '../GstRegistrationCard';
 import { GstMode, OrganizationProfile, PriceType } from '../../../types';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
+import { BodyPortal } from '../../ui';
 import { SettingsPhoneToast } from './SettingsPhoneToast';
 import { BillingFormState, INDIAN_STATES, ProfileFormState, SettingsSection } from './settingsTypes';
 
@@ -34,6 +35,7 @@ export const SettingsBusinessMobile: React.FC<BusinessMobileProps> = ({
       : 'Not registered';
 
   return (
+    <BodyPortal>
     <div id="view-settings" className="rt-flow-phone">
       <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
         <div className="hh-sales-top__row">
@@ -242,6 +244,7 @@ export const SettingsBusinessMobile: React.FC<BusinessMobileProps> = ({
         </button>
       </div>
     </div>
+    </BodyPortal>
   );
 };
 
@@ -268,6 +271,7 @@ export const SettingsBillingMobile: React.FC<BillingMobileProps> = ({
   toastMessage,
   handleSaveAll,
 }) => (
+  <BodyPortal>
   <div id="view-settings" className="rt-flow-phone">
     <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
       <div className="hh-sales-top__row">
@@ -575,4 +579,5 @@ export const SettingsBillingMobile: React.FC<BillingMobileProps> = ({
       </button>
     </div>
   </div>
+  </BodyPortal>
 );

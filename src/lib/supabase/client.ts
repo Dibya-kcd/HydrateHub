@@ -432,6 +432,7 @@ export interface SyncResult {
     supplierCreditNotes?: number;
     supplierPayments?: number;
     cashEntries?: number;
+    stockTransfers?: number;
   };
 }
 

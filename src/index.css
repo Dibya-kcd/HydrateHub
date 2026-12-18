@@ -583,8 +583,8 @@ textarea:focus {
 }
 
 @keyframes ui-fade-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -692,7 +692,6 @@ html[data-lang="or"] {
 .hh-tabstrip,
 .overflow-x-auto.flex:not(.flex-col):not(.flex-wrap) {
   scroll-snap-type: x proximity;
-  -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scroll-padding-inline: 12px;
 }

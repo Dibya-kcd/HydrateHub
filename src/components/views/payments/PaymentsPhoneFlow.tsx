@@ -25,6 +25,7 @@ import {
 } from "../../../utils/whatsappPaymentReceipt";
 import { notify } from "../../../utils/toast";
 import { type PartyOption } from "../../common/PartySearchSelect";
+import { BodyPortal } from "../../ui";
 import {
   formatDateLongDisplay,
   formatItemDate,
@@ -51,6 +52,7 @@ interface PaymentsPhoneRefundViewProps {
     paymentDate: string,
     mode?: PaymentMode,
     note?: string,
+    customerId?: string,
   ) => boolean;
   onClose: () => void;
 }
@@ -100,6 +102,7 @@ export const PaymentsPhoneRefundView: React.FC<PaymentsPhoneRefundViewProps> = (
   const maxRefundable = Math.max(0, credit.refundable);
 
   return (
+    <BodyPortal>
     <div id="view-payments" className="rt-flow-phone">
       <div className="hh-sales-top">
         <div className="hh-sales-top__row">
@@ -219,6 +222,7 @@ export const PaymentsPhoneRefundView: React.FC<PaymentsPhoneRefundViewProps> = (
               todayStr,
               refundMode,
               refundNote.trim() || undefined,
+              orig.customerId,
             );
             if (!ok) {
               setRefundError("Refund could not be recorded");
@@ -234,6 +238,7 @@ export const PaymentsPhoneRefundView: React.FC<PaymentsPhoneRefundViewProps> = (
         </button>
       </div>
     </div>
+    </BodyPortal>
   );
 };
 
@@ -366,6 +371,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
     };
 
     return (
+      <BodyPortal>
       <div id="view-payments" className="rt-flow-phone">
         <div className="hh-sales-top">
           <div className="hh-sales-top__row">
@@ -479,6 +485,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -499,6 +506,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
     const exactFound = partyOptions.some((o) => o.name.toLowerCase() === qTrim.toLowerCase());
 
     return (
+      <BodyPortal>
       <div id="view-payments" className="rt-flow-phone">
         <div className="hh-sales-top">
           <div className="hh-sales-top__row">
@@ -667,6 +675,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -683,6 +692,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
   const remainingAfter = Math.max(0, totalPartyDue - amtVal);
 
   return (
+    <BodyPortal>
     <form id="view-payments" onSubmit={handlePhoneSaveReceipt} className="rt-flow-phone">
       <div className="hh-sales-top">
         <div className="hh-sales-top__row">
@@ -920,6 +930,7 @@ export const PaymentsPhoneStepFlow: React.FC<PaymentsPhoneStepFlowProps> = ({
         </button>
       </div>
     </form>
+    </BodyPortal>
   );
 };
 

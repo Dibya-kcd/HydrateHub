@@ -10,6 +10,7 @@ import {
 } from "../../types";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import { BodyPortal } from "../ui";
 
 const TaxInvoiceModal = lazyWithRetry(() =>
   import("../common/TaxInvoiceModal").then((m) => ({ default: m.TaxInvoiceModal })),
@@ -908,6 +909,7 @@ export const ReportsView: React.FC = () => {
 
           {/* Bottom Period Picker + Share Summary Sheet (Mockup 1 Screen 3) */}
           {mobilePeriodOpen && (
+            <BodyPortal>
             <div
               data-esc-close
               className="rt-bsheet-scrim"
@@ -999,6 +1001,7 @@ export const ReportsView: React.FC = () => {
                 </button>
               </div>
             </div>
+            </BodyPortal>
           )}
         </div>
       </MobileReportProvider>
@@ -1039,11 +1042,11 @@ export const ReportsView: React.FC = () => {
                   {periodDropdownOpen && (
                     <>
                       <div
-                        className="fixed inset-0 z-30"
+                        className="fixed inset-0 z-[60]"
                         onClick={() => setPeriodDropdownOpen(false)}
                         aria-hidden
                       />
-                      <div className="absolute right-0 top-full mt-1 z-40 min-w-[160px] rounded-xl border border-slate-200 bg-white shadow-xl p-1.5">
+                      <div className="absolute right-0 top-full mt-1 z-[65] min-w-[160px] rounded-xl border border-slate-200 bg-white shadow-xl p-1.5">
                         {STANDARD_PERIOD_OPTIONS.map((opt) => (
                           <button
                             key={opt.id}
@@ -1121,11 +1124,11 @@ export const ReportsView: React.FC = () => {
                     {periodDropdownOpen && (
                       <>
                         <div
-                          className="fixed inset-0 z-30"
+                          className="fixed inset-0 z-[60]"
                           onClick={() => setPeriodDropdownOpen(false)}
                           aria-hidden
                         />
-                        <div className="absolute right-0 top-full mt-1 z-40 min-w-[160px] rounded-xl border border-slate-200 bg-white shadow-xl p-1.5">
+                        <div className="absolute right-0 top-full mt-1 z-[65] min-w-[160px] rounded-xl border border-slate-200 bg-white shadow-xl p-1.5">
                           {STANDARD_PERIOD_OPTIONS.map((opt) => (
                             <button
                               key={opt.id}

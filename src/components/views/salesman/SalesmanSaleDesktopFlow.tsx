@@ -32,6 +32,7 @@ import { getCustomerOdiaName } from '../../../utils/displayName';
 import { nameFromMap } from '../../../hooks/useAutoOdiaName';
 import { BeatFilterBar } from '../../common/BeatFilterBar';
 import { SalesmanSaleSmartHint } from './salesmanSaleShared';
+import { BodyPortal } from '../../ui';
 
 interface SalesmanSaleDesktopFlowProps {
   cart: { items: BillItem[]; date?: string };
@@ -908,10 +909,11 @@ export const SalesmanSaleDesktopFlow: React.FC<SalesmanSaleDesktopFlowProps> = (
 
       {/* Confirmation Modal before Discarding Active Cart */}
       {showCancelConfirm && (
+        <BodyPortal>
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           <div className="w-full max-w-sm rounded-2xl border-2 border-slate-300 bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-2 text-rose-600 font-black text-base">
@@ -943,6 +945,7 @@ export const SalesmanSaleDesktopFlow: React.FC<SalesmanSaleDesktopFlowProps> = (
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* 3. CART REVIEW TRIGGER BAR */}

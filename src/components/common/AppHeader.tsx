@@ -11,6 +11,7 @@ import { BrandMark } from './BrandMark';
 import { NotificationPanel } from './NotificationPanel';
 import { ProfileAvatarMenu } from './ProfileAvatarMenu';
 import { TaxInvoiceModal } from './TaxInvoiceModal';
+import { BodyPortal } from '../ui/BodyPortal';
 
 export interface AppHeaderProps {
   onMenuClick?: () => void;
@@ -116,7 +117,7 @@ export const AppHeader: React.FC<AppHeaderProps> = () => {
       <header
         id="app-header"
         className={`hh-header select-none${
-          tab === 'billing' || tab === 'trips' || tab === 'customers' || tab === 'payments' || tab === 'inventory' || tab === 'grn' || tab === 'audit' || tab === 'settings' || tab === 'warehouses' || tab === 'reports' || tab === 'promotions' || tab === 'supplierSchemes' || tab === 'expenses' || tab === 'crates' || tab === 'products' || tab === 'supplierLedger' || tab === 'cashBook'
+          tab === 'billing' || tab === 'trips' || tab === 'customers' || tab === 'payments' || tab === 'inventory' || tab === 'grn' || tab === 'audit' || tab === 'settings' || tab === 'warehouses' || tab === 'reports' || tab === 'promotions' || tab === 'supplierSchemes' || tab === 'expenses' || tab === 'crates' || tab === 'products' || tab === 'supplierLedger' || tab === 'cashBook' || tab === 'activityLog'
             ? ' hh-header--hidden-phone'
             : ''
         }`}
@@ -182,17 +183,22 @@ export const AppHeader: React.FC<AppHeaderProps> = () => {
 
       {/* Phone Search Selector Dialog */}
       {showSearch && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('search.title')}
-          className="fixed inset-0 z-50 flex flex-col md:hidden"
-          style={{ backgroundColor: 'var(--bg)' }}
-        >
+        <BodyPortal>
           <div
-            className="flex items-center gap-2 px-4 py-3"
-            style={{ backgroundColor: 'var(--primary)', color: 'var(--surface)' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('search.title')}
+            className="fixed inset-0 z-[85] flex flex-col md:hidden"
+            style={{ backgroundColor: 'var(--bg)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
           >
+            <div
+              className="flex items-center gap-2 px-4 pb-3"
+              style={{
+                backgroundColor: 'var(--primary)',
+                color: 'var(--surface)',
+                paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
+              }}
+            >
             <button
               type="button"
               onClick={() => {
@@ -378,7 +384,8 @@ export const AppHeader: React.FC<AppHeaderProps> = () => {
               </>
             )}
           </div>
-        </div>
+          </div>
+        </BodyPortal>
       )}
 
       {selectedBill && (

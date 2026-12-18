@@ -16,6 +16,7 @@ import { InwardProductCard } from '../inward/InwardProductCard';
 import { UploadStep } from '../inward/UploadStep';
 import { todayISO } from "../../utils/dateLocal";
 import { validatePhone } from "../../utils/validation";
+import { BodyPortal } from '../ui/BodyPortal';
 import {
   buildGrnLineItemsFromRows,
   computeUpdatedInwardRow,
@@ -740,19 +741,20 @@ export const BulkInwardModal: React.FC<BulkInwardModalProps> = ({
   }
 
   return (
+    <BodyPortal>
     <div role="dialog" aria-modal="true" aria-label="Bulk inward"
       id="modal-bulk-inward"
       className={
         isMaximized
-          ? 'fixed inset-0 z-50 flex flex-col bg-[#faf8f5] overflow-hidden'
-          : 'fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-3 bg-slate-900/40 overflow-hidden'
+          ? 'fixed inset-0 z-[75] flex flex-col bg-[#faf8f5] overflow-hidden pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]'
+          : 'fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-3 pt-[env(safe-area-inset-top,0px)] bg-slate-900/40 overflow-hidden'
       }
     >
       <div
         className={
           isMaximized
             ? 'w-full h-full flex flex-col overflow-hidden bg-[#faf8f5]'
-            : 'bg-[#faf8f5] w-full max-w-[99vw] xl:max-w-[98vw] 2xl:max-w-[1850px] h-[96vh] sm:h-[96vh] max-h-[96vh] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-black/5 flex flex-col overflow-hidden'
+            : 'bg-[#faf8f5] w-full max-w-[99vw] xl:max-w-[98vw] 2xl:max-w-[1850px] h-[96dvh] sm:h-[96dvh] max-h-[96dvh] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-black/5 flex flex-col overflow-hidden'
         }
       >
         <BulkInwardDesktopHeader
@@ -1044,5 +1046,6 @@ export const BulkInwardModal: React.FC<BulkInwardModalProps> = ({
         />
       </div>
     </div>
+    </BodyPortal>
   );
 };

@@ -8,6 +8,7 @@ import { todayISO } from "../../../utils/dateLocal";
 import { shortDateLabel } from "../../../utils/crateTimeline";
 import type { PartyOption } from "../../common/PartySearchSelect";
 import { addDaysISO, CAT_ICON, catLabel, dayLabel, Mode, MODES, Period, PERIODS } from "./expenseViewHelpers";
+import { BodyPortal } from "../../ui";
 
 interface ExpensesPhoneViewProps {
   expenses?: BusinessExpenseRecord[];
@@ -127,6 +128,7 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
   const delReasonOk = deleteReason.trim().length >= 4;
   if (showForm && phoneLinkStep) {
     return (
+      <BodyPortal>
       <div id="view-expenses" className="rt-flow-phone">
         <header className="hh-sales-top">
           <button
@@ -305,11 +307,13 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
   if (showForm) {
     return (
+      <BodyPortal>
       <div id="view-expenses" className="rt-flow-phone">
         <header className="hh-sales-top">
           <button type="button" className="rt-back-link" onClick={closeForm}>
@@ -520,6 +524,7 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -713,6 +718,7 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
 
       {/* Expense detail bottom sheet */}
       {detailExpense && (
+        <BodyPortal>
         <div
           className="rt-bsheet-scrim"
           role="dialog"
@@ -800,10 +806,12 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Delete confirmation bottom sheet */}
       {expenseToDelete && (
+        <BodyPortal>
         <div
           className="rt-bsheet-scrim"
           role="dialog"
@@ -882,6 +890,7 @@ export const ExpensesPhoneView: React.FC<ExpensesPhoneViewProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

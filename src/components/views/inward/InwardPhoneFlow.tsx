@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { GRN, GrnLineItem, Product, Warehouse } from '../../../types';
 import { generateBatchNumber, money } from '../../../utils/billing';
 import { PackIcon } from '../../common/PackIcon';
+import { BodyPortal } from '../../ui/BodyPortal';
 import {
   defaultLineState,
   DraftLineState,
@@ -178,6 +179,7 @@ export const InwardPhoneFlow: React.FC<InwardPhoneFlowProps> = ({
   };
 
   return (
+    <BodyPortal>
     <div role="dialog" aria-modal="true" aria-label="New purchase" className="rt-flow-phone">
       <div className="hh-sales-top hh-sales-top--flush hh-inv-top--flow">
         <div className="hh-sales-top__row">
@@ -635,6 +637,7 @@ export const InwardPhoneFlow: React.FC<InwardPhoneFlowProps> = ({
       </div>
 
       {showPhoneCatalogSheet && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowPhoneCatalogSheet(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -686,7 +689,9 @@ export const InwardPhoneFlow: React.FC<InwardPhoneFlowProps> = ({
             </button>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
+    </BodyPortal>
   );
 };

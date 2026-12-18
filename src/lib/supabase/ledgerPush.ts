@@ -245,6 +245,7 @@ export async function pushLedgerToSupabase(data: {
     stockLedgerEntries: 0,
     supplierPayments: 0,
     cashEntries: 0,
+    stockTransfers: 0,
   };
 
   // 1. Upsert Warehouses first to satisfy foreign key constraints in inventory_batches
@@ -643,6 +644,43 @@ export async function pushLedgerToSupabase(data: {
       pushedCount.cashEntries = data.cashEntries.length;
     } catch (e) {
       console.warn("Cash book sync notice:", e);
+    }
+  }
+
+  // 15. Upsert Stock Transfers
+  if (data.stockTransfers && data.stockTransfers.length > 0) {
+    try {
+      const transferRows = data.stockTransfers.map((t) => ({
+        id: String(t.id),
+        date: sanitizeDate(t.date) || todayISO(),
+        from_warehouse_id: t.fromWarehouseId || null,
+        to_warehouse_id: t.toWarehouseId || null,
+        product_id: Number(t.productId),
+        batch_number: t.batchNumber || "",
+        quantity: Number(t.quantity || 0),
+        reference_note: t.referenceNote || "",
+      }));
+      const { error: stErr } = await resilientSupabaseUpsert(
+        client,
+        "stock_transfers",
+        transferRows,
+        { onConflict: "id" },
+      );
+      if (stErr) console.warn("Stock transfers sync notice:", stErr.message);
+      else pushedCount.stockTransfers = transferRows.length;
+      await client
+        .from("app_collections")
+        .upsert(
+          {
+            key: "stock_transfers",
+            data: data.stockTransfers,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "key" },
+        )
+        .catch(() => {});
+    } catch (e) {
+      console.warn("Stock transfers sync exception:", e);
     }
   }
 

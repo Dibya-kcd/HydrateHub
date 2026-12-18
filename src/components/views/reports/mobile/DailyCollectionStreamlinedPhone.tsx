@@ -21,6 +21,7 @@ import type { ReportPeriod } from '../reportPeriod';
 import { money } from '../../../../utils/billing';
 import { MobileReportTopBar, useMobileReport } from './MobileReportContext';
 import { PhoneDownloadBar, rs, Tag } from './PhoneKit';
+import { BodyPortal } from '../../../ui';
 
 export const TYPE_OPTIONS: { id: CollectionFilterType; label: string }[] = [
   { id: 'all', label: 'Everything' },
@@ -496,6 +497,7 @@ export const DailyCollectionStreamlinedPhone: React.FC<DailyCollectionStreamline
 
       {/* FILTER BOTTOM SHEET MODAL */}
       {isFilterSheetOpen && (
+        <BodyPortal>
         <div
           data-esc-close
           className="rt-bsheet-scrim"
@@ -644,6 +646,7 @@ export const DailyCollectionStreamlinedPhone: React.FC<DailyCollectionStreamline
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

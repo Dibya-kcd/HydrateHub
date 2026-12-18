@@ -9,6 +9,7 @@ import { downloadPdf, downloadXlsx, fileStamp } from '../../../utils/reportDownl
 import { PaymentRecord, PaymentMode } from '../../../types';
 import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
 import { DailyCollectionStreamlinedPhone, MODE_OPTIONS, TYPE_OPTIONS } from './mobile/DailyCollectionStreamlinedPhone';
+import { BodyPortal } from '../../ui';
 
 import type { ReportPeriod } from './reportPeriod';
 
@@ -803,14 +804,15 @@ export const DailyCollectionStreamlined: React.FC<DailyCollectionStreamlinedProp
       </div>
 
       {isExplainModalOpen && (
+        <BodyPortal>
         <div data-esc-close
-          className="fixed inset-0 z-50 bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[80] bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top)]"
           onClick={() => setIsExplainModalOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="How daily collection is calculated"
         >
-          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-3 max-h-[88vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-3 max-h-[88dvh] overflow-y-auto overscroll-contain" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-slate-900">How this is calculated</h3>
               <button type="button" aria-label="Close" onClick={() => setIsExplainModalOpen(false)} className="size-9 rounded-xl text-slate-400 hover:text-slate-700 flex items-center justify-center cursor-pointer">
@@ -855,6 +857,7 @@ export const DailyCollectionStreamlined: React.FC<DailyCollectionStreamlinedProp
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </>
   );

@@ -278,15 +278,28 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
         }
         workingPayload = formatBillForSupabase(workingBody);
 
-        const validation = validateBillAgainstLedger(workingBody, {
-          ...validationCtx,
-          bills: list,
-          existingBill: sameIdentity ? storedBill : null,
-        });
+        const tripOfWorkingBill = calcFindTripOfBill(
+          normalizeBillForValidation(workingBody),
+          validationCtx.trips,
+        );
+        const isClosedTripUpdate =
+          sameIdentity && tripOfWorkingBill?.status === "closed";
+        const validation = validateBillAgainstLedger(
+          workingBody,
+          {
+            ...validationCtx,
+            bills: list,
+            existingBill: sameIdentity ? storedBill : null,
+          },
+          { skipStockCheck: isClosedTripUpdate },
+        );
         if (!validation.ok) {
           return res.status(validation.status).json({
             error: validation.error,
             code: validation.code,
+            ...(validation.billId !== undefined ? { billId: validation.billId } : {}),
+            ...(validation.docNo ? { docNo: validation.docNo } : {}),
+            ...(validation.retailer ? { retailer: validation.retailer } : {}),
             ...(validation.shortfalls
               ? { shortfalls: validation.shortfalls }
               : {}),
@@ -733,6 +746,9 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
             return res.status(check.status).json({
               error: check.error,
               code: check.code,
+              ...(check.billId !== undefined ? { billId: check.billId } : {}),
+              ...(check.docNo ? { docNo: check.docNo } : {}),
+              ...(check.retailer ? { retailer: check.retailer } : {}),
               ...(check.shortfalls ? { shortfalls: check.shortfalls } : {}),
             });
           }

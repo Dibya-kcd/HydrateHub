@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { DIALOG_EVENT, DialogRequest, registerDialogHost } from '../../utils/dialogs';
+import { BodyPortal } from '../ui';
 
 /** Shows the dialogs asked for by confirmDialog() / promptDialog() (see utils/dialogs.ts). One at a time, in order. */
 export const DialogHost: React.FC = () => {
@@ -86,15 +87,16 @@ export const DialogHost: React.FC = () => {
         : 'bg-indigo-600 hover:bg-indigo-700 text-white';
 
   return (
+    <BodyPortal>
     <div
       role="dialog"
       aria-modal="true"
       aria-label={o.title}
-      className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60"
+      className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-slate-900/60"
       onClick={() => finish(false)}
     >
       <div
-        className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden"
+        className="w-full max-w-md max-h-[90dvh] flex flex-col bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className={`px-5 py-4 flex items-start gap-3 border-b border-slate-100 ${tone === 'danger' ? 'bg-rose-50/60' : 'bg-slate-50/60'}`}>
@@ -189,5 +191,6 @@ export const DialogHost: React.FC = () => {
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

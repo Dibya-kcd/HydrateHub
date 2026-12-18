@@ -10,6 +10,7 @@ import {
   withSupabaseTimeout,
 } from "../supabaseStore";
 import { emitSyncEvent, type SyncTopic } from "../syncEvents";
+import { todayISO } from "../../src/utils/dateLocal";
 
 function topicForCollectionKey(key: string): SyncTopic {
   if (key === "business_expenses") return "expenses";
@@ -367,6 +368,40 @@ export function registerCollectionsRoutes(app: Express) {
         }
       }
 
+      if (key === "stock_transfers") {
+        const data = await getCollectionData(key);
+        if (Array.isArray(data) && data.length > 0) {
+          return res.json({ success: true, key, data });
+        }
+        if (isSupabaseAvailable()) {
+          try {
+            const { data: rows, error } = (await withSupabaseTimeout(
+              supabase
+                .from("stock_transfers")
+                .select("*")
+                .order("created_at", { ascending: false }),
+              2500,
+            )) as any;
+            if (!error && Array.isArray(rows) && rows.length > 0) {
+              const mapped = rows.map((r: any) => ({
+                id: String(r.id),
+                date: String(r.date || "").slice(0, 10),
+                fromWarehouseId: r.from_warehouse_id || "",
+                toWarehouseId: r.to_warehouse_id || "",
+                productId: Number(r.product_id || 0),
+                batchNumber: r.batch_number || "",
+                quantity: Number(r.quantity || 0),
+                referenceNote: r.reference_note || "",
+              }));
+              await setCollectionData(key, mapped).catch(() => {});
+              return res.json({ success: true, key, data: mapped });
+            }
+          } catch {
+            // fallback to getCollectionData
+          }
+        }
+      }
+
       const data = await getCollectionData(key);
       return res.json({
         success: true,
@@ -621,6 +656,20 @@ export function registerCollectionsRoutes(app: Express) {
                 d.createdAt || d.created_at || new Date().toISOString(),
               updated_at:
                 d.updatedAt || d.updated_at || new Date().toISOString(),
+            })),
+          );
+        } else if (key === "stock_transfers") {
+          await syncNormalizedRows(
+            "stock_transfers",
+            collectionData.map((t: any) => ({
+              id: String(t.id),
+              date: String(t.date || "").slice(0, 10) || todayISO(),
+              from_warehouse_id: t.fromWarehouseId || t.from_warehouse_id || null,
+              to_warehouse_id: t.toWarehouseId || t.to_warehouse_id || null,
+              product_id: Number(t.productId ?? t.product_id),
+              batch_number: t.batchNumber ?? t.batch_number ?? "",
+              quantity: Number(t.quantity || 0),
+              reference_note: t.referenceNote ?? t.reference_note ?? "",
             })),
           );
         }

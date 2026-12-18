@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronLeft, Plus, Trash2, Truck, Warehouse as WarehouseIcon, X } from 'lucide-react';
 import { Salesman, Warehouse } from '../../../types';
 import { confirmDialog } from '../../../utils/dialogs';
-import { ConfirmModal } from '../../ui';
+import { BodyPortal, ConfirmModal } from '../../ui';
 import { getInitials } from '../../ui/HomeKit';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { SettingsPhoneToast } from './SettingsPhoneToast';
@@ -56,6 +56,7 @@ export const SettingsFleetMobile: React.FC<FleetMobileProps> = ({
   const [whToDelete, setWhToDelete] = useState<Warehouse | null>(null);
   if (showMobileAddFleet) {
     return (
+      <BodyPortal>
       <div id="view-settings" className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -148,6 +149,7 @@ export const SettingsFleetMobile: React.FC<FleetMobileProps> = ({
           </div>
         </form>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -159,6 +161,7 @@ export const SettingsFleetMobile: React.FC<FleetMobileProps> = ({
   );
 
   return (
+    <BodyPortal>
     <div id="view-settings" className="rt-flow-phone">
       <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
         <div className="hh-sales-top__row">
@@ -296,6 +299,7 @@ export const SettingsFleetMobile: React.FC<FleetMobileProps> = ({
         }}
       />
     </div>
+    </BodyPortal>
   );
 };
 
@@ -408,6 +412,7 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
 }) => {
   if (pinModalStaff) {
     return (
+      <BodyPortal>
       <div id="view-settings" className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -473,11 +478,13 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
           </div>
         </form>
       </div>
+      </BodyPortal>
     );
   }
 
   if (editingStaff) {
     return (
+      <BodyPortal>
       <div id="view-settings" className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -613,6 +620,7 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
         </form>
 
         {deletingStaff && (
+          <BodyPortal>
           <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-label="Remove staff member" onClick={() => setDeletingStaff(null)}>
             <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
               <div className="hh-grab" aria-hidden="true" />
@@ -637,13 +645,16 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
               </div>
             </div>
           </div>
+          </BodyPortal>
         )}
       </div>
+      </BodyPortal>
     );
   }
 
   if (showMobileAddStaff) {
     return (
+      <BodyPortal>
       <div id="view-settings" className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -721,10 +732,12 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
           </div>
         </form>
       </div>
+      </BodyPortal>
     );
   }
 
   return (
+    <BodyPortal>
     <div id="view-settings" className="rt-flow-phone">
       <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
         <div className="hh-sales-top__row">
@@ -811,6 +824,7 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
       <SettingsPhoneToast isSaving={isSaving} toastMessage={toastMessage} />
 
       {deletingStaff && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-label="Remove staff member" onClick={() => setDeletingStaff(null)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" aria-hidden="true" />
@@ -832,7 +846,9 @@ export const SettingsStaffMobile: React.FC<StaffMobileProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
+    </BodyPortal>
   );
 };

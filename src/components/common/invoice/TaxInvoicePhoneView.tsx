@@ -16,6 +16,7 @@ import { freeStockInvoiceDisplay, money, statusOf } from '../../../utils/billing
 import type { InvoicePaper } from '../../../utils/invoicePdfMeta';
 import { sendBillOnWhatsApp, whatsAppResultMessage } from '../../../utils/whatsappBill';
 import { notify } from '../../../utils/toast';
+import { BodyPortal } from '../../ui';
 
 interface TaxInvoicePhoneViewProps {
   bill: Bill;
@@ -221,16 +222,17 @@ export const TaxInvoicePhoneView: React.FC<TaxInvoicePhoneViewProps> = ({
       </div>
 
       {showPdfModal && (
+        <BodyPortal>
         <div
           data-esc-close
           role="dialog"
           aria-modal="true"
           aria-label={t('sell.choosePdfSize')}
-          className="fixed inset-0 z-60 flex items-end justify-center bg-black/45 select-none print:hidden"
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-black/45 select-none print:hidden pt-[env(safe-area-inset-top,0px)]"
           onClick={() => setShowPdfModal(false)}
         >
           <div
-            className="hh-sheet rt-sheet-phone w-full space-y-2.5 max-h-[85vh] overflow-y-auto"
+            className="hh-sheet rt-sheet-phone w-full space-y-2.5 max-h-[85dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="hh-grab" aria-hidden="true" />
@@ -293,19 +295,21 @@ export const TaxInvoicePhoneView: React.FC<TaxInvoicePhoneViewProps> = ({
             </button>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {showShareModal && (
+        <BodyPortal>
         <div
           data-esc-close
           role="dialog"
           aria-modal="true"
           aria-label={t('sell.share')}
-          className="fixed inset-0 z-60 flex items-end justify-center bg-black/45 select-none print:hidden"
+          className="fixed inset-0 z-[90] flex items-end justify-center bg-black/45 select-none print:hidden pt-[env(safe-area-inset-top,0px)]"
           onClick={() => setShowShareModal(false)}
         >
           <div
-            className="hh-sheet rt-sheet-phone w-full space-y-2.5 max-h-[85vh] overflow-y-auto"
+            className="hh-sheet rt-sheet-phone w-full space-y-2.5 max-h-[85dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="hh-grab" aria-hidden="true" />
@@ -403,6 +407,7 @@ export const TaxInvoicePhoneView: React.FC<TaxInvoicePhoneViewProps> = ({
             )}
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

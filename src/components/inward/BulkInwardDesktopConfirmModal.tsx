@@ -3,6 +3,7 @@ import { AlertTriangle, Tag } from 'lucide-react';
 import { GrnSchemeType, Warehouse } from '../../types';
 import { money } from '../../utils/billing';
 import { calcInwardRowBreakdown, EditableInwardRow } from './bulkInwardTypes';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface BulkInwardDesktopModalsProps {
   rows: EditableInwardRow[];
@@ -145,7 +146,8 @@ export const BulkInwardDesktopModals: React.FC<BulkInwardDesktopModalsProps> = (
           </div>
         );
         return (
-          <div role="dialog" aria-modal="true" aria-label="Confirm purchase" className="fixed inset-0 z-50 bg-slate-50 flex flex-col">
+          <BodyPortal>
+          <div role="dialog" aria-modal="true" aria-label="Confirm purchase" className="fixed inset-0 z-[80] bg-slate-50 flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
             <div className="bg-[#0A1F44] text-white px-4 py-3 flex items-center justify-between shrink-0">
               <div>
                 <div className="text-base font-bold">Confirm purchase</div>
@@ -232,12 +234,14 @@ export const BulkInwardDesktopModals: React.FC<BulkInwardDesktopModalsProps> = (
               </div>
             </div>
           </div>
+          </BodyPortal>
         );
       })()}
 
       {/* IMPORT-WITH-WARNING DIALOG */}
       {showWarningDialog && hasCasesMismatch && (
-        <div role="dialog" aria-modal="true" aria-label="Import with warning" className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Import with warning" className="fixed inset-0 z-[95] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-slate-900/50 backdrop-blur-xs">
           <div className="bg-white rounded-lg p-5 max-w-md w-full border-2 border-amber-500 shadow-xl flex flex-col gap-3">
             <h3 className="font-bold text-amber-900 text-sm flex items-center gap-2">
               <AlertTriangle size={18} className="text-amber-600" />
@@ -277,11 +281,13 @@ export const BulkInwardDesktopModals: React.FC<BulkInwardDesktopModalsProps> = (
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* BULK SCHEME / DISCOUNT SUB-MODAL */}
       {showBulkSchemeModal && (
-        <div role="dialog" aria-modal="true" aria-label="Apply scheme or discount to all items" className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Apply scheme or discount to all items" className="fixed inset-0 z-[95] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-slate-900/50 backdrop-blur-xs">
           <div className="bg-white rounded-lg p-5 max-w-md w-full border shadow-xl flex flex-col gap-4">
             <div className="flex items-center justify-between border-b pb-2">
               <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
@@ -356,6 +362,7 @@ export const BulkInwardDesktopModals: React.FC<BulkInwardDesktopModalsProps> = (
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </>
   );

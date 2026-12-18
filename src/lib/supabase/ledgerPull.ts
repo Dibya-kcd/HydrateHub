@@ -112,6 +112,8 @@ export async function pullLedgerFromSupabase(): Promise<{
       supplierPaymentsColRes,
       cashEntriesTableRes,
       cashEntriesColRes,
+      stockTransfersTableRes,
+      stockTransfersColRes,
       deletionLog,
     ] = await Promise.all([
       client.from("warehouses").select("*").order("name", { ascending: true }),
@@ -153,6 +155,8 @@ export async function pullLedgerFromSupabase(): Promise<{
       fetchRowIfChanged(client, "app_collections", "key", "supplier_payments").catch(() => ({ data: null, error: true })),
       fetchTableDelta(client, { table: "cash_entries", idCol: "id", cursorCol: "updated_at", orderCol: "date", ascending: false }).catch(() => ({ data: null, error: true })),
       fetchRowIfChanged(client, "app_collections", "key", "cash_entries").catch(() => ({ data: null, error: true })),
+      fetchTableDelta(client, { table: "stock_transfers", idCol: "id", cursorCol: "created_at", orderCol: "created_at", ascending: false }).catch(() => ({ data: null, error: true })),
+      fetchRowIfChanged(client, "app_collections", "key", "stock_transfers").catch(() => ({ data: null, error: true })),
       pullDeletionLogFromSupabase().catch(() => [] as DeletionRecord[]),
     ]);
 
@@ -848,6 +852,39 @@ export async function pullLedgerFromSupabase(): Promise<{
     if (ceMap.size > 0) {
       result.cashEntries = Array.from(ceMap.values()).sort(
         (a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+      );
+    }
+
+    const stMap = new Map<string, StockTransfer>();
+    const mapTransferRow = (r: any): StockTransfer => ({
+      id: String(r.id),
+      date: String(r.date || "").slice(0, 10),
+      fromWarehouseId: String(r.from_warehouse_id ?? r.fromWarehouseId ?? ""),
+      toWarehouseId: String(r.to_warehouse_id ?? r.toWarehouseId ?? ""),
+      productId: Number(r.product_id ?? r.productId ?? 0),
+      batchNumber: r.batch_number ?? r.batchNumber ?? "",
+      quantity: Number(r.quantity || 0),
+      referenceNote: r.reference_note ?? r.referenceNote ?? "",
+    });
+    const stColData = !(stockTransfersColRes as any)?.error
+      ? (stockTransfersColRes as any)?.data?.data
+      : null;
+    if (Array.isArray(stColData)) {
+      stColData.forEach((r: any) => {
+        if (r?.id) stMap.set(String(r.id), mapTransferRow(r));
+      });
+    }
+    if (
+      !(stockTransfersTableRes as any)?.error &&
+      Array.isArray((stockTransfersTableRes as any)?.data)
+    ) {
+      (stockTransfersTableRes as any).data.forEach((r: any) => {
+        if (r?.id) stMap.set(String(r.id), mapTransferRow(r));
+      });
+    }
+    if (stMap.size > 0) {
+      result.stockTransfers = Array.from(stMap.values()).sort((a, b) =>
+        String(b.date || "").localeCompare(String(a.date || "")),
       );
     }
 

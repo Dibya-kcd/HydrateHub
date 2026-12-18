@@ -3,6 +3,7 @@ import { Gift, X, Check, Percent, Tag, Sparkles } from 'lucide-react';
 import { Product, Promotion } from '../../types';
 import { schemeLabel, money } from '../../utils/billing';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface SchemeSelectorModalProps {
   product: Product;
@@ -132,12 +133,13 @@ export const SchemeSelectorModal: React.FC<SchemeSelectorModalProps> = ({
     currentScheme != null && Number(currentScheme.id) === Number(p.id);
 
   return (
+    <BodyPortal>
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] overflow-y-auto"
     >
-      <div className={`w-full max-w-xl bg-white overflow-hidden my-auto max-h-[92vh] flex flex-col ${isPhone ? 'rounded-[14px] border border-[var(--border)]' : 'rounded-2xl border-2 border-slate-300 shadow-2xl'}`}>
+      <div className={`w-full max-w-xl bg-white overflow-hidden my-auto max-h-[92dvh] flex flex-col ${isPhone ? 'rounded-[14px] border border-[var(--border)]' : 'rounded-2xl border-2 border-slate-300 shadow-2xl'}`}>
         <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${isPhone ? 'bg-[var(--primary)] text-[var(--surface)] border-[var(--border)]' : 'border-slate-200 bg-slate-50'}`}>
           <div className="min-w-0">
             <div className={`text-sm font-black flex items-center gap-2 ${isPhone ? 'text-[var(--surface)]' : 'text-slate-900'}`}>
@@ -323,5 +325,6 @@ export const SchemeSelectorModal: React.FC<SchemeSelectorModalProps> = ({
         )}
       </div>
     </div>
+    </BodyPortal>
   );
 };

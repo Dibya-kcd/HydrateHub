@@ -21,6 +21,7 @@ import {
 } from '../../utils/supplierLedger';
 import { useKnownSuppliers } from '../inward/useKnownSuppliers';
 import { NumberPad } from '../ui/HomeKit';
+import { BodyPortal } from '../ui/BodyPortal';
 
 export interface PaySupplierModalProps {
   isOpen: boolean;
@@ -286,8 +287,9 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
   };
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto animate-fadeIn"
+      className="fixed inset-0 z-[75] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain animate-fadeIn"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pay-supplier-modal-title"
@@ -748,5 +750,6 @@ export const PaySupplierModal: React.FC<PaySupplierModalProps> = ({
         </form>
       </div>
     </div>
+    </BodyPortal>
   );
 };

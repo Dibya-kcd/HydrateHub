@@ -6,6 +6,7 @@ import { normSupplierName } from '../../../utils/supplierLedger';
 import { computeEligibleMonthlySales, isClaimLinkedNote } from '../../../utils/supplierSchemes';
 import { formatCompactInr } from '../../../utils/crateTimeline';
 import { CnFilter, inr, SchemeFormState, TabKey, todayIso } from './supplierSchemesShared';
+import { BodyPortal } from '../../ui';
 
 interface SupplierSchemesPhoneViewProps {
   tab: TabKey;
@@ -743,6 +744,7 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
 
       {/* Screen 2 & Screen 3: New / Edit Supplier Scheme Flow */}
       {schemeModalOpen && (
+        <BodyPortal>
         <div
           className="rt-flow-phone"
           role="dialog"
@@ -1150,10 +1152,12 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
             </>
           )}
         </div>
+        </BodyPortal>
       )}
 
       {/* Screen 5: Record Receipt Flow */}
       {receiptNote && (
+        <BodyPortal>
         <div className="rt-flow-phone" role="dialog" aria-modal="true" aria-label="Record receipt">
           <header className="hh-sales-top">
             <div className="hh-sales-top__row">
@@ -1272,10 +1276,12 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
             </button>
           </footer>
         </div>
+        </BodyPortal>
       )}
 
       {/* Edit / Re-open Credit Note Flow */}
       {editingNote && (
+        <BodyPortal>
         <div className="rt-flow-phone" role="dialog" aria-modal="true" aria-label="Edit supplier credit note">
           <header className="hh-sales-top">
             <div className="hh-sales-top__row">
@@ -1401,10 +1407,12 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
             </button>
           </footer>
         </div>
+        </BodyPortal>
       )}
 
       {/* Mobile delete scheme bottom sheet */}
       {deleteConfirm && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-labelledby="del-ss-phone-title" onClick={() => setDeleteConfirm(null)}>
           <div className="rt-bsheet rt-bsheet--white space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -1473,10 +1481,12 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Mobile delete credit note bottom sheet */}
       {deleteNoteConfirm && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-labelledby="del-cn-phone-title" onClick={() => setDeleteNoteConfirm(null)}>
           <div className="rt-bsheet rt-bsheet--white space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -1543,6 +1553,7 @@ export const SupplierSchemesPhoneView: React.FC<SupplierSchemesPhoneViewProps> =
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

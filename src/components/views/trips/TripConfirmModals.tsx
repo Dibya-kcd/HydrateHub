@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Bill, Trip } from '../../../types';
 import { billBelongsToTrip } from '../../../utils/billing';
+import { BodyPortal } from '../../ui';
 
 interface TripReopenConfirmModalProps {
   trip: Trip | null;
@@ -16,6 +17,7 @@ export const TripReopenConfirmModal: React.FC<TripReopenConfirmModalProps> = ({
 }) => {
   if (!trip) return null;
   return (
+    <BodyPortal>
     <div
       className="rt-bsheet-scrim"
       role="dialog"
@@ -52,6 +54,7 @@ export const TripReopenConfirmModal: React.FC<TripReopenConfirmModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };
 
@@ -144,6 +147,7 @@ export const TripDeleteConfirmModal: React.FC<TripDeleteConfirmModalProps> = ({
 
   if (isPhone) {
     return (
+      <BodyPortal>
       <div
         className="rt-bsheet-scrim"
         role="dialog"
@@ -183,12 +187,14 @@ export const TripDeleteConfirmModal: React.FC<TripDeleteConfirmModalProps> = ({
           </div>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4"
+      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4 pt-[env(safe-area-inset-top)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-delete-trip-title"
@@ -227,5 +233,6 @@ export const TripDeleteConfirmModal: React.FC<TripDeleteConfirmModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

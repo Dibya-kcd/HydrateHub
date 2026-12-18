@@ -32,7 +32,9 @@ import {
 import {
   flushDiskCollectionsNow,
   getCollectionData,
+  inMemoryCollections,
   isSupabaseAvailable,
+  persistDiskCollections,
   readListFresh,
   setCollectionData,
   supabase,
@@ -392,6 +394,7 @@ export function registerSyncAndActivityRoutes(
           custColRes,
           spTableRes,
           ceTableRes,
+          stTableRes,
         ] = await Promise.all([
           withSupabaseTimeout(supabase.from("warehouses").select("*").order("name", { ascending: true }), 3000),
           fetchAllTableRows("products", "id", true),
@@ -430,6 +433,9 @@ export function registerSyncAndActivityRoutes(
           isSalesman
             ? Promise.resolve({ data: null, error: true })
             : fetchAllTableRows("cash_entries", "date", false).catch(() => ({ data: null, error: true })),
+          isSalesman
+            ? Promise.resolve({ data: null, error: true })
+            : fetchAllTableRows("stock_transfers", "created_at", false).catch(() => ({ data: null, error: true })),
         ]);
 
         if (!(whRes as any)?.error && Array.isArray((whRes as any)?.data) && (whRes as any).data.length > 0) {
@@ -843,6 +849,25 @@ export function registerSyncAndActivityRoutes(
           );
           if (mergedCe.length > 0) result.cashEntries = mergedCe;
         }
+
+        if (!isSalesman && !(stTableRes as any)?.error && Array.isArray((stTableRes as any)?.data)) {
+          const stLocal = await getCollectionData("stock_transfers").catch(() => []);
+          const mapTransfer = (r: any) => ({
+            id: String(r.id),
+            date: String(r.date || "").slice(0, 10),
+            fromWarehouseId: String(r.from_warehouse_id ?? r.fromWarehouseId ?? ""),
+            toWarehouseId: String(r.to_warehouse_id ?? r.toWarehouseId ?? ""),
+            productId: Number(r.product_id ?? r.productId ?? 0),
+            batchNumber: r.batch_number ?? r.batchNumber ?? "",
+            quantity: Number(r.quantity || 0),
+            referenceNote: r.reference_note ?? r.referenceNote ?? "",
+          });
+          const mergedSt = mergeNewestRowsById(
+            Array.isArray(stLocal) ? stLocal.map(mapTransfer) : [],
+            (stTableRes as any).data.map(mapTransfer),
+          );
+          if (mergedSt.length > 0) result.stockTransfers = mergedSt;
+        }
       }
 
       // Fill any gaps from local/collection cache (e.g. test runs or disk cache)
@@ -891,6 +916,7 @@ export function registerSyncAndActivityRoutes(
           }
         }
         await maybeFillArr("cashEntries", "cash_entries", (xs) => xs.map(mapDbCashEntryToApp));
+        await maybeFillArr("stockTransfers", "stock_transfers");
       }
       if (!result.orgProfile) {
         const org = await colFallback("organization_profile");
@@ -912,6 +938,31 @@ export function registerSyncAndActivityRoutes(
         const bs = await colFallback("billing_settings");
         if (bs && typeof bs === "object" && !Array.isArray(bs)) result.billingSettings = bs;
       }
+
+      // Seed empty in-memory caches with authoritative pulled arrays so server bill
+      // validation matches the inventory/bills/trips just sent to the client.
+      const seedIfEmpty = (colKey: string, val: unknown) => {
+        if (!Array.isArray(val) || val.length === 0) return false;
+        const cur = inMemoryCollections[colKey];
+        if (!Array.isArray(cur) || cur.length === 0) {
+          inMemoryCollections[colKey] = val;
+          return true;
+        }
+        return false;
+      };
+      let seededAny = false;
+      seededAny = seedIfEmpty("warehouses", result.warehouses) || seededAny;
+      seededAny = seedIfEmpty("products", result.products) || seededAny;
+      seededAny = seedIfEmpty("inventory_batches", result.inventoryBatches) || seededAny;
+      seededAny = seedIfEmpty("orders", result.bills) || seededAny;
+      seededAny = seedIfEmpty("trips", result.trips) || seededAny;
+      seededAny = seedIfEmpty("inventory_dispositions", result.inventoryDispositions) || seededAny;
+      if (!isSalesman) {
+        seededAny = seedIfEmpty("audits", result.audits) || seededAny;
+        seededAny = seedIfEmpty("stock_ledger_entries", result.stockLedgerEntries) || seededAny;
+        seededAny = seedIfEmpty("stock_transfers", result.stockTransfers) || seededAny;
+      }
+      if (seededAny) persistDiskCollections();
 
       return res.json({ success: true, data: result });
     } catch (err: any) {
@@ -971,6 +1022,7 @@ export function registerSyncAndActivityRoutes(
         supplierCreditNotes: Array.isArray(raw.supplierCreditNotes) ? raw.supplierCreditNotes.length : 0,
         supplierPayments: incomingSupplierPayments ? incomingSupplierPayments.length : 0,
         cashEntries: incomingCashEntries ? incomingCashEntries.length : 0,
+        stockTransfers: Array.isArray(raw.stockTransfers) ? raw.stockTransfers.length : 0,
       };
 
       // Update local/disk collections first so test runs and local-first caches stay authoritative
@@ -1013,6 +1065,7 @@ export function registerSyncAndActivityRoutes(
       if (Array.isArray(raw.auditSessions)) await setCollectionData("audit_sessions", raw.auditSessions);
       if (Array.isArray(raw.reconciliationTransactions)) await setCollectionData("reconciliation_transactions", raw.reconciliationTransactions);
       if (Array.isArray(raw.stockLedgerEntries)) await setCollectionData("stock_ledger_entries", raw.stockLedgerEntries);
+      if (Array.isArray(raw.stockTransfers)) await setCollectionData("stock_transfers", raw.stockTransfers);
 
       // Preserve stored salesman PIN hashes whenever incoming salesman objects have empty pinHash
       let resolvedSalesmen: any[] = [];
@@ -1190,6 +1243,21 @@ export function registerSyncAndActivityRoutes(
         }
         if (payments && payments.length > 0) {
           await syncNormalizedRows("payments", payments.filter((p: any) => p?.id).map(mapAppPaymentToDb));
+        }
+        if (Array.isArray(raw.stockTransfers) && raw.stockTransfers.length > 0) {
+          await syncNormalizedRows(
+            "stock_transfers",
+            raw.stockTransfers.map((t: any) => ({
+              id: String(t.id),
+              date: sanitizeDate(t.date) || todayISO(),
+              from_warehouse_id: t.fromWarehouseId || t.from_warehouse_id || null,
+              to_warehouse_id: t.toWarehouseId || t.to_warehouse_id || null,
+              product_id: Number(t.productId ?? t.product_id),
+              batch_number: t.batchNumber ?? t.batch_number ?? "",
+              quantity: Number(t.quantity || 0),
+              reference_note: t.referenceNote ?? t.reference_note ?? "",
+            })),
+          );
         }
         await syncExtendedCollectionsToSupabase(raw);
       }

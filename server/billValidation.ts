@@ -26,11 +26,23 @@ import type {
   Warehouse,
 } from "../src/types";
 import { applyBillExtra } from "../src/utils/billExtra";
-import { billTotals, resolveProductGstRate } from "../src/utils/billing";
+import { billTotals, normalizeTrip, resolveProductGstRate } from "../src/utils/billing";
 import { normCustomerName, realLast10Phone } from "../src/utils/customerDedupe";
 import { billBalance, billReturnCredit, restockedByProduct, round2 } from "../src/utils/salesReturns";
 import { resolveBillWarehouseId } from "../src/utils/tripLoads";
-import { getCollectionData } from "./supabaseStore";
+import {
+  getCollectionData,
+  inMemoryCollections,
+  isSupabaseAvailable,
+  persistDiskCollections,
+  supabase,
+  withSupabaseTimeout,
+} from "./supabaseStore";
+import {
+  fetchAllTableRows,
+  mapDbAuditRowToApp,
+  mapDbBatchRowToApp,
+} from "./routes/syncHelpers";
 
 export interface ServerLedgerValidationState {
   bills: any[];
@@ -53,6 +65,9 @@ export type BillValidationResult =
       status: 409;
       code: "INSUFFICIENT_STOCK" | "CREDIT_LIMIT_EXCEEDED";
       error: string;
+      billId?: number;
+      docNo?: string;
+      retailer?: string;
       shortfalls?: {
         productId: number;
         productName: string;
@@ -60,6 +75,32 @@ export type BillValidationResult =
         required: number;
       }[];
     };
+
+export function formatBillRefForError(bill: {
+  id?: unknown;
+  docNo?: unknown;
+  retailer?: unknown;
+  extra?: { docNo?: unknown };
+}): { label: string; billId?: number; docNo?: string; retailer?: string } {
+  const docNo = String(bill?.docNo || bill?.extra?.docNo || "").trim();
+  const idNum = Number(bill?.id);
+  const billId = Number.isFinite(idNum) && idNum > 0 ? idNum : undefined;
+  const retailer = String(bill?.retailer || "").trim() || undefined;
+  const numPart = docNo || (billId !== undefined ? `#${billId}` : "");
+  const label = numPart
+    ? retailer
+      ? `Bill ${numPart} (${retailer})`
+      : `Bill ${numPart}`
+    : retailer
+      ? `this bill (${retailer})`
+      : "this bill";
+  return {
+    label,
+    ...(billId !== undefined ? { billId } : {}),
+    ...(docNo ? { docNo } : {}),
+    ...(retailer ? { retailer } : {}),
+  };
+}
 
 export function normalizeBillForValidation(raw: any): Bill {
   const base =
@@ -286,6 +327,12 @@ export function validateBillAgainstLedger(
 ): BillValidationResult {
   const candidate = normalizeBillForValidation(candidateRaw);
   const existing = state.existingBill ? normalizeBillForValidation(state.existingBill) : null;
+  const billRef = formatBillRefForError({
+    id: candidate.id,
+    docNo: candidate.docNo || candidateRaw?.extra?.docNo,
+    retailer: candidate.retailer,
+    extra: candidateRaw?.extra,
+  });
 
   // Cancelling a bill or saving a cancelled invoice must always be allowed.
   if (
@@ -309,10 +356,26 @@ export function validateBillAgainstLedger(
   if (!options.skipStockCheck && candidate.items.length > 0 && state.products.length > 0) {
     let shouldCheckStock = true;
     if (existing) {
-      const sameTrip =
-        (candidate.tripId ?? null) === (existing.tripId ?? null);
-      const sameWarehouse =
-        String(candidate.warehouseId || "") === String(existing.warehouseId || "");
+      const matchedCandidateTrip = calcFindTripOfBill(candidate, state.trips);
+      const matchedExistingTrip = calcFindTripOfBill(existing, state.trips);
+      const candTripId = matchedCandidateTrip
+        ? Number(matchedCandidateTrip.id)
+        : candidate.tripId != null
+          ? Number(candidate.tripId)
+          : null;
+      const exTripId = matchedExistingTrip
+        ? Number(matchedExistingTrip.id)
+        : existing.tripId != null
+          ? Number(existing.tripId)
+          : null;
+      const sameTrip = candTripId === exTripId;
+      const defaultWhId =
+        state.warehouses.find((w) => w.isDefault)?.id ||
+        state.warehouses[0]?.id ||
+        "";
+      const candWh = String(candidate.warehouseId || defaultWhId || "");
+      const exWh = String(existing.warehouseId || defaultWhId || "");
+      const sameWarehouse = candWh === exWh;
       if (sameTrip && sameWarehouse) {
         const oldNeed = qtyByProductMap(existing.items);
         const newNeed = qtyByProductMap(candidate.items);
@@ -450,7 +513,10 @@ export function validateBillAgainstLedger(
           ok: false,
           status: 409,
           code: "INSUFFICIENT_STOCK",
-          error: `Cannot save this bill — insufficient stock: ${detail}`,
+          error: `Cannot save ${billRef.label} — insufficient stock: ${detail}`,
+          ...(billRef.billId !== undefined ? { billId: billRef.billId } : {}),
+          ...(billRef.docNo ? { docNo: billRef.docNo } : {}),
+          ...(billRef.retailer ? { retailer: billRef.retailer } : {}),
           shortfalls,
         };
       }
@@ -512,10 +578,13 @@ export function validateBillAgainstLedger(
             status: 409,
             code: "CREDIT_LIMIT_EXCEEDED",
             error:
-              `Credit limit exceeded for ${retailer}. ` +
+              `Credit limit exceeded for ${retailer} on ${billRef.label}. ` +
               `Limit ₹${limit.toLocaleString("en-IN")} · Already due ₹${existingDue.toLocaleString("en-IN", { maximumFractionDigits: 0 })} · ` +
               `This bill credit ₹${thisCredit.toLocaleString("en-IN", { maximumFractionDigits: 0 })}. ` +
               `Collect more payment or reduce the bill.`,
+            ...(billRef.billId !== undefined ? { billId: billRef.billId } : {}),
+            ...(billRef.docNo ? { docNo: billRef.docNo } : {}),
+            ...(billRef.retailer ? { retailer: billRef.retailer } : {}),
           };
         }
       }
@@ -529,15 +598,15 @@ export async function loadServerValidationContext(): Promise<
   Omit<ServerLedgerValidationState, "existingBill" | "bills">
 > {
   const [
-    products,
-    customers,
-    payments,
-    trips,
-    warehouses,
-    inventoryBatches,
-    stockLedgerEntries,
-    inventoryDispositions,
-    audits,
+    productsRaw,
+    customersRaw,
+    paymentsRaw,
+    tripsRaw,
+    warehousesRaw,
+    inventoryBatchesRaw,
+    stockLedgerEntriesRaw,
+    inventoryDispositionsRaw,
+    auditsRaw,
   ] = await Promise.all([
     getCollectionData("products").catch(() => []),
     getCollectionData("customers").catch(() => []),
@@ -550,17 +619,173 @@ export async function loadServerValidationContext(): Promise<
     getCollectionData("audits").catch(() => []),
   ]);
 
+  let products = Array.isArray(productsRaw) ? productsRaw : [];
+  const customers = Array.isArray(customersRaw) ? customersRaw : [];
+  const payments = Array.isArray(paymentsRaw) ? paymentsRaw : [];
+  let trips = Array.isArray(tripsRaw) ? tripsRaw : [];
+  let warehouses = Array.isArray(warehousesRaw) ? warehousesRaw : [];
+  let inventoryBatches = Array.isArray(inventoryBatchesRaw) ? inventoryBatchesRaw : [];
+  let stockLedgerEntries = Array.isArray(stockLedgerEntriesRaw) ? stockLedgerEntriesRaw : [];
+  let inventoryDispositions = Array.isArray(inventoryDispositionsRaw)
+    ? inventoryDispositionsRaw
+    : [];
+  let audits = Array.isArray(auditsRaw) ? auditsRaw : [];
+
+  // Hydrate empty collections from authoritative SQL tables so a fresh boot or SQL-only
+  // batch write never causes server validation to compute 0 available stock.
+  if (isSupabaseAvailable()) {
+    const tasks: Promise<void>[] = [];
+    let seeded = false;
+    if (inventoryBatches.length === 0) {
+      tasks.push(
+        fetchAllTableRows("inventory_batches", "created_at", true)
+          .then((r) => {
+            if (!r.error && Array.isArray(r.data) && r.data.length > 0) {
+              inventoryBatches = r.data.map(mapDbBatchRowToApp);
+              inMemoryCollections["inventory_batches"] = inventoryBatches;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (products.length === 0) {
+      tasks.push(
+        fetchAllTableRows("products", "id", true)
+          .then((r) => {
+            if (!r.error && Array.isArray(r.data) && r.data.length > 0) {
+              products = r.data.map((p: any) => ({
+                id: Number(p.id),
+                name: String(p.name || "").trim().toUpperCase(),
+                opening: Number(p.opening || 0),
+                warehouseId: p.warehouse_id || "",
+                cost: Number(p.cost || 0),
+                effectiveCost: Number(p.effective_cost || p.cost || 0),
+                retail: Number(p.retail || 0),
+                wholesale: Number(p.wholesale || 0),
+                gstRate: p.gst_rate !== undefined && p.gst_rate !== null ? Number(p.gst_rate) : 0.18,
+                ...(p.extra && typeof p.extra === "object" ? p.extra : {}),
+              }));
+              inMemoryCollections["products"] = products;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (warehouses.length === 0) {
+      tasks.push(
+        withSupabaseTimeout(
+          supabase.from("warehouses").select("*").order("name", { ascending: true }),
+          3000,
+        )
+          .then((r: any) => {
+            if (!r?.error && Array.isArray(r?.data) && r.data.length > 0) {
+              warehouses = r.data.map((w: any) => ({
+                id: String(w.id),
+                name: w.name,
+                code: w.code || "",
+                location: w.location || "",
+                manager: w.manager || "",
+                phone: w.phone || "",
+                capacityCases: Number(w.capacity_cases || 0),
+                isDefault: Boolean(w.is_default),
+                notes: w.notes || "",
+              }));
+              inMemoryCollections["warehouses"] = warehouses;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (trips.length === 0) {
+      tasks.push(
+        fetchAllTableRows("trips", "id", true)
+          .then((r) => {
+            if (!r.error && Array.isArray(r.data) && r.data.length > 0) {
+              trips = r.data.map(normalizeTrip);
+              inMemoryCollections["trips"] = trips;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (audits.length === 0) {
+      tasks.push(
+        withSupabaseTimeout(
+          supabase.from("audits").select("*").order("id", { ascending: true }),
+          3000,
+        )
+          .then((r: any) => {
+            if (!r?.error && Array.isArray(r?.data) && r.data.length > 0) {
+              audits = r.data.map(mapDbAuditRowToApp);
+              inMemoryCollections["audits"] = audits;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (stockLedgerEntries.length === 0) {
+      tasks.push(
+        fetchAllTableRows("stock_ledger_entries", "timestamp", false)
+          .then((r) => {
+            if (!r.error && Array.isArray(r.data) && r.data.length > 0) {
+              stockLedgerEntries = r.data.map((e: any) => ({
+                id: String(e.id),
+                productId: Number(e.product_id),
+                warehouseId: e.warehouse_id || "",
+                quantity: Number(e.quantity || 0),
+                transactionType: e.transaction_type || "audit_reconciliation",
+                reason: e.reason || "",
+                timestamp: e.timestamp || "",
+              }));
+              inMemoryCollections["stock_ledger_entries"] = stockLedgerEntries;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (inventoryDispositions.length === 0) {
+      tasks.push(
+        fetchAllTableRows("inventory_dispositions", "event_date", false)
+          .then((r) => {
+            if (!r.error && Array.isArray(r.data) && r.data.length > 0) {
+              inventoryDispositions = r.data.map((d: any) => ({
+                id: d.id,
+                dispositionType: d.disposition_type,
+                productId: Number(d.product_id),
+                productName: d.product_name || undefined,
+                warehouseId: d.warehouse_id,
+                quantity: Number(d.quantity) || 0,
+                eventDate: d.event_date,
+                stockApplied: d.stock_applied !== false,
+              }));
+              inMemoryCollections["inventory_dispositions"] = inventoryDispositions;
+              seeded = true;
+            }
+          })
+          .catch(() => {}),
+      );
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
+      if (seeded) persistDiskCollections();
+    }
+  }
+
   return {
-    products: Array.isArray(products) ? products : [],
-    customers: Array.isArray(customers) ? customers : [],
-    payments: Array.isArray(payments) ? payments : [],
-    trips: Array.isArray(trips) ? trips : [],
-    warehouses: Array.isArray(warehouses) ? warehouses : [],
-    inventoryBatches: Array.isArray(inventoryBatches) ? inventoryBatches : [],
-    stockLedgerEntries: Array.isArray(stockLedgerEntries) ? stockLedgerEntries : [],
-    inventoryDispositions: Array.isArray(inventoryDispositions)
-      ? inventoryDispositions
-      : [],
-    audits: Array.isArray(audits) ? audits : [],
+    products,
+    customers,
+    payments,
+    trips,
+    warehouses,
+    inventoryBatches,
+    stockLedgerEntries,
+    inventoryDispositions,
+    audits,
   };
 }

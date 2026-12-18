@@ -37,6 +37,7 @@ import { sendBillOnWhatsApp, whatsAppResultMessage } from '../../utils/whatsappB
 import { preloadInvoicePdf } from '../../utils/invoicePdfLazy';
 import { notify } from '../../utils/toast';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface SalesmanCartModalProps {
   isOpen: boolean;
@@ -341,9 +342,10 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
   const mode: 'credit' | 'partial' | 'full' = payMode === 'partial' ? 'partial' : isFull ? 'full' : isCredit ? 'credit' : 'partial';
 
   return (
+    <BodyPortal>
     <div
       id="salesman-cart-modal-backdrop"
-      className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs sm:overflow-y-auto"
+      className="fixed inset-0 z-[75] flex items-stretch sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs sm:overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Invoice Draft & Cart"
@@ -1291,10 +1293,11 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
       </div>
 
       {showCancelConfirm && onCancelSale && (
+        <BodyPortal>
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] bg-black/65 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-black/65 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
         >
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-2 text-rose-600 font-extrabold text-base">
@@ -1326,7 +1329,9 @@ export const SalesmanCartModal: React.FC<SalesmanCartModalProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
+    </BodyPortal>
   );
 };

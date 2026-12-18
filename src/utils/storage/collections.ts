@@ -9,6 +9,7 @@ import {
   ReconciliationTransaction,
   Salesman,
   StockLedgerEntry,
+  StockTransfer,
   SupplierCreditNote,
   SupplierPayment,
   SupplierScheme,
@@ -631,6 +632,22 @@ export async function loadStockLedgerEntries(): Promise<StockLedgerEntry[]> {
 export async function saveStockLedgerEntries(entries: StockLedgerEntry[]): Promise<void> {
   writeLocalCache(STORAGE_KEYS.stock_ledger_entries, entries);
   postOrPutServer("/api/collections/stock_ledger_entries", "PUT", { data: entries });
+}
+
+export function loadCachedStockTransfers(): StockTransfer[] {
+  return readLocalCache<StockTransfer[]>(STORAGE_KEYS.stock_transfers, []);
+}
+
+export async function loadStockTransfers(): Promise<StockTransfer[]> {
+  return loadAndHealList<StockTransfer>(
+    "/api/collections/stock_transfers",
+    STORAGE_KEYS.stock_transfers,
+  );
+}
+
+export async function saveStockTransfers(transfers: StockTransfer[]): Promise<void> {
+  writeLocalCache(STORAGE_KEYS.stock_transfers, transfers);
+  postOrPutServer("/api/collections/stock_transfers", "PUT", { data: transfers });
 }
 
 /* =========================================================================

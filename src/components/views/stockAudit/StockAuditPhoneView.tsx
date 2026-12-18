@@ -15,6 +15,7 @@ import {
   type SavedAuditInfo,
   type Step,
 } from './stockAuditTypes';
+import { BodyPortal } from '../../ui';
 
 export interface StockAuditPhoneViewProps {
   step: Step;
@@ -141,6 +142,7 @@ export const StockAuditPhoneView: React.FC<StockAuditPhoneViewProps> = ({
   // ── PHONE: Differences Review & Post Sheet (Full-screen overlay) ─────────────────────────
   if (step === 'review') {
     return (
+      <BodyPortal>
       <div className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -317,6 +319,7 @@ export const StockAuditPhoneView: React.FC<StockAuditPhoneViewProps> = ({
         </div>
 
         {showPostSheet && (
+          <BodyPortal>
           <div
             className="rt-bsheet-scrim"
             role="presentation"
@@ -400,8 +403,10 @@ export const StockAuditPhoneView: React.FC<StockAuditPhoneViewProps> = ({
               </div>
             </div>
           </div>
+          </BodyPortal>
         )}
       </div>
+      </BodyPortal>
     );
   }
 

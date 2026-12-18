@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Trash2, X } from 'lucide-react';
 import { Button } from './Button';
+import { BodyPortal } from './BodyPortal';
 
 export interface DeleteImpactItem {
   label: string;
@@ -108,16 +109,17 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   };
 
   return (
-    <div data-esc-close
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg bg-white border border-slate-200/90 rounded-2xl shadow-xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-        onClick={(e) => e.stopPropagation()}
+    <BodyPortal>
+      <div data-esc-close
+        role="dialog"
+        aria-modal="true"
+        className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+        onClick={onClose}
       >
+        <div
+          className="w-full max-w-lg max-h-[90dvh] bg-white border border-slate-200/90 rounded-2xl shadow-xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Header */}
         <div className={`px-5 py-4 border-b border-slate-100 flex items-center justify-between ${headerBg}`}>
           <div className="flex items-center gap-3">
@@ -299,6 +301,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </Button>
         </div>
       </div>
-    </div>
+      </div>
+    </BodyPortal>
   );
 };

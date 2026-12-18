@@ -21,6 +21,7 @@ import { money } from '../../utils/billing';
 import { AddCustomerModal } from './AddCustomerModal';
 import { useBeatFilter } from '../../hooks/useBeatFilter';
 import { BeatFilterBar } from './BeatFilterBar';
+import { BodyPortal } from '../ui/BodyPortal';
 import {
   startSpeechRecognition,
   isSpeechRecognitionSupported,
@@ -163,12 +164,13 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
   };
 
   return (
+    <BodyPortal>
     <div data-esc-close role="dialog" aria-modal="true" aria-label="Select customer"
-      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/75 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
-        className={`w-full max-w-2xl max-h-[92dvh] max-h-[92svh] flex flex-col rounded-xl shadow-2xl border-3 overflow-hidden ${
+        className={`w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-xl shadow-2xl border-3 overflow-hidden ${
           highContrastMode
             ? 'bg-black text-yellow-300 border-yellow-400'
             : 'bg-white text-stone-900'
@@ -671,5 +673,6 @@ export const CustomerSelector: React.FC<CustomerSelectorProps> = ({
         }}
       />
     </div>
+    </BodyPortal>
   );
 };

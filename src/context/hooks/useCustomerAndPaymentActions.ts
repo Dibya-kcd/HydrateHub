@@ -141,17 +141,17 @@ export function useCustomerAndPaymentActions({
 
   useEffect(() => {
     if (allBills && allBills.length > 0) {
-      setPayments((prev) => {
-        const reconciled = reconcilePaymentsFromBills(prev, allBills);
-        if (reconciled.length !== prev.length) {
-          savePayments(reconciled).catch(() => {});
-          pushPaymentsToSupabase(reconciled).catch(() => {});
-          return reconciled;
+      const prev = paymentsRef.current;
+      const reconciled = reconcilePaymentsFromBills(prev, allBills);
+      if (reconciled.length !== prev.length) {
+        setPayments(reconciled);
+        savePayments(paymentsRef.current).catch(() => {});
+        if (!isServerProxyMode()) {
+          pushPaymentsToSupabase(paymentsRef.current).catch(() => {});
         }
-        return prev;
-      });
+      }
     }
-  }, [allBills, reconcilePaymentsFromBills]);
+  }, [allBills, reconcilePaymentsFromBills, setPayments]);
 
   useEffect(() => {
     if (isServerProxyMode() && !currentUser?.id) return;
@@ -250,46 +250,45 @@ export function useCustomerAndPaymentActions({
     loadPayments()
       .then((remote) => {
         if (remote && Array.isArray(remote) && remote.length > 0) {
-          setPayments((prev) => {
-            const map = new Map<string, PaymentRecord>();
-            prev.forEach((p) => map.set(p.id, p));
-            withoutDeletedPayments(remote).forEach((p) => {
-              const cur = map.get(p.id);
-              if (!cur) {
-                map.set(p.id, p);
-                return;
-              }
-              const lt = Date.parse(cur.updatedAt || "") || 0;
-              const rt = Date.parse(p.updatedAt || "") || 0;
-              if (rt > lt) map.set(p.id, p);
-            });
-            const reconciled = reconcilePaymentsFromBills(
-              Array.from(map.values()),
-              allBillsRef.current,
-            );
-            if (reconciled.length === prev.length) {
-              const prevById = new Map(prev.map((p) => [p.id, p]));
-              const unchanged = reconciled.every((r) => {
-                const p = prevById.get(r.id);
-                return (
-                  p &&
-                  p.amount === r.amount &&
-                  p.billId === r.billId &&
-                  p.updatedAt === r.updatedAt &&
-                  p.paymentDate === r.paymentDate &&
-                  p.mode === r.mode &&
-                  p.referenceNote === r.referenceNote &&
-                  p.customerName === r.customerName
-                );
-              });
-              if (unchanged) return prev;
+          const prev = paymentsRef.current;
+          const map = new Map<string, PaymentRecord>();
+          prev.forEach((p) => map.set(p.id, p));
+          withoutDeletedPayments(remote).forEach((p) => {
+            const cur = map.get(p.id);
+            if (!cur) {
+              map.set(p.id, p);
+              return;
             }
-            return reconciled;
+            const lt = Date.parse(cur.updatedAt || "") || 0;
+            const rt = Date.parse(p.updatedAt || "") || 0;
+            if (rt > lt) map.set(p.id, p);
           });
+          const reconciled = reconcilePaymentsFromBills(
+            Array.from(map.values()),
+            allBillsRef.current,
+          );
+          if (reconciled.length === prev.length) {
+            const prevById = new Map(prev.map((p) => [p.id, p]));
+            const unchanged = reconciled.every((r) => {
+              const p = prevById.get(r.id);
+              return (
+                p &&
+                p.amount === r.amount &&
+                p.billId === r.billId &&
+                p.updatedAt === r.updatedAt &&
+                p.paymentDate === r.paymentDate &&
+                p.mode === r.mode &&
+                p.referenceNote === r.referenceNote &&
+                p.customerName === r.customerName
+              );
+            });
+            if (unchanged) return;
+          }
+          setPayments(reconciled);
         }
       })
       .catch(() => {});
-  }, [reconcilePaymentsFromBills, currentUser?.id]);
+  }, [reconcilePaymentsFromBills, currentUser?.id, setPayments]);
 
   const customersHydratedRef = useRef(false);
   const customersFromSyntheticInitRef = useRef(false);
@@ -342,6 +341,8 @@ export function useCustomerAndPaymentActions({
   const [hiddenCustNames, setHiddenCustNames] = useState<Set<string>>(() =>
     readHiddenCustomerNames(),
   );
+  const hiddenCustNamesRef = useRef<Set<string>>(hiddenCustNames);
+  hiddenCustNamesRef.current = hiddenCustNames;
 
   async function syncDeletionLog(): Promise<Awaited<ReturnType<typeof pullDeletionLogFromSupabase>>> {
     const log = await pullDeletionLogFromSupabase().catch(() => []);
@@ -382,25 +383,26 @@ export function useCustomerAndPaymentActions({
       );
       const names = custRecs.map((r) => normCustName(r.name)).filter(Boolean);
       if (names.length) {
-        setHiddenCustNames((prev) => {
-          const next = new Set(prev);
-          let changed = false;
-          custRecs.forEach((r) => {
-            const n = normCustName(r.name);
-            if (!n || next.has(n)) return;
-            const recreated = customersRef.current.some(
-              (c) =>
-                normCustName(c.name) === n &&
-                (Date.parse(c.createdAt || "") || 0) > (Date.parse(r.deletedAt) || 0),
-            );
-            if (!recreated) {
-              next.add(n);
-              changed = true;
-            }
-          });
-          if (changed) writeHiddenCustomerNames(next);
-          return changed ? next : prev;
+        const nextHidden = new Set(hiddenCustNamesRef.current);
+        let hiddenChanged = false;
+        custRecs.forEach((r) => {
+          const n = normCustName(r.name);
+          if (!n || nextHidden.has(n)) return;
+          const recreated = customersRef.current.some(
+            (c) =>
+              normCustName(c.name) === n &&
+              (Date.parse(c.createdAt || "") || 0) > (Date.parse(r.deletedAt) || 0),
+          );
+          if (!recreated) {
+            nextHidden.add(n);
+            hiddenChanged = true;
+          }
         });
+        if (hiddenChanged) {
+          hiddenCustNamesRef.current = nextHidden;
+          writeHiddenCustomerNames(nextHidden);
+          setHiddenCustNames(nextHidden);
+        }
       }
     }
     return log;
@@ -427,23 +429,22 @@ export function useCustomerAndPaymentActions({
         customersRef.current = deduped.customers;
         setCustomers(deduped.customers);
         if (deduped.retiredToWinner.size > 0) {
-          setPayments((ps) => {
-            let changed = false;
-            const next = ps.map((p) => {
-              if (!p.customerId) return p;
-              const mapped = deduped.retiredToWinner.get(String(p.customerId));
-              if (!mapped || mapped === p.customerId) return p;
-              changed = true;
-              return { ...p, customerId: mapped };
-            });
-            if (changed) {
-              savePayments(next).catch(() => {});
-              if (!isServerProxyMode()) {
-                pushPaymentsToSupabase(next).catch(() => {});
-              }
-            }
-            return changed ? next : ps;
+          const ps = paymentsRef.current;
+          let changed = false;
+          const next = ps.map((p) => {
+            if (!p.customerId) return p;
+            const mapped = deduped.retiredToWinner.get(String(p.customerId));
+            if (!mapped || mapped === p.customerId) return p;
+            changed = true;
+            return { ...p, customerId: mapped };
           });
+          if (changed) {
+            setPayments(next);
+            savePayments(paymentsRef.current).catch(() => {});
+            if (!isServerProxyMode()) {
+              pushPaymentsToSupabase(paymentsRef.current).catch(() => {});
+            }
+          }
         }
         if (
           deduped.customers.length < remote.length &&
@@ -787,6 +788,7 @@ export function useCustomerAndPaymentActions({
     paymentDate: string,
     mode?: PaymentMode,
     note?: string,
+    customerId?: string,
   ): boolean {
     const amt = Math.round((Number(amount) || 0) * 100) / 100;
     const name = (customerName || "").trim();
@@ -798,7 +800,10 @@ export function useCustomerAndPaymentActions({
       notify("This refund was just recorded - the duplicate was ignored.");
       return false;
     }
-    const led = getCustomerLedger(name);
+    const pickedCust = customerId
+      ? customersRef.current.find((c) => c.id === customerId)
+      : undefined;
+    const led = getCustomerLedger(pickedCust?.id || name, pickedCust?.phone);
     const credit = Math.max(0, Math.round(-led.rawBalance * 100) / 100);
     if (amt > credit + 0.009) {
       notify(
@@ -806,15 +811,23 @@ export function useCustomerAndPaymentActions({
       );
       return false;
     }
+    const resolvedCustomerId =
+      pickedCust?.id ||
+      (led.customer?.id && customersRef.current.some((c) => c.id === led.customer.id)
+        ? led.customer.id
+        : undefined) ||
+      resolveMasterCustomerId(led.customer?.name || name, led.customer?.phone);
     const row: PaymentRecord = {
       id: `pay_${Date.now()}_ref_${Math.random().toString(36).slice(2, 6)}`,
       customerName: led.customer?.name || name,
+      ...(resolvedCustomerId ? { customerId: resolvedCustomerId } : {}),
       customerPhone: led.customer?.phone || "",
       paymentDate: paymentDate && paymentDate.trim() ? paymentDate.trim() : todayISO(),
       amount: -amt,
       mode: mode || "cash",
       referenceNote: note ? `Refund paid to customer · ${note}` : "Refund paid to customer",
       recordedBy: currentUser?.name || "Admin",
+      ...(currentUser?.role === "salesman" ? { salesmanId: currentUser.id } : {}),
       entryKind: "refund",
       isAdvance: true,
       isRefund: true,

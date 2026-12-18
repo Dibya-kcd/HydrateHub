@@ -4,6 +4,7 @@ import {
   deleteGrnFromSupabase,
   deleteProductFromSupabase,
   deleteWarehouseFromSupabase,
+  isServerProxyMode,
   pushBatchToSupabase,
   pushGrnEditLogToSupabase,
   pushInwardInvoiceToSupabase,
@@ -32,8 +33,8 @@ import {
 } from "../../utils/billing";
 import { stockCrateCost } from "../../tax/purchaseCost";
 import { GrnValidationError, grnErrors, validateGrnDraft, type GrnDraft } from "../../utils/stockLocations";
-import { reportSyncFailure, reportSyncSuccess, saveGrns, saveInventoryBatches, saveProducts } from "../../utils/storage";
-import { buildCatalogFromGrns, cloud, diffGrn, reserveDocNumber } from "../ledgerHelpers";
+import { reportSyncFailure, reportSyncSuccess, saveGrns, saveInventoryBatches, saveProducts, saveStockTransfers } from "../../utils/storage";
+import { buildCatalogFromGrns, cloud, cloudFetch, diffGrn, reserveDocNumber } from "../ledgerHelpers";
 import { calcBatchRemainingMap } from "../ledgerStockCalculations";
 
 export interface UseGrnAndWarehouseActionsParams {
@@ -49,6 +50,7 @@ export interface UseGrnAndWarehouseActionsParams {
   setInventoryBatches: React.Dispatch<React.SetStateAction<InventoryBatch[]>>;
   warehouses: Warehouse[];
   setWarehouses: React.Dispatch<React.SetStateAction<Warehouse[]>>;
+  stockTransfersRef: React.MutableRefObject<StockTransfer[]>;
   setStockTransfers: React.Dispatch<React.SetStateAction<StockTransfer[]>>;
   bills: Bill[];
   orgProfile: OrganizationProfile;
@@ -81,6 +83,7 @@ export function useGrnAndWarehouseActions({
   setInventoryBatches,
   warehouses,
   setWarehouses,
+  stockTransfersRef,
   setStockTransfers,
   bills,
   orgProfile,
@@ -589,8 +592,55 @@ export function useGrnAndWarehouseActions({
     }
     const targetItems = resolvedItems;
     mergedGrn.items = resolvedItems;
-    productsRef.current = nextCatalog;
-    setProducts(nextCatalog);
+
+    const updatedGrns = grns.map((g) =>
+      g.id === id
+        ? {
+            ...mergedGrn,
+            totalSupplierSchemeFreeQty: targetItems.reduce(
+              (s, it) => s + (Number(it.supplierSchemeFreeQty) || 0),
+              0,
+            ),
+          }
+        : g,
+    );
+
+    const usedAfter = (p: Product) =>
+      updatedGrns.some((g) =>
+        g.items.some(
+          (it) =>
+            (it.productId && it.productId === p.id) ||
+            normName(it.productName) === normName(p.name),
+        ),
+      );
+    const wasInThisGrnBefore = (p: Product) =>
+      existingGrn.items.some(
+        (it) =>
+          (it.productId && it.productId === p.id) ||
+          normName(it.productName) === normName(p.name),
+      );
+    const orphaned = nextCatalog.filter(
+      (p) => wasInThisGrnBefore(p) && !usedAfter(p),
+    );
+    const orphanDeleteIds = orphaned
+      .filter(
+        (p) => !bills.some((b) => b.items.some((it) => it.productId === p.id)),
+      )
+      .map((p) => p.id);
+    const orphanZeroIds = orphaned
+      .map((p) => p.id)
+      .filter((pid) => !orphanDeleteIds.includes(pid));
+    const finalCatalog =
+      orphaned.length > 0
+        ? nextCatalog
+            .filter((p) => !orphanDeleteIds.includes(p.id))
+            .map((p) =>
+              orphanZeroIds.includes(p.id) ? { ...p, opening: 0 } : p,
+            )
+        : nextCatalog;
+
+    productsRef.current = finalCatalog;
+    setProducts(finalCatalog);
 
     const freshBatchesList: InventoryBatch[] = targetItems.map((item) => {
       const crateCost = stockCrateCost(item, costBasisFor(orgProfile, mergedGrn.inwardDate));
@@ -627,59 +677,16 @@ export function useGrnAndWarehouseActions({
         notes: `Inward (Updated): ${mergedGrn.grnNumber} · ${mergedGrn.supplierName}`,
       };
     });
+    const preEditGrnBatches = inventoryBatchesRef.current.filter(isThisGrnBatch);
     const nextBatches = [
       ...inventoryBatchesRef.current.filter((b) => !isThisGrnBatch(b)),
       ...freshBatchesList,
     ];
     inventoryBatchesRef.current = nextBatches;
     setInventoryBatches(nextBatches);
-
-    const updatedGrns = grns.map((g) =>
-      g.id === id
-        ? {
-            ...mergedGrn,
-            totalSupplierSchemeFreeQty: targetItems.reduce(
-              (s, it) => s + (Number(it.supplierSchemeFreeQty) || 0),
-              0,
-            ),
-          }
-        : g,
-    );
     setGrns(updatedGrns);
 
-    const usedAfter = (p: Product) =>
-      updatedGrns.some((g) =>
-        g.items.some(
-          (it) =>
-            (it.productId && it.productId === p.id) ||
-            normName(it.productName) === normName(p.name),
-        ),
-      );
-    const wasInThisGrnBefore = (p: Product) =>
-      existingGrn.items.some(
-        (it) =>
-          (it.productId && it.productId === p.id) ||
-          normName(it.productName) === normName(p.name),
-      );
-    const orphaned = products.filter(
-      (p) => wasInThisGrnBefore(p) && !usedAfter(p),
-    );
-    const orphanDeleteIds = orphaned
-      .filter(
-        (p) => !bills.some((b) => b.items.some((it) => it.productId === p.id)),
-      )
-      .map((p) => p.id);
-    const orphanZeroIds = orphaned
-      .map((p) => p.id)
-      .filter((pid) => !orphanDeleteIds.includes(pid));
-    if (orphaned.length > 0) {
-      setProducts((prev) =>
-        prev
-          .filter((p) => !orphanDeleteIds.includes(p.id))
-          .map((p) =>
-            orphanZeroIds.includes(p.id) ? { ...p, opening: 0 } : p,
-          ),
-      );
+    if (orphanDeleteIds.length > 0) {
       orphanDeleteIds.forEach((pid) =>
         cloud("deleteProductFromSupabase", deleteProductFromSupabase(pid)),
       );
@@ -687,8 +694,8 @@ export function useGrnAndWarehouseActions({
     const freshBatchIds = new Set(
       targetItems.map((it) => `batch_${id}_${it.id}`),
     );
-    inventoryBatches
-      .filter((b) => isThisGrnBatch(b) && !freshBatchIds.has(b.id))
+    preEditGrnBatches
+      .filter((b) => !freshBatchIds.has(b.id))
       .forEach((b) =>
         cloud("deleteBatchFromSupabase", deleteBatchFromSupabase(b.id)),
       );
@@ -696,11 +703,11 @@ export function useGrnAndWarehouseActions({
     const targetWh =
       warehouses.find((w) => w.id === targetWhId) || warehouses[0];
     saveGrns(updatedGrns).catch(() => {});
-    saveProducts(nextCatalog).catch(() => {});
+    saveProducts(finalCatalog).catch(() => {});
     saveInventoryBatches(nextBatches).catch(() => {});
     pushInwardInvoiceToSupabase({
       grn: mergedGrn,
-      products: nextCatalog,
+      products: finalCatalog,
       inventoryBatches: freshBatchesList,
       allGrns: updatedGrns,
       warehouse: targetWh,
@@ -723,12 +730,14 @@ export function useGrnAndWarehouseActions({
     if (!target) return;
 
     const remainingGrns = grns.filter((g) => g.id !== id);
+    const currentBatches = inventoryBatchesRef.current;
 
     const isTargetBatch = (b: InventoryBatch) =>
       b.id.startsWith(`batch_${id}_`) ||
       (b.supplierInvoiceNo === target.invoiceNo &&
         b.supplierName === target.supplierName);
-    const removedBatches = inventoryBatches.filter(isTargetBatch);
+    const removedBatches = currentBatches.filter(isTargetBatch);
+    const nextBatches = currentBatches.filter((b) => !isTargetBatch(b));
 
     const norm = (n: string) => (n || "").trim().toLowerCase();
     const touchedIds = new Set<number>();
@@ -787,7 +796,9 @@ export function useGrnAndWarehouseActions({
       }
     }
 
-    setInventoryBatches((prev) => prev.filter((b) => !isTargetBatch(b)));
+    inventoryBatchesRef.current = nextBatches;
+    productsRef.current = nextProducts;
+    setInventoryBatches(nextBatches);
     setProducts(nextProducts);
     setGrns(remainingGrns);
 
@@ -815,7 +826,11 @@ export function useGrnAndWarehouseActions({
         ],
       }),
     );
-    cloud("deleteGrnFromSupabase", deleteGrnFromSupabase(id, remainingGrns));
+    if (isServerProxyMode()) {
+      cloudFetch(`/api/grns/${encodeURIComponent(id)}`, { method: "DELETE" });
+    } else {
+      cloud("deleteGrnFromSupabase", deleteGrnFromSupabase(id, remainingGrns));
+    }
     removedBatches.forEach((b) => {
       logDeletion("batch", b.id);
       cloud("deleteBatchFromSupabase", deleteBatchFromSupabase(b.id));
@@ -828,10 +843,9 @@ export function useGrnAndWarehouseActions({
     productsToUpdate.forEach((p) =>
       cloud("pushProductToSupabase", pushProductToSupabase(p)),
     );
-    saveProducts(nextProducts);
-    saveInventoryBatches(inventoryBatches.filter((b) => !isTargetBatch(b)));
-    saveGrns(remainingGrns);
-    fetch(`/api/grns/${id}`, { method: "DELETE" }).catch(() => {});
+    saveProducts(nextProducts).catch(() => {});
+    saveInventoryBatches(nextBatches).catch(() => {});
+    saveGrns(remainingGrns).catch(() => {});
   };
 
   // Warehouse Management
@@ -969,7 +983,7 @@ export function useGrnAndWarehouseActions({
         .localeCompare((b.inwardDate || "0000-01-01").slice(0, 10));
     };
 
-    const current = inventoryBatches;
+    const current = inventoryBatchesRef.current;
     const remMap = calcBatchRemainingMap({
       inventoryBatches: current,
       bills,
@@ -1039,99 +1053,99 @@ export function useGrnAndWarehouseActions({
       quantity: qty,
       id,
     };
-    setStockTransfers((prev) => [newTransfer, ...prev]);
 
-    setInventoryBatches((prev) => {
-      let remaining = qty;
-      let next = [...prev];
-      const remNow = calcBatchRemainingMap({
-        inventoryBatches: prev,
-        bills,
-        productIds: [st.productId],
-      });
+    const nextTransfers = [newTransfer, ...stockTransfersRef.current];
+    stockTransfersRef.current = nextTransfers;
+    setStockTransfers(nextTransfers);
 
-      const moveFromBatch = (sourceBatch: InventoryBatch, take: number) => {
-        if (take <= 0) return;
-        next = next.map((b) =>
-          b.id === sourceBatch.id
-            ? { ...b, quantity: Math.max(0, (Number(b.quantity) || 0) - take) }
+    let remaining = qty;
+    let nextBatches = [...current];
+
+    const moveFromBatch = (sourceBatch: InventoryBatch, take: number) => {
+      if (take <= 0) return;
+      nextBatches = nextBatches.map((b) =>
+        b.id === sourceBatch.id
+          ? { ...b, quantity: Math.max(0, (Number(b.quantity) || 0) - take) }
+          : b,
+      );
+      const destBatch = nextBatches.find(
+        (b) =>
+          b.productId === st.productId &&
+          b.warehouseId === st.toWarehouseId &&
+          (b.batchNumber || "").toUpperCase() ===
+            (sourceBatch.batchNumber || "").toUpperCase(),
+      );
+      if (destBatch) {
+        nextBatches = nextBatches.map((b) =>
+          b.id === destBatch.id
+            ? { ...b, quantity: (Number(b.quantity) || 0) + take }
             : b,
         );
-        const destBatch = next.find(
-          (b) =>
-            b.productId === st.productId &&
-            b.warehouseId === st.toWarehouseId &&
-            (b.batchNumber || "").toUpperCase() ===
-              (sourceBatch.batchNumber || "").toUpperCase(),
-        );
-        if (destBatch) {
-          next = next.map((b) =>
-            b.id === destBatch.id
-              ? { ...b, quantity: (Number(b.quantity) || 0) + take }
-              : b,
-          );
-        } else {
-          const destId =
-            "batch_" +
-            Date.now().toString(36) +
-            Math.random().toString(36).slice(2, 6) +
-            take;
-          next = [
-            ...next,
-            {
-              id: destId,
-              productId: st.productId,
-              batchNumber: sourceBatch.batchNumber,
-              mfgDate: sourceBatch.mfgDate,
-              expiryDate: sourceBatch.expiryDate,
-              inwardDate: sourceBatch.inwardDate,
-              warehouseId: st.toWarehouseId,
-              quantity: take,
-              costPrice: sourceBatch.costPrice,
-              effectiveCostPrice: sourceBatch.effectiveCostPrice,
-              sku: sourceBatch.sku,
-              supplierInvoiceNo: sourceBatch.supplierInvoiceNo,
-              supplierName: sourceBatch.supplierName,
-              cgstRate: sourceBatch.cgstRate,
-              sgstRate: sourceBatch.sgstRate,
-              hsn: sourceBatch.hsn,
-              mrp: sourceBatch.mrp,
-              notes: `Transferred from ${st.fromWarehouseId}`,
-            },
-          ];
-        }
-      };
+      } else {
+        const destId =
+          "batch_" +
+          Date.now().toString(36) +
+          Math.random().toString(36).slice(2, 6) +
+          take;
+        nextBatches = [
+          ...nextBatches,
+          {
+            id: destId,
+            productId: st.productId,
+            batchNumber: sourceBatch.batchNumber,
+            mfgDate: sourceBatch.mfgDate,
+            expiryDate: sourceBatch.expiryDate,
+            inwardDate: sourceBatch.inwardDate,
+            warehouseId: st.toWarehouseId,
+            quantity: take,
+            costPrice: sourceBatch.costPrice,
+            effectiveCostPrice: sourceBatch.effectiveCostPrice,
+            sku: sourceBatch.sku,
+            supplierInvoiceNo: sourceBatch.supplierInvoiceNo,
+            supplierName: sourceBatch.supplierName,
+            cgstRate: sourceBatch.cgstRate,
+            sgstRate: sourceBatch.sgstRate,
+            hsn: sourceBatch.hsn,
+            mrp: sourceBatch.mrp,
+            notes: `Transferred from ${st.fromWarehouseId}`,
+          },
+        ];
+      }
+    };
 
-      if (bn) {
-        const sourceBatch = next.find(
+    if (bn) {
+      const sourceBatch = nextBatches.find(
+        (b) =>
+          b.productId === st.productId &&
+          b.warehouseId === st.fromWarehouseId &&
+          (b.batchNumber || "").toUpperCase() === bn,
+      );
+      if (sourceBatch) {
+        const have = Math.max(0, remMap[sourceBatch.id] ?? 0);
+        moveFromBatch(sourceBatch, Math.min(have, qty));
+      }
+    } else {
+      const ordered = nextBatches
+        .filter(
           (b) =>
             b.productId === st.productId &&
             b.warehouseId === st.fromWarehouseId &&
-            (b.batchNumber || "").toUpperCase() === bn,
-        );
-        if (sourceBatch) {
-          const have = Math.max(0, remNow[sourceBatch.id] ?? 0);
-          moveFromBatch(sourceBatch, Math.min(have, qty));
-        }
-      } else {
-        const ordered = next
-          .filter(
-            (b) =>
-              b.productId === st.productId &&
-              b.warehouseId === st.fromWarehouseId &&
-              (remNow[b.id] ?? 0) > 0,
-          )
-          .sort(byFefo);
-        for (const src of ordered) {
-          if (remaining <= 0) break;
-          const have = Math.max(0, remNow[src.id] ?? 0);
-          const take = Math.min(have, remaining);
-          moveFromBatch(src, take);
-          remaining -= take;
-        }
+            (remMap[b.id] ?? 0) > 0,
+        )
+        .sort(byFefo);
+      for (const src of ordered) {
+        if (remaining <= 0) break;
+        const have = Math.max(0, remMap[src.id] ?? 0);
+        const take = Math.min(have, remaining);
+        moveFromBatch(src, take);
+        remaining -= take;
       }
-      return next;
-    });
+    }
+
+    inventoryBatchesRef.current = nextBatches;
+    setInventoryBatches(nextBatches);
+    saveStockTransfers(nextTransfers).catch(() => {});
+    saveInventoryBatches(nextBatches).catch(() => {});
 
     return true;
   };

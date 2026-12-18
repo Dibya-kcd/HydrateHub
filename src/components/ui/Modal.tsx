@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { BodyPortal } from './BodyPortal';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -15,6 +16,8 @@ export interface ModalProps {
   bodyClassName?: string;
   /** Fill the whole screen on desktop/laptop (>=1024px). Phones/tablets keep the normal dialog. */
   fullScreenOnDesktop?: boolean;
+  /** Override backdrop z-index class (default: 'z-[70]'). */
+  zIndexClass?: string;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -30,6 +33,7 @@ export const Modal: React.FC<ModalProps> = ({
   className = '',
   bodyClassName = '',
   fullScreenOnDesktop = false,
+  zIndexClass = 'z-[70]',
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -56,66 +60,71 @@ export const Modal: React.FC<ModalProps> = ({
   }[maxWidth];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      data-esc-handled
-      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150 ${
-        fullScreenOnDesktop ? 'lg:p-0 lg:bg-white' : ''
-      }`}
-      onClick={onClose}
-    >
+    <BodyPortal>
       <div
-        data-modal-panel className={`modal-panel w-full ${maxWidthClasses} bg-white border border-slate-200/90 rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[min(92dvh,100%)] animate-in zoom-in-95 duration-150 ${
-          fullScreenOnDesktop ? 'lg:max-w-none lg:h-screen lg:max-h-screen lg:rounded-none lg:border-0 lg:shadow-none' : ''
-        } ${className}`}
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        data-esc-handled
+        className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)] bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150 ${
+          fullScreenOnDesktop ? 'lg:p-0 lg:bg-white' : ''
+        }`}
+        onClick={onClose}
       >
-        {/* Header */}
-        {(title || showCloseButton) && (
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-            <div className="flex items-center gap-3 min-w-0">
-              {icon && <div className="shrink-0">{icon}</div>}
-              <div className="min-w-0">
-                {title && (
-                  <h3 className="text-base font-semibold text-slate-900 truncate tracking-tight">
-                    {title}
-                  </h3>
-                )}
-                {subtitle && (
-                  <p className="text-xs text-slate-500 truncate mt-0.5">
-                    {subtitle}
-                  </p>
-                )}
+        <div
+          data-modal-panel className={`modal-panel w-full ${maxWidthClasses} bg-white border border-slate-200/90 rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[min(90dvh,calc(100dvh-env(safe-area-inset-top,0px)))] animate-in zoom-in-95 duration-150 ${
+            fullScreenOnDesktop ? 'lg:max-w-none lg:h-screen lg:max-h-screen lg:rounded-none lg:border-0 lg:shadow-none' : ''
+          } ${className}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          {(title || showCloseButton) && (
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
+              <div className="flex items-center gap-3 min-w-0">
+                {icon && <div className="shrink-0">{icon}</div>}
+                <div className="min-w-0">
+                  {title && (
+                    <h3 className="text-base font-semibold text-slate-900 truncate tracking-tight">
+                      {title}
+                    </h3>
+                  )}
+                  {subtitle && (
+                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                      {subtitle}
+                    </p>
+                  )}
+                </div>
               </div>
+              {showCloseButton && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-1.5 -mr-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
+                  aria-label="Close dialog"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              )}
             </div>
-            {showCloseButton && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 -mr-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
-                aria-label="Close dialog"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            )}
-          </div>
-        )}
+          )}
 
-        {/* Content Body */}
-        <div className={`p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 ${bodyClassName}`}>
-          {children}
+          {/* Content Body */}
+          <div
+            style={!footer ? { paddingBottom: 'max(1rem, env(safe-area-inset-bottom, 0px))' } : undefined}
+            className={`p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 min-h-0 ${bodyClassName}`}
+          >
+            {children}
+          </div>
+
+          {/* Footer */}
+          {footer && (
+            <div style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom, 0px))' }} className={`px-4 sm:px-5 pt-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0 sm:rounded-b-2xl flex-wrap ${
+              fullScreenOnDesktop ? 'lg:rounded-none' : ''
+            }`}>
+              {footer}
+            </div>
+          )}
         </div>
-
-        {/* Footer */}
-        {footer && (
-          <div style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom, 0px))' }} className={`px-4 sm:px-5 pt-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0 rounded-b-2xl flex-wrap ${
-            fullScreenOnDesktop ? 'lg:rounded-none' : ''
-          }`}>
-            {footer}
-          </div>
-        )}
       </div>
-    </div>
+    </BodyPortal>
   );
 };

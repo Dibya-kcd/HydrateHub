@@ -2790,7 +2790,6 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
     padding: 10px var(--page-pad);
     scroll-padding-inline: var(--page-pad);
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     -ms-overflow-style: none;
     background: var(--bg);
@@ -3305,6 +3304,7 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   #view-products > .hh-sales-top,
   #view-cashbook > .hh-sales-top,
   #view-supplier-ledger > .hh-sales-top,
+  #view-activity-log > .hh-sales-top,
   #view-reports .hh-sales-top {
     margin-block-end: 10px !important;
   }
@@ -3322,6 +3322,7 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   #view-products,
   #view-cashbook,
   #view-supplier-ledger,
+  #view-activity-log,
   .hh-view {
     overflow: visible !important;
   }
@@ -4195,7 +4196,7 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   .rt-bsheet-scrim {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: 80;
     background: var(--scrim);
     display: flex;
     align-items: flex-end;
@@ -4204,7 +4205,9 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   .rt-bsheet {
     width: 100%;
     max-height: 88vh;
+    max-height: 88dvh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--bg);
     border-radius: 22px 22px 0 0;
     padding: 10px var(--page-pad) calc(18px + env(safe-area-inset-bottom, 0px));
@@ -5308,7 +5311,8 @@ html[data-theme="high-contrast"] [data-card-tone="navy"] {
   }
 
   /* 96px Tablet Rail clearances & removal of phone bottom-bar gaps */
-  #app-root:has(> .hh-rail) :is(.rt-flow-phone:not(.rt-flow-phone--full), .rt-sale-sheet, .rt-sale-checkout-sheet:not(.rt-sale-checkout-sheet--full)) {
+  #app-root:has(> .hh-rail) :is(.rt-flow-phone:not(.rt-flow-phone--full), .rt-sale-sheet, .rt-sale-checkout-sheet:not(.rt-sale-checkout-sheet--full)),
+  body:has(#app-root > .hh-rail) > :is(.rt-flow-phone:not(.rt-flow-phone--full), .rt-sale-sheet, .rt-sale-checkout-sheet:not(.rt-sale-checkout-sheet--full)) {
     left: 96px;
     bottom: 0;
   }

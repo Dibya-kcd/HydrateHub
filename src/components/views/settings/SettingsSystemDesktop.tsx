@@ -294,35 +294,15 @@ export const SettingsCloudDesktop: React.FC<CloudDesktopProps> = ({
 };
 
 interface BackupsDesktopProps {
-  currentUserRole?: string;
   exportBackup: () => void;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   handleFileUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  clearTransactions: () => void;
-  resetToDefault: () => void;
-  setToastMessage: React.Dispatch<React.SetStateAction<string | null>>;
-  counts: {
-    bills: number;
-    payments: number;
-    trips: number;
-    audits: number;
-    stockTransfers: number;
-    customers: number;
-    products: number;
-    grns: number;
-    warehouses: number;
-  };
 }
 
 export const SettingsBackupsDesktop: React.FC<BackupsDesktopProps> = ({
-  currentUserRole,
   exportBackup,
   fileInputRef,
   handleFileUpload,
-  clearTransactions,
-  resetToDefault,
-  setToastMessage,
-  counts,
 }) => (
   <div data-card-tone="neutral" className="rounded-2xl border p-3.5 sm:p-6 shadow-xs space-y-4">
     <div className="flex items-center gap-2.5 pb-3 border-b border-black/5">
@@ -359,79 +339,5 @@ export const SettingsBackupsDesktop: React.FC<BackupsDesktopProps> = ({
         />
       </label>
     </div>
-
-    {/* Danger Operations (owner only; each one shows exactly what goes, offers a backup and asks for a typed word) */}
-    {currentUserRole === 'admin' ? (
-      <div className="pt-4 border-t border-neutral-100">
-        <h3 className="text-xs font-bold text-rose-700 uppercase tracking-wider mb-1">Danger Operations</h3>
-        <p className="text-xs text-neutral-500 mb-2.5">
-          These cannot be undone. Each one asks you to download a backup and type a word first.
-        </p>
-        <div className="flex flex-wrap gap-2.5">
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await confirmDialog({
-                title: 'Clear all bills, payments and trips?',
-                message:
-                  'This deletes every transaction record on this device and in the cloud. Your products, customers, GRNs, stock batches and company settings are kept.',
-                details: [
-                  `${counts.bills} bills`,
-                  `${counts.payments} payments / receipts`,
-                  `${counts.trips} vehicle trips`,
-                  `${counts.audits} stock audits`,
-                  `${counts.stockTransfers} stock transfers`,
-                ],
-                confirmLabel: 'Clear records',
-                tone: 'danger',
-                typeToConfirm: 'CLEAR',
-                extraAction: { label: 'Download a backup file first', onClick: () => exportBackup() },
-              });
-              if (!ok) return;
-              clearTransactions();
-              setToastMessage('Bills, payments and trips cleared.');
-              setTimeout(() => setToastMessage(null), 3000);
-            }}
-            className="px-3.5 py-2.5 min-h-[44px] border border-amber-300 rounded-xl text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
-          >
-            Clear Bills, Payments & Trips
-          </button>
-
-          <button
-            type="button"
-            onClick={async () => {
-              const ok = await confirmDialog({
-                title: 'Factory reset: erase everything?',
-                message:
-                  'This deletes all business data and puts the company profile and billing / GST settings back to defaults.',
-                details: [
-                  `${counts.bills} bills and ${counts.payments} payments`,
-                  `${counts.customers} customers`,
-                  `${counts.products} products`,
-                  `${counts.grns} GRNs (purchases)`,
-                  `${counts.warehouses} warehouses / vehicles (reset to the default one)`,
-                  'Company profile and billing / GST settings',
-                ],
-                confirmLabel: 'Erase everything',
-                tone: 'danger',
-                typeToConfirm: 'RESET',
-                extraAction: { label: 'Download a backup file first', onClick: () => exportBackup() },
-              });
-              if (!ok) return;
-              resetToDefault();
-              setToastMessage('Ledger reset to defaults.');
-              setTimeout(() => setToastMessage(null), 3000);
-            }}
-            className="px-3.5 py-2.5 min-h-[44px] border border-rose-300 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer"
-          >
-            Factory Reset
-          </button>
-        </div>
-      </div>
-    ) : (
-      <div className="pt-4 border-t border-neutral-100">
-        <p className="text-xs text-neutral-500">Clearing or resetting data can only be done by the owner.</p>
-      </div>
-    )}
   </div>
 );

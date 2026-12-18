@@ -23,6 +23,7 @@ import { sizeTheme, packTheme } from '../../utils/sizeColor';
 import { PackIcon, packTextColor } from '../common/PackIcon';
 import { computeLine, schemeLabel } from '../../utils/billing';
 import { CATS } from '../../constants/initialData';
+import { BodyPortal } from '../ui/BodyPortal';
 import { shortCategoryLabel } from '../../utils/categoryLabel';
 import { getProductDefaultPrice, ProductCardMedia } from './newSaleHelpers';
 import { SaleSource } from './OrderContextBar';
@@ -739,12 +740,13 @@ export const NewSaleCatalogModal: React.FC<NewSaleCatalogModalProps> = ({
   ];
 
   return (
+    <BodyPortal>
     <div
       data-esc-close
       role="dialog"
       aria-modal="true"
       aria-label="Beverage Catalog"
-      className="fixed inset-0 z-50 bg-[#F8F9FA] flex flex-col"
+      className="fixed inset-0 z-[75] bg-[#F8F9FA] flex flex-col"
     >
       {/* Header */}
       <header className="bg-[#0A1F44] text-white px-3 py-2.5 flex items-center gap-3 shrink-0 pt-[max(0.625rem,env(safe-area-inset-top))]">
@@ -1278,5 +1280,6 @@ export const NewSaleCatalogModal: React.FC<NewSaleCatalogModalProps> = ({
         </div>
       )}
     </div>
+    </BodyPortal>
   );
 };

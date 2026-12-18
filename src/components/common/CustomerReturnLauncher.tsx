@@ -85,7 +85,7 @@ export const CustomerReturnLauncher: React.FC<Props> = ({
           {matches.length === 0 ? (
             <p className="text-center text-sm text-slate-500 py-8">No matching invoices.</p>
           ) : (
-            <ul className="space-y-1.5 max-h-[55vh] overflow-y-auto">
+            <ul className="space-y-1.5 max-h-[52dvh] overflow-y-auto overscroll-contain">
               {matches.map((b) => {
                 const left = returnableCrates(b);
                 return (
@@ -97,7 +97,7 @@ export const CustomerReturnLauncher: React.FC<Props> = ({
                         setPicked(b);
                         close();
                       }}
-                      className="w-full text-left rounded-xl border border-slate-200 bg-white px-3 py-2.5 flex items-center justify-between gap-3 hover:bg-amber-50/60 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      className="w-full min-h-[48px] text-left rounded-xl border border-slate-200 bg-white px-3 py-2.5 flex items-center justify-between gap-3 hover:bg-amber-50/60 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       <span className="min-w-0">
                         <span className="block text-sm font-bold text-slate-900 min-w-0 break-words lg:truncate">

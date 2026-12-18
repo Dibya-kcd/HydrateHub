@@ -16,6 +16,7 @@ import { InvoicePicker } from './InvoicePicker';
 import { validatePaymentForm, summarizeErrors } from '../../utils/validation';
 import { billBalance } from '../../utils/salesReturns';
 import { todayISO, toLocalISODate } from "../../utils/dateLocal";
+import { BodyPortal } from '../ui/BodyPortal';
 
 function toStandardIsoDate(input?: string): string {
   if (!input) return todayISO();
@@ -290,8 +291,9 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   ];
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto animate-fadeIn"
+      className="fixed inset-0 z-[75] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain animate-fadeIn"
       role="dialog"
       aria-modal="true"
       aria-labelledby="record-payment-title"
@@ -599,5 +601,6 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         </form>
       </div>
     </div>
+    </BodyPortal>
   );
 };

@@ -19,6 +19,7 @@ import { InwardDesktopHeaderCard } from './inward/InwardDesktopHeaderCard';
 import { InwardLineItemForm } from './inward/InwardLineItemForm';
 import { InwardPhoneFlow } from './inward/InwardPhoneFlow';
 import { InwardReviewTable } from './inward/InwardReviewTable';
+import { BodyPortal } from '../ui/BodyPortal';
 import {
   createDraftFromProduct,
   defaultLineState,
@@ -917,8 +918,9 @@ export const InwardConsignmentModal: React.FC<InwardConsignmentModalProps> = ({
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Inward consignment" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 overflow-y-auto">
-      <div className="w-full max-w-3xl bg-[#faf8f5] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col my-0 sm:my-6 max-h-[94vh] overflow-hidden border border-black/5">
+    <BodyPortal>
+    <div role="dialog" aria-modal="true" aria-label="Inward consignment" className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)] bg-slate-900/40 overflow-y-auto">
+      <div className="w-full max-w-3xl bg-[#faf8f5] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col my-0 sm:my-6 max-h-[94dvh] overflow-hidden border border-black/5">
         {/* Modal Header — matches Purchases / New purchase UI */}
         <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 border-b border-black/5 bg-[#faf8f5] sticky top-0 z-10">
           <div className="min-w-0 flex items-center gap-2.5">
@@ -1177,5 +1179,6 @@ export const InwardConsignmentModal: React.FC<InwardConsignmentModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

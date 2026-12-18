@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import type { InventoryBatch, PaletteTokens, Product, Warehouse } from '../../../types';
 import { ConfirmDeleteModal } from '../../common/ConfirmDeleteModal';
+import { BodyPortal } from '../../ui';
 import {
   getTransferAvailable,
   type BatchFormState,
@@ -92,9 +93,10 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
     <>
       {/* MODAL: ADD / EDIT WAREHOUSE (Desktop & embedded only; phone uses full-screen form) */}
       {showWarehouseModal && !(isPhone && !embedded) && (
-        <div role="dialog" aria-modal="true" aria-label="Warehouse details" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Warehouse details" className="fixed inset-0 z-[75] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/50">
           <div
-            className="w-full max-w-lg border-2 p-6 shadow-xl"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto border-2 p-6 shadow-xl"
             style={{ backgroundColor: palette.panel, borderColor: palette.line }}
           >
             <div className="flex items-center justify-between pb-3 border-b-2 mb-4" style={{ borderColor: palette.line }}>
@@ -242,13 +244,15 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* MODAL: ADD / EDIT BATCH */}
       {showBatchModal && (
-        <div role="dialog" aria-modal="true" aria-label="Product batch" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Product batch" className="fixed inset-0 z-[75] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/50">
           <div
-            className="w-full max-w-lg border-2 p-6 shadow-xl"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto border-2 p-6 shadow-xl"
             style={{ backgroundColor: palette.panel, borderColor: palette.line }}
           >
             <div className="flex items-center justify-between pb-3 border-b-2 mb-4" style={{ borderColor: palette.line }}>
@@ -426,6 +430,7 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* MODAL: STOCK TRANSFER */}
@@ -459,9 +464,10 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
         );
 
         return (
-          <div role="dialog" aria-modal="true" aria-label="Stock transfer" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50">
+          <BodyPortal>
+          <div role="dialog" aria-modal="true" aria-label="Stock transfer" className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)] bg-black/50">
             <div
-              className="w-full sm:max-w-lg max-h-[95dvh] overflow-y-auto border-0 sm:border-2 p-4 sm:p-6 shadow-xl rounded-t-2xl sm:rounded-none"
+              className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto border-0 sm:border-2 p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom,0px))] shadow-xl rounded-t-2xl sm:rounded-none"
               style={{ backgroundColor: palette.panel, borderColor: palette.line }}
             >
               <div
@@ -789,6 +795,7 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
               </form>
             </div>
           </div>
+          </BodyPortal>
         );
       })()}
 
@@ -821,8 +828,9 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
 
       {/* Cannot Delete Warehouse Alert Modal */}
       {cannotDeleteWarehouse && (
-        <div role="dialog" aria-modal="true" aria-label="Cannot delete warehouse with stock" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white border-2 border-amber-500 rounded p-5 shadow-xl">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Cannot delete warehouse with stock" className="fixed inset-0 z-[100] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white border-2 border-amber-500 rounded p-5 shadow-xl">
             <div className="flex items-center gap-2 text-amber-700 font-bold mb-2">
               <AlertTriangle size={20} />
               <span>Cannot Delete Godown With Stock</span>
@@ -842,6 +850,7 @@ export const WarehouseModals: React.FC<WarehouseModalsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Delete Batch Confirmation Modal */}

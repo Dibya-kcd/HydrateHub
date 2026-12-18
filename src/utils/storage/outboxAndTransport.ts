@@ -243,8 +243,31 @@ async function sendWriteInner(
       if (!isRetryable(res.status)) {
         unqueue();
         if (res.status === 409 && typeof window !== "undefined") {
+          let parsed: any = null;
+          try {
+            parsed = txt ? JSON.parse(txt) : null;
+          } catch {
+            parsed = null;
+          }
+          const singlePayload =
+            payload && typeof payload === "object" && !Array.isArray(payload) && !Array.isArray(payload.bills)
+              ? payload
+              : null;
+          const billId = parsed?.billId ?? opts.billId ?? singlePayload?.id;
+          const docNo = parsed?.docNo ?? singlePayload?.docNo;
+          const retailer = parsed?.retailer ?? singlePayload?.retailer;
           // Somebody else changed it first: tell the person, and let the app fetch the newer copy.
-          window.dispatchEvent(new CustomEvent("mrwater:sync-conflict", { detail: { url, message: msg } }));
+          window.dispatchEvent(
+            new CustomEvent("mrwater:sync-conflict", {
+              detail: {
+                url,
+                message: msg,
+                ...(billId !== undefined ? { billId } : {}),
+                ...(docNo ? { docNo } : {}),
+                ...(retailer ? { retailer } : {}),
+              },
+            }),
+          );
         }
         notifySyncStatus({
           isSyncing: false,
@@ -355,6 +378,7 @@ const STATIC_API_COLLECTIONS: Record<string, string> = {
   "/api/collections/audit_sessions": "audit_sessions",
   "/api/collections/reconciliation_transactions": "reconciliation_transactions",
   "/api/collections/stock_ledger_entries": "stock_ledger_entries",
+  "/api/collections/stock_transfers": "stock_transfers",
   "/api/inventory": "inventory",
   "/api/inventory/import": "inventory",
   "/api/collections/stock_transactions": "stock_transactions",

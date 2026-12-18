@@ -11,6 +11,7 @@ import { confirmDialog } from '../../../utils/dialogs';
 import { PackIcon } from '../../common/PackIcon';
 import { SizeChip } from '../../common/SizeChip';
 import { OdiaName } from '../../common/OdiaName';
+import { BodyPortal } from '../../ui';
 
 export interface NewTripLine {
   key: string;
@@ -385,6 +386,7 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
 
   if (isPhone && step === 'A') {
     return (
+      <BodyPortal>
       <div
         className={phoneSheetCls}
         role="dialog"
@@ -640,11 +642,13 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
           </button>
         </footer>
       </div>
+      </BodyPortal>
     );
   }
 
   if (isPhone && step === 'B') {
     return (
+      <BodyPortal>
       <div
         className={phoneSheetCls}
         role="dialog"
@@ -814,14 +818,16 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
           </button>
         </footer>
       </div>
+      </BodyPortal>
     );
   }
 
   /* ================================ STEP A ================================ */
   if (step === 'A') {
     return (
+      <BodyPortal>
       <div
-        className="fixed inset-0 z-50 flex flex-col bg-[var(--flow-canvas)]"
+        className="fixed inset-0 z-[75] flex flex-col bg-[var(--flow-canvas)] pt-[env(safe-area-inset-top,0px)]"
         role="dialog"
         aria-modal="true"
         aria-label="Create new trip"
@@ -1019,6 +1025,7 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
           </div>
         </footer>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -1124,8 +1131,9 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
   );
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[var(--flow-canvas)]"
+      className="fixed inset-0 z-[75] flex flex-col bg-[var(--flow-canvas)] pt-[env(safe-area-inset-top,0px)]"
       role="dialog"
       aria-modal="true"
       aria-label="Load stock to trip"
@@ -1242,5 +1250,6 @@ export const NewTripSheet: React.FC<NewTripSheetProps> = ({
         </div>
       </footer>
     </div>
+    </BodyPortal>
   );
 };

@@ -1,5 +1,6 @@
 import {
   deleteBillFromSupabase,
+  isServerProxyMode,
   pushBillToSupabase,
   pushDeletionRecordsToSupabase,
   pushPaymentsToSupabase,
@@ -20,7 +21,7 @@ import {
   planBillEditPayments,
 } from "../../../utils/paymentReversal";
 import { stampChangedPayments } from "../../../utils/paymentStamp";
-import { saveOrders, savePayments } from "../../../utils/storage";
+import { savePayments } from "../../../utils/storage";
 import { tripPrimaryWarehouseId, tripWarehouseIds } from "../../../utils/tripLoads";
 import {
   billMoneySignature,
@@ -30,7 +31,6 @@ import {
 import { calcPreviewBillDelete } from "../../ledgerBillRepairHelpers";
 import { last10Of } from "../../ledgerCustomerCalculations";
 import {
-  STORAGE_KEY,
   addBillTombstones,
   addPaymentTombstones,
   cloud,
@@ -285,7 +285,6 @@ export function createBillEditDeleteSplitActions(
     }
     const remainingBills = currentBills.filter((b) => b.id !== billId);
     allBillsRef.current = remainingBills;
-    saveOrders(remainingBills).catch(() => {});
     setBills((bs) => bs.filter((b) => b.id !== billId));
     setTrips((ts) =>
       ts.map((t) => {
@@ -476,13 +475,14 @@ export function createBillEditDeleteSplitActions(
       allBillsRef.current.map((b) => (b.id === updated.id ? updated : b)),
     );
     allBillsRef.current = nextUpdatedBills;
-    saveOrders(nextUpdatedBills).catch(() => {});
     setBills((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
     if (editingBillId === updated.id) {
       setEditingBillId(null);
       setCart(emptyCart());
     }
-    cloud("pushBillToSupabase", pushBillToSupabase(updated));
+    if (!isServerProxyMode()) {
+      cloud("pushBillToSupabase", pushBillToSupabase(updated));
+    }
     cloudFetch("/api/bills", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -861,20 +861,10 @@ export function createBillEditDeleteSplitActions(
         b.id === updatedBill.id ? updatedBill : b,
       ),
     ];
-    setBills((bs) => {
-      const next = [
-        createdBill,
-        ...bs.map((b) => (b.id === updatedBill.id ? updatedBill : b)),
-      ];
-      try {
-        saveOrders(next as any).catch(() => {});
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        parsed.bills = next;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-      } catch {}
-      return next;
-    });
+    setBills((bs) => [
+      createdBill,
+      ...bs.map((b) => (b.id === updatedBill.id ? updatedBill : b)),
+    ]);
 
     if (billTrip) {
       setTrips((ts) =>
@@ -893,8 +883,10 @@ export function createBillEditDeleteSplitActions(
       setCart(emptyCart());
     }
 
-    cloud("pushBillToSupabase", pushBillToSupabase(updatedBill));
-    cloud("pushBillToSupabase", pushBillToSupabase(createdBill));
+    if (!isServerProxyMode()) {
+      cloud("pushBillToSupabase", pushBillToSupabase(updatedBill));
+      cloud("pushBillToSupabase", pushBillToSupabase(createdBill));
+    }
     cloudFetch("/api/bills", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

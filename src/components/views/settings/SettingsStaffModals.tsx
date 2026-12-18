@@ -2,6 +2,7 @@ import React from 'react';
 import { Key, Trash2, X } from 'lucide-react';
 import { Salesman } from '../../../types';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
+import { BodyPortal } from '../../ui';
 
 interface SettingsStaffModalsProps {
   editingStaff: Salesman | null;
@@ -70,9 +71,10 @@ export const SettingsStaffModals: React.FC<SettingsStaffModalsProps> = ({
       {/* IN-APP MODAL: EDIT STAFF DETAILS                                          */}
       {/* ========================================================================= */}
       {editingStaff && (
-        <div role="dialog" aria-modal="true" aria-label="Edit staff details" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Edit staff details" className="fixed inset-0 z-[80] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
@@ -208,15 +210,17 @@ export const SettingsStaffModals: React.FC<SettingsStaffModalsProps> = ({
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* ========================================================================= */}
       {/* IN-APP MODAL: DEDICATED SET PIN MODAL                                     */}
       {/* ========================================================================= */}
       {pinModalStaff && (
-        <div role="dialog" aria-modal="true" aria-label="Set security PIN" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Set security PIN" className="fixed inset-0 z-[90] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div
-            className="w-full max-w-sm bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
@@ -284,15 +288,17 @@ export const SettingsStaffModals: React.FC<SettingsStaffModalsProps> = ({
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* ========================================================================= */}
       {/* IN-APP MODAL: CONFIRM DELETE STAFF                                        */}
       {/* ========================================================================= */}
       {deletingStaff && (
-        <div role="dialog" aria-modal="true" aria-label="Remove staff member" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Remove staff member" className="fixed inset-0 z-[100] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div
-            className="w-full max-w-sm bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3">
@@ -325,6 +331,7 @@ export const SettingsStaffModals: React.FC<SettingsStaffModalsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </>
   );

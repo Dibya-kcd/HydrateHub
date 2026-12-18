@@ -6,6 +6,7 @@ import { money } from '../../../utils/billing';
 import { round2 } from '../../../utils/supplierLedger';
 import { notify } from '../../../utils/toast';
 import { SettingsPhoneToast } from './SettingsPhoneToast';
+import { BodyPortal } from '../../ui';
 import type { SettingsSection } from './settingsTypes';
 
 interface SupplierDueRow {
@@ -378,6 +379,7 @@ export const SettingsOpeningMobile: React.FC<{
   });
 
   return (
+    <BodyPortal>
     <div id="view-settings" className="rt-flow-phone">
       <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
         <div className="hh-sales-top__row">
@@ -524,5 +526,6 @@ export const SettingsOpeningMobile: React.FC<{
         </button>
       </div>
     </div>
+    </BodyPortal>
   );
 };

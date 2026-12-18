@@ -3,6 +3,7 @@ import { X, Undo2 } from "lucide-react";
 import type { PaymentMode } from "../../types";
 import { todayISO } from "../../utils/dateLocal";
 import { money } from "../../utils/billing";
+import { BodyPortal } from "../ui/BodyPortal";
 
 interface Props {
   customerName: string;
@@ -43,8 +44,9 @@ export const RecordRefundModal: React.FC<Props> = ({
   };
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 bg-black/60 overflow-y-auto"
+      className="fixed inset-0 z-[85] flex items-start sm:items-center justify-center p-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/60 overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
     >
@@ -124,5 +126,6 @@ export const RecordRefundModal: React.FC<Props> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

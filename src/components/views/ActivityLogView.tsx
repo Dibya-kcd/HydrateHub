@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from "react";
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
   Clock,
   Download,
   ExternalLink,
@@ -22,6 +24,7 @@ import {
   TabId,
 } from "../../types";
 import { todayISO } from "../../utils/dateLocal";
+import { BodyPortal } from "../ui";
 
 const ENTITY_META: Record<
   ActivityEntityType,
@@ -105,6 +108,7 @@ export const ActivityLogView: React.FC = () => {
     flushActivityLogs,
     pullActivityLogs,
     openCanonicalAction,
+    goBack,
     supabaseStatus,
   } = useLedger();
 
@@ -236,16 +240,49 @@ export const ActivityLogView: React.FC = () => {
 
   return (
     <div id="view-activity-log" className="hh-view mw-workspace w-full space-y-4 pb-24">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
-            <History className="w-6 h-6 text-[var(--primary)] shrink-0" aria-hidden="true" />
+      {/* Phone Header (matches other workspace screens with Back button) */}
+      <div className="hh-sales-top hh-sales-top--flush md:hidden">
+        <div className="hh-sales-top__row">
+          <button type="button" className="hh-inv-backbtn" onClick={goBack} aria-label="Back">
+            <ChevronLeft size={20} strokeWidth={2.4} aria-hidden="true" />
             <span>Global Activity Log</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Immutable audit trail of every edit, deletion, cancellation, and stock change with reasons
-          </p>
+          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleSyncLogs}
+              disabled={isSyncing}
+              className="hh-sales-top__pill cursor-pointer disabled:opacity-50"
+              aria-label="Sync Logs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
+              <span>{isSyncing ? "Syncing" : "Sync"}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tablet / Desktop Header + Mobile Export Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="hidden md:flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={goBack}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer shrink-0"
+            aria-label="Go back"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Back</span>
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
+              <History className="w-6 h-6 text-[var(--primary)] shrink-0" aria-hidden="true" />
+              <span>Global Activity Log</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Immutable audit trail of every edit, deletion, cancellation, and stock change with reasons
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -253,7 +290,7 @@ export const ActivityLogView: React.FC = () => {
             type="button"
             onClick={handleSyncLogs}
             disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            className="hidden md:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
             <span>{isSyncing ? "Syncing..." : "Sync Logs"}</span>
@@ -583,16 +620,17 @@ export const ActivityLogView: React.FC = () => {
 
       {/* Diff Inspector Modal */}
       {inspectingEntry && (
+        <BodyPortal>
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Activity event inspector"
-          className="fixed inset-0 z-[1000] bg-black/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-[85] bg-black/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top)]"
           onClick={() => setInspectingEntry(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[88vh] flex flex-col"
+            className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[88dvh] flex flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0"
           >
             <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3 bg-slate-50">
               <div className="min-w-0">
@@ -707,6 +745,7 @@ export const ActivityLogView: React.FC = () => {
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

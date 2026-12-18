@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { ArrowLeft, CheckCircle2, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { ActionBar, AddProductsSheet, DiscardSheet, ReviewSheet } from './trips/LoadSheetParts';
 import { FlowBadge, FlowHeader } from '../common/FlowKit';
-import { ConfirmModal } from '../ui';
+import { BodyPortal, ConfirmModal } from '../ui';
 import { Bill, Product, Trip, TripStatus, Warehouse, Salesman } from '../../types';
 import { rebalanceWarehouseLoads, tripPrimaryWarehouseId } from '../../utils/tripLoads';
 import { billBelongsToTrip, attachableBillsForTrip } from '../../utils/billing';
@@ -674,7 +674,8 @@ export const TripEditScreen: React.FC<TripEditScreenProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--flow-canvas)] animate-in fade-in duration-150" id="trip-edit-screen">
+    <BodyPortal>
+    <div className="fixed inset-0 z-[75] flex flex-col bg-[var(--flow-canvas)] animate-in fade-in duration-150 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" id="trip-edit-screen">
       <FlowHeader
         title={readOnly ? 'Load sheet' : 'Edit load sheet'}
         subtitle={`Trip #${trip.id} · ${vehicle || trip.vehicle}`}
@@ -758,5 +759,6 @@ export const TripEditScreen: React.FC<TripEditScreenProps> = ({
 
       {sharedModals}
     </div>
+    </BodyPortal>
   );
 };

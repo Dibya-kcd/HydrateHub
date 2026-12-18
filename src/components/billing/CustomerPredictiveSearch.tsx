@@ -16,6 +16,7 @@ import {
 import { Customer, ExistingCustomer } from '../../types';
 import { normCustName } from '../../context/ledgerHelpers';
 import { rawLast10Phone as last10 } from '../../utils/customerDedupe';
+import { BodyPortal } from '../ui/BodyPortal';
 
 export interface RichCustomerOption {
   id: string;
@@ -528,7 +529,7 @@ export const CustomerPredictiveSearch: React.FC<CustomerPredictiveSearchProps> =
         <div
           ref={listRef}
           role="listbox"
-          className="hidden sm:block absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 overflow-hidden divide-y divide-slate-100 animate-in fade-in-50 zoom-in-98 duration-150 max-h-80 overflow-y-auto"
+          className="hidden sm:block absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-[65] overflow-hidden divide-y divide-slate-100 animate-in fade-in-50 zoom-in-98 duration-150 max-h-80 overflow-y-auto"
         >
           {/* Quick Action Strip (Spot Sale & New Customer shortcuts) */}
           <div className="bg-slate-50/80 p-2 flex items-center gap-2 text-xs font-semibold border-b border-slate-100">
@@ -674,10 +675,11 @@ export const CustomerPredictiveSearch: React.FC<CustomerPredictiveSearchProps> =
       {/* 5. MOBILE FULL-SCREEN RESPONSIVE SEARCH SHEET (Touch-friendly & fast) */}
       {/* ===================================================================== */}
       {isMobileModalOpen && (
+        <BodyPortal>
         <div
           role="dialog"
           aria-modal="true"
-          className="sm:hidden fixed inset-0 z-50 bg-white flex flex-col animate-in fade-in slide-in-from-bottom-2 duration-150"
+          className="sm:hidden fixed inset-0 z-[85] bg-white flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] animate-in fade-in slide-in-from-bottom-2 duration-150"
         >
           {/* Mobile Top Header: Back/Cancel + Search Input + Clear */}
           <div className="p-3 border-b border-slate-200 bg-slate-50 flex items-center gap-2 shrink-0">
@@ -850,6 +852,7 @@ export const CustomerPredictiveSearch: React.FC<CustomerPredictiveSearchProps> =
             )}
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

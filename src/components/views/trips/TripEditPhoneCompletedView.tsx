@@ -5,6 +5,7 @@ import { compareProductsInSequence } from '../../../utils/sizeColor';
 import { PackIcon } from '../../common/PackIcon';
 import { OdiaName } from '../../common/OdiaName';
 import { LoadLineCard, fieldBox, fieldLabel } from './LoadSheetParts';
+import { BodyPortal } from '../../ui';
 
 interface TripEditPhoneCompletedViewProps {
   trip: Trip;
@@ -107,6 +108,7 @@ export const TripEditPhoneCompletedView: React.FC<TripEditPhoneCompletedViewProp
   );
 
   return (
+    <BodyPortal>
     <div className="rt-flow-phone" id="trip-edit-screen">
       <div className="hh-sales-top">
         <div className="hh-sales-top__row">
@@ -395,5 +397,6 @@ export const TripEditPhoneCompletedView: React.FC<TripEditPhoneCompletedViewProp
 
       {sharedModals}
     </div>
+    </BodyPortal>
   );
 };

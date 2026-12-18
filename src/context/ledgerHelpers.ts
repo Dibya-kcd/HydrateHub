@@ -5,7 +5,7 @@
  */
 import { stockCrateCost, type CostBasis } from "../tax/purchaseCost";
 import { DEFAULT_BILLING_SETTINGS, DEFAULT_ORG_PROFILE, INIT_WAREHOUSES } from "../constants/initialData";
-import { isStaticDeployment, loadCachedBillingSettings, loadCachedOrders, loadCachedGrns, reportSyncFailure, reportSyncSuccess, sendWrite } from "../utils/storage";
+import { isStaticDeployment, loadCachedBillingSettings, loadCachedOrders, loadCachedGrns, loadCachedStockTransfers, reportSyncFailure, reportSyncSuccess, sendWrite } from "../utils/storage";
 import { mergeBillListsWithConflictResolution } from "../utils/billMerge";
 import { Audit, Bill, BillingSettings, CartState, Customer, ExistingCustomer, FontSize, GRN, GrnLineItem, GrnChange, GstMode, InventoryBatch, OrganizationProfile, PaymentRecord, PaymentAuditEntry, Product, Promotion, StickyTotalPosition, StockTransfer, Trip, Warehouse } from "../types";
 import { generateAutoSku, generateBatchNumber, normalizeTo8DigitHsn, gstRateFromHsn, inferUnitsPerCase, productTaxFields, resolveItemCrateCost, resolveItemLandedCrateCost } from "../utils/billing";
@@ -386,7 +386,14 @@ export function splitSameNameShops(existing: ExistingCustomer[], masters: Custom
   const split = new Set<string>();
   byName.forEach((list, k) => {
     const phones = new Set(list.map((c) => last10PhoneDigits(c.phone)).filter((d) => d.length === 10));
-    if (phones.size > 1) split.add(k);
+    if (phones.size > 1) {
+      const existingForKey = existing.filter((e) => normCustName(e.name) === k);
+      const existingIds = new Set(existingForKey.map((e) => e.id).filter(Boolean));
+      const alreadySplit =
+        existingForKey.length >= phones.size &&
+        list.every((c) => !c.id || existingIds.has(c.id));
+      if (!alreadySplit) split.add(k);
+    }
   });
   if (split.size === 0) return existing;
   const out: ExistingCustomer[] = [];
@@ -1482,17 +1489,24 @@ export function loadInitialState(): PersistedState {
         Array.from(billMap.values()).sort((a, b) => b.id - a.id),
       );
 
+      const transferMap = new Map<string, StockTransfer>();
+      (Array.isArray(parsed.stockTransfers) ? parsed.stockTransfers : []).forEach((t) => {
+        if (t?.id) transferMap.set(String(t.id), t);
+      });
+      loadCachedStockTransfers().forEach((t) => {
+        if (t?.id) transferMap.set(String(t.id), t);
+      });
+      const loadedTransfers = Array.from(transferMap.values());
+
       return {
         grns: loadedGrns,
         products: loadedProducts,
         warehouses: loadedWarehouses,
         inventoryBatches: replayStockTransfers(
           derivedBatches,
-          Array.isArray(parsed.stockTransfers) ? parsed.stockTransfers : [],
+          loadedTransfers,
         ),
-        stockTransfers: Array.isArray(parsed.stockTransfers)
-          ? parsed.stockTransfers
-          : [],
+        stockTransfers: loadedTransfers,
         promotions: initialPromos,
         bills: loadedBills,
         trips: Array.isArray(parsed.trips) ? parsed.trips : [],

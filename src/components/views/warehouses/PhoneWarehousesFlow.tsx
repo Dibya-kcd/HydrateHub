@@ -11,6 +11,7 @@ import {
 import type { InventoryBatch, PaletteTokens, Product, StockTransfer, Warehouse } from '../../../types';
 import { PackIcon } from '../../common/PackIcon';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
+import { BodyPortal } from '../../ui';
 import { formatExpShort, getBatchExpiryStatus, type BatchFormState, type WarehouseFormState } from './warehouseUtils';
 
 export interface PhoneWarehousesFlowProps {
@@ -84,6 +85,7 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
 }) => {
   if (showWarehouseModal) {
     return (
+      <BodyPortal>
       <div className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -225,11 +227,13 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
           </div>
         </form>
       </div>
+      </BodyPortal>
     );
   }
 
   if (mobileWhView === 'movements') {
     return (
+      <BodyPortal>
       <div className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -292,6 +296,7 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
           </p>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -322,6 +327,7 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
       }
 
       return (
+        <BodyPortal>
         <div className="rt-flow-phone">
           <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
             <div className="hh-sales-top__row">
@@ -451,6 +457,7 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
           </div>
 
           {mobileBatchSheet && (
+            <BodyPortal>
             <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" onClick={() => setMobileBatchSheet(null)}>
               <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
                 <div className="hh-grab" aria-hidden="true" />
@@ -499,14 +506,17 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
                 </div>
               </div>
             </div>
+            </BodyPortal>
           )}
         </div>
+        </BodyPortal>
       );
     }
   }
 
   // Mobile Godowns List view
   return (
+    <BodyPortal>
     <div className="rt-flow-phone">
       <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
         <div className="hh-sales-top__row">
@@ -607,5 +617,6 @@ export const PhoneWarehousesFlow: React.FC<PhoneWarehousesFlowProps> = ({
         </button>
       </div>
     </div>
+    </BodyPortal>
   );
 };

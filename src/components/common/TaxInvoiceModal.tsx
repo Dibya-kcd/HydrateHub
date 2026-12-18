@@ -28,6 +28,7 @@ import { openExternalUrl } from '../../utils/openExternalUrl';
 import { TaxInvoicePhoneView } from './invoice/TaxInvoicePhoneView';
 import { TaxInvoiceItemsSection } from './invoice/TaxInvoiceItemsSection';
 import { TaxInvoiceShareModal } from './invoice/TaxInvoiceShareModal';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface TaxInvoiceModalProps {
   bill: Bill;
@@ -202,17 +203,18 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
   }
 
   return (
+    <BodyPortal>
     <div data-esc-close
       role="dialog"
       aria-modal="true"
       aria-label={`${isGst ? 'Tax Invoice' : 'Retail Bill'} ${invoiceNo}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static"
+      className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-6 pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain print:p-0 print:bg-white print:static"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-white text-slate-900 border-2 w-full max-w-4xl shadow-2xl flex flex-col my-auto max-h-[94vh] print:max-h-none print:shadow-none print:border-0 print:w-full rounded-2xl overflow-hidden"
+        className="bg-white text-slate-900 border-2 w-full max-w-4xl shadow-2xl flex flex-col my-auto max-h-[94dvh] print:max-h-none print:shadow-none print:border-0 print:w-full rounded-2xl overflow-hidden"
         style={{ borderColor: palette.line }}
       >
         {/* =====================================================================
@@ -685,5 +687,6 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
         />
       )}
     </div>
+    </BodyPortal>
   );
 };

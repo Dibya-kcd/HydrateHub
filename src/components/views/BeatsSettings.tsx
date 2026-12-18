@@ -5,6 +5,7 @@ import { useBeats } from '../../hooks/useBeats';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { SUGGESTED_BEAT_NAMES, beatOfCustomer, placesWithoutBeat, suggestBeat } from '../../utils/beats';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { BodyPortal } from '../ui';
 
 /**
  * Settings → Beats (owner only). Create, rename, switch off and delete beats, say which salesmen work each one,
@@ -50,6 +51,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
   if (currentUser?.role !== 'admin') {
     if (isPhone) {
       return (
+        <BodyPortal>
         <div className="rt-flow-phone">
           <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
             <div className="hh-sales-top__row">
@@ -63,6 +65,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
             <div className="hh-inv-card text-sm text-slate-600">Only the owner can change beats.</div>
           </div>
         </div>
+        </BodyPortal>
       );
     }
     return (
@@ -100,6 +103,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
       const otherBeats = beats.filter((x) => x.id !== phoneEditingBeat.id);
       const previewNames = phoneEditingMembers.slice(0, 3).map((c) => c.name).join(', ');
       return (
+        <BodyPortal>
         <div className="rt-flow-phone">
           <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
             <div className="hh-sales-top__row">
@@ -246,6 +250,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
           </div>
 
           {phoneMoveOpen && (
+            <BodyPortal>
             <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-label="Move customers" onClick={() => setPhoneMoveOpen(false)}>
               <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
                 <div className="hh-grab" aria-hidden="true" />
@@ -278,9 +283,11 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 </div>
               </div>
             </div>
+            </BodyPortal>
           )}
 
           {deleting_ && (
+            <BodyPortal>
             <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" onClick={() => setDeleting(null)}>
               <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
                 <div className="hh-grab" aria-hidden="true" />
@@ -318,12 +325,15 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 </div>
               </div>
             </div>
+            </BodyPortal>
           )}
         </div>
+        </BodyPortal>
       );
     }
 
     return (
+      <BodyPortal>
       <div className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
           <div className="hh-sales-top__row">
@@ -485,6 +495,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
         </div>
 
         {phoneAddOpen && (
+          <BodyPortal>
           <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-label="Add beat" onClick={() => setPhoneAddOpen(false)}>
             <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
               <div className="hh-grab" aria-hidden="true" />
@@ -545,8 +556,10 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
               </button>
             </div>
           </div>
+          </BodyPortal>
         )}
       </div>
+      </BodyPortal>
     );
   }
 
@@ -827,7 +840,8 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
       )}
 
       {deleting_ && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
+        <BodyPortal>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]" role="dialog" aria-modal="true">
           <div className="bg-white rounded-2xl p-5 max-w-sm w-full space-y-3">
             <h3 className="font-bold text-neutral-900">Delete "{deleting_.name}"?</h3>
             {deletingMembers.length > 0 ? (
@@ -858,6 +872,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

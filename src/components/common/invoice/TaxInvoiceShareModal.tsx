@@ -15,6 +15,7 @@ import type { InvoicePaper } from '../../../utils/invoicePdfMeta';
 import { buildBillMessage } from '../../../utils/receiptText';
 import { sendBillOnWhatsApp, whatsAppResultMessage } from '../../../utils/whatsappBill';
 import { notify } from '../../../utils/toast';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface TaxInvoiceShareModalProps {
   bill: Bill;
@@ -56,11 +57,12 @@ export const TaxInvoiceShareModal: React.FC<TaxInvoiceShareModalProps> = ({
   onPrint,
 }) => {
   return (
+    <BodyPortal>
     <div
       data-esc-close
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs select-none"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] bg-black/60 backdrop-blur-xs select-none"
       onClick={onClose}
     >
       <div
@@ -236,5 +238,6 @@ export const TaxInvoiceShareModal: React.FC<TaxInvoiceShareModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

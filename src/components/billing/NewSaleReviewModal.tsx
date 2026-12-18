@@ -21,6 +21,7 @@ import { PackIcon } from '../common/PackIcon';
 import { money } from '../../utils/billing';
 import { ProductCardMedia } from './newSaleHelpers';
 import { SaleSource } from './OrderContextBar';
+import { BodyPortal } from '../ui/BodyPortal';
 
 export interface NewSaleReviewModalProps {
   isPhone: boolean;
@@ -570,12 +571,13 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
   }
 
   return (
+    <BodyPortal>
     <div
       data-esc-close
       role="dialog"
       aria-modal="true"
       aria-label="Order Review & Checkout"
-      className="fixed inset-0 z-50 bg-[#F8F9FA] flex flex-col"
+      className="fixed inset-0 z-[75] bg-[#F8F9FA] flex flex-col"
     >
       <header className="bg-[#0A1F44] text-white px-3 py-2.5 flex items-center gap-3 shrink-0 pt-[max(0.625rem,env(safe-area-inset-top))]">
         <button
@@ -1040,5 +1042,6 @@ export const NewSaleReviewModal: React.FC<NewSaleReviewModalProps> = ({
         </button>
       </div>
     </div>
+    </BodyPortal>
   );
 };

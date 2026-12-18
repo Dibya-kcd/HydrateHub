@@ -1,5 +1,7 @@
 import {
+  isServerProxyMode,
   pushBillToSupabase,
+  pushPromotionToSupabase,
   pushTripToSupabase,
 } from "../../../lib/supabase";
 import {
@@ -14,6 +16,8 @@ import type {
   BillItem,
   PaymentMode,
   PaymentRecord,
+  Product,
+  Promotion,
 } from "../../../types";
 import { billTotals } from "../../../utils/billing";
 import { todayISO } from "../../../utils/dateLocal";
@@ -23,12 +27,15 @@ import {
 } from "../../../utils/invoiceCommon";
 import { stampChangedPayments } from "../../../utils/paymentStamp";
 import { billBalance } from "../../../utils/salesReturns";
-import { previewPricing, totalsMatch } from "../../../utils/schemeEngine";
-import { saveOrders } from "../../../utils/storage";
+import {
+  freeSpecsToBillItems,
+  previewPricing,
+  totalsMatch,
+} from "../../../utils/schemeEngine";
+import { saveSchemes } from "../../../utils/storage";
 import { resolveBillWarehouseId } from "../../../utils/tripLoads";
 import { describeBillChanges } from "../../ledgerBillEditHelpers";
 import {
-  STORAGE_KEY,
   cloud,
   cloudFetch,
   emptyCart,
@@ -88,6 +95,154 @@ export function createBillCheckoutActions(
     planBillEditStock,
   } = docHelpers;
 
+  function reconcileItemsWithSchemePreview(
+    rawItems: BillItem[],
+    preview: ReturnType<typeof previewPricing>,
+  ): BillItem[] {
+    const appliedBySchemeId = new Map(
+      preview.applications
+        .filter((a) => a.status === "applied")
+        .map((a) => [Number(a.schemeId), a]),
+    );
+    const previewLineByKey = new Map(
+      preview.lines.map((l) => [String(l.key), l]),
+    );
+    const reconciled = rawItems.flatMap((it): BillItem[] => {
+      if (it.isFree || it.isBundleFreeItem) {
+        const sid = Number(it.bundlePromoId ?? it.schemeId);
+        if (sid && !appliedBySchemeId.has(sid)) return [];
+        return [it];
+      }
+      if (it.schemeSkipped || it.noScheme) {
+        return [it];
+      }
+      const qty = Number(it.qty) || 0;
+      const rate = Number(it.rate) || 0;
+      const gross = qty * rate;
+      if (
+        it.appliedPromo &&
+        (it.appliedPromo.type === "bundle" ||
+          it.appliedPromo.type === "group_buy_n_get_m_free" ||
+          it.appliedPromo.type === "buy_x_get_different_free")
+      ) {
+        if (appliedBySchemeId.has(Number(it.appliedPromo.id))) {
+          return [it];
+        }
+        return [
+          {
+            ...it,
+            freeQty: 0,
+            chargeableQty: qty,
+            discount: 0,
+            discountAmount: 0,
+            amount: gross,
+            appliedPromo: undefined,
+            promoLabel: undefined,
+            schemeId: undefined,
+            schemeName: undefined,
+            schemeVersion: undefined,
+          },
+        ];
+      }
+      const pl = previewLineByKey.get(String(it.key));
+      if (pl && (pl.discountAmount > 0 || pl.freeQtyOnLine > 0)) {
+        const freeQty = pl.freeQtyOnLine || 0;
+        const discount = Math.round(pl.discountAmount * 100) / 100;
+        return [
+          {
+            ...it,
+            freeQty,
+            chargeableQty: Math.max(0, qty - freeQty),
+            discount,
+            discountAmount: discount,
+            amount: Math.max(0, Math.round((gross - discount) * 100) / 100),
+            promoLabel: pl.schemeName || it.promoLabel,
+            schemeId: pl.schemeId,
+            schemeName: pl.schemeName,
+            schemeVersion: pl.schemeVersion,
+            isFree: false,
+          },
+        ];
+      }
+      if (it.appliedPromo || it.schemeId) {
+        return [
+          {
+            ...it,
+            freeQty: 0,
+            chargeableQty: qty,
+            discount: 0,
+            discountAmount: 0,
+            amount: gross,
+            appliedPromo: undefined,
+            promoLabel: undefined,
+            schemeId: undefined,
+            schemeName: undefined,
+            schemeVersion: undefined,
+          },
+        ];
+      }
+      return [it];
+    });
+
+    const regularActive = reconciled.some(
+      (it) => !it.isFree && !it.isBundleFreeItem && !it.schemeSkipped && !it.noScheme,
+    );
+    if (regularActive && preview.freeLines.length > 0) {
+      for (const fl of preview.freeLines) {
+        const alreadyRepresented = reconciled.some(
+          (it) =>
+            ((it.isFree || it.isBundleFreeItem) &&
+              Number(it.bundlePromoId ?? it.schemeId) === Number(fl.schemeId)) ||
+            (!it.isFree &&
+              !it.isBundleFreeItem &&
+              Number(it.appliedPromo?.id ?? it.schemeId) === Number(fl.schemeId) &&
+              (Number(it.freeQty) || 0) > 0),
+        );
+        if (!alreadyRepresented) {
+          reconciled.push(...freeSpecsToBillItems([fl], "Retail"));
+        }
+      }
+    }
+    return reconciled;
+  }
+
+  function clientSchemeValue(items: BillItem[], prodList: Product[]): number {
+    return (items || []).reduce((s, it) => {
+      if (it.isFree || it.isBundleFreeItem) {
+        const explDisc = Number(it.discountAmount ?? it.discount) || 0;
+        if (explDisc > 0) return s + explDisc;
+        const p = prodList.find((x) => Number(x.id) === Number(it.productId));
+        const r = Number(p?.retail ?? it.rate) || 0;
+        return s + (Number(it.freeQty ?? it.qty) || 0) * r;
+      }
+      if (it.schemeId || it.appliedPromo || (Number(it.freeQty) || 0) > 0) {
+        return s + (Number(it.discountAmount ?? it.discount) || 0);
+      }
+      return s;
+    }, 0);
+  }
+
+  function persistSchemeUsage(applications: ReturnType<typeof previewPricing>["applications"]) {
+    const appliedPromoIds = new Set(
+      applications
+        .filter((a) => a.status === "applied")
+        .map((a) => Number(a.schemeId)),
+    );
+    if (appliedPromoIds.size === 0) return;
+    const updatedPromos: Promotion[] = [];
+    const nextPromotions = promotions.map((p) => {
+      if (!appliedPromoIds.has(Number(p.id))) return p;
+      const upd = { ...p, usedCount: (Number(p.usedCount) || 0) + 1 };
+      updatedPromos.push(upd);
+      return upd;
+    });
+    setPromotions(nextPromotions);
+    saveSchemes(nextPromotions as any).catch(() => {});
+    for (const upd of updatedPromos) {
+      cloud("pushPromotionToSupabase", pushPromotionToSupabase(upd));
+    }
+  }
+
   function startEditBill(bill: Bill) {
     if ((bill.returns || []).length > 0) {
       notify(
@@ -99,12 +254,14 @@ export function createBillCheckoutActions(
     setCart({
       retailer: bill.retailer,
       phone: bill.phone,
+      customerId: bill.customerId,
       date: bill.date,
       items: bill.items.map((it) => ({ ...it })),
       warehouseId: bill.warehouseId || "",
       tripId: bill.tripId,
       vehicle: bill.vehicle,
       salesman: bill.salesman,
+      salesmanId: bill.salesmanId,
       additionalDiscount: bill.additionalDiscount || 0,
     });
     setTab("billing");
@@ -168,17 +325,35 @@ export function createBillCheckoutActions(
       warehouses,
     });
 
-    let fefo: { items: BillItem[]; problems: string[] };
-    let cartEditStockChanged = false;
     const originalForEdit =
       editingBillId !== null
         ? allBillsRef.current.find((b) => b.id === editingBillId)
         : undefined;
+
+    const serverPreview =
+      !originalForEdit && billingSettings?.schemesEnabled === true
+        ? previewPricing(effCart.items, promotions, products, {
+            customerName: effCart.retailer,
+            customerPhone: effCart.phone,
+            billDate: effectiveBillDate,
+            schemesEnabled: true,
+            autoApply: billingSettings.autoApplyPromotions !== false,
+          })
+        : null;
+    const schemeCheckedItems = serverPreview
+      ? reconcileItemsWithSchemePreview(effCart.items, serverPreview)
+      : effCart.items;
+
+    let fefo: { items: BillItem[]; problems: string[] };
+    let cartEditStockChanged = false;
     if (originalForEdit) {
+      const editRef = originalForEdit.docNo
+        ? `Bill ${originalForEdit.docNo}`
+        : `Bill #${originalForEdit.id}`;
       const plan = planBillEditStock(
         {
           ...originalForEdit,
-          items: effCart.items,
+          items: schemeCheckedItems,
           date: effectiveBillDate,
           warehouseId: resolvedWarehouseId || "",
           tripId: finalTripId || undefined,
@@ -187,7 +362,7 @@ export function createBillCheckoutActions(
       );
       if (plan.problems.length > 0) {
         notify(
-          "Cannot save these changes:\n" +
+          `Cannot save changes to ${editRef}:\n` +
             plan.problems.map((m) => `• ${m}`).join("\n"),
         );
         return null;
@@ -196,7 +371,7 @@ export function createBillCheckoutActions(
       fefo = { items: plan.items, problems: [] };
     } else {
       const shortfalls = stockShortfalls(
-        effCart.items,
+        schemeCheckedItems,
         editingBillId,
         matchedTrip,
         resolvedWarehouseId,
@@ -216,7 +391,7 @@ export function createBillCheckoutActions(
       }
 
       fefo = allocateBatches(
-        effCart.items,
+        schemeCheckedItems,
         effectiveBillDate,
         resolvedWarehouseId,
         editingBillId,
@@ -272,7 +447,7 @@ export function createBillCheckoutActions(
         ? checkSaleForRegime(orgProfile, {
             date: effectiveBillDate,
             customerGstin: extras?.customerGstin,
-            items: effCart.items,
+            items: schemeCheckedItems,
           })
         : null;
     if (saleCheck && !saleCheck.ok) {
@@ -384,11 +559,13 @@ export function createBillCheckoutActions(
     const resolvedSalesmanId =
       matchedTrip?.salesmanId ||
       (currentUser?.role === "salesman" ? currentUser.id : undefined) ||
-      effCart.salesmanId;
+      effCart.salesmanId ||
+      originalForEdit?.salesmanId;
     const resolvedSalesmanName =
       matchedTrip?.salesman ||
       (currentUser?.role === "salesman" ? currentUser.name : undefined) ||
-      effCart.salesman;
+      effCart.salesman ||
+      originalForEdit?.salesman;
 
     const activePaymentDate =
       paymentDate && paymentDate.trim()
@@ -429,6 +606,16 @@ export function createBillCheckoutActions(
                 salesmanId: resolvedSalesmanId,
                 currentBills: allBillsRef.current,
               }));
+      const sameOriginalRetailer =
+        originalForEdit &&
+        normCustName(originalForEdit.retailer) ===
+          normCustName(effCart.retailer);
+      const resolvedEditCustomerId =
+        pickedCust?.id ??
+        (sameOriginalRetailer
+          ? effCart.customerId ?? originalForEdit?.customerId
+          : undefined) ??
+        resolveMasterCustomerId(effCart.retailer, effCart.phone);
       const updated: Bill = {
         ...totals,
         id: editingBillId,
@@ -436,8 +623,11 @@ export function createBillCheckoutActions(
         docSeries: resolvedEditDocSeries,
         gstExclude: isNonGstSeries,
         splitGroupId: extras?.splitGroupId ?? originalForEdit?.splitGroupId,
+        clientUid: originalForEdit?.clientUid || makeBillClientUid(getDeviceId()),
+        originDeviceId: originalForEdit?.originDeviceId || getDeviceId(),
         retailer: effCart.retailer || "Cash Sale",
         phone: effCart.phone,
+        customerId: resolvedEditCustomerId,
         date: effectiveBillDate,
         items: billItems,
         amountPaid: paid,
@@ -450,6 +640,20 @@ export function createBillCheckoutActions(
         paymentDate: activePaymentDate,
         paymentMode: activePaymentMode,
         paymentNote: activePaymentNote,
+        ...(originalForEdit?.returns ? { returns: originalForEdit.returns } : {}),
+        ...(originalForEdit?.cancelledReturns
+          ? { cancelledReturns: originalForEdit.cancelledReturns }
+          : {}),
+        ...((originalForEdit as any)?.createdAt
+          ? { createdAt: (originalForEdit as any).createdAt }
+          : {}),
+        ...(originalForEdit?.status ? { status: originalForEdit.status } : {}),
+        ...(originalForEdit?.cancelled !== undefined
+          ? { cancelled: originalForEdit.cancelled }
+          : {}),
+        ...(originalForEdit?.cancellation
+          ? { cancellation: originalForEdit.cancellation }
+          : {}),
         supplyType:
           !isNonGstSeries &&
           extras?.supplyType === "B2B" &&
@@ -522,13 +726,6 @@ export function createBillCheckoutActions(
         allBillsRef.current.map((b) => (b.id === editingBillId ? updated : b)),
       );
       allBillsRef.current = nextEditBills;
-      try {
-        saveOrders(nextEditBills as any).catch(() => {});
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        parsed.bills = nextEditBills;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-      } catch {}
       setBills((bs) => bs.map((b) => (b.id === editingBillId ? updated : b)));
       const id = editingBillId;
       setEditingBillId(null);
@@ -569,7 +766,9 @@ export function createBillCheckoutActions(
         );
       }
 
-      cloud("pushBillToSupabase", pushBillToSupabase(updated));
+      if (!isServerProxyMode()) {
+        cloud("pushBillToSupabase", pushBillToSupabase(updated));
+      }
       cloudFetch("/api/bills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -597,6 +796,31 @@ export function createBillCheckoutActions(
           currentBills: allBillsRef.current,
         });
       const deviceId = getDeviceId();
+      const schemeFields: Partial<Bill> = serverPreview
+        ? {
+            schemeDiscountTotal: serverPreview.schemeDiscountTotal,
+            schemesApplied: serverPreview.applications,
+            youSaved: serverPreview.youSaved,
+            schemesEnabledAtSave: true,
+            schemeVersionMap: Object.fromEntries(
+              serverPreview.applications.map((a) => [
+                String(a.schemeId),
+                a.schemeVersion,
+              ]),
+            ),
+          }
+        : {};
+      if (serverPreview) {
+        const clientSchemeDisc = clientSchemeValue(effCart.items, products);
+        if (
+          !totalsMatch(clientSchemeDisc, serverPreview.schemeDiscountTotal, 0.05)
+        ) {
+          notify(
+            `Scheme totals recalculated at save (₹${serverPreview.schemeDiscountTotal.toFixed(2)}).`,
+          );
+        }
+      }
+
       const newBill: Bill = {
         ...totals,
         id: nextId,
@@ -655,55 +879,10 @@ export function createBillCheckoutActions(
                 : extras?.supplyType === "B2B" && Boolean(extras?.customerGstin),
         isRetrospective: extras?.isRetrospective === true,
         ...(saleCheck?.stamp ? { taxStamp: saleCheck.stamp } : {}),
+        ...schemeFields,
       };
 
-      if (billingSettings?.schemesEnabled === true) {
-        const serverPreview = previewPricing(
-          effCart.items,
-          promotions,
-          products,
-          {
-            customerName: effCart.retailer,
-            customerPhone: effCart.phone,
-            billDate: effectiveBillDate,
-            schemesEnabled: true,
-            autoApply: billingSettings.autoApplyPromotions !== false,
-          },
-        );
-        const clientSchemeDisc = (effCart.items || []).reduce(
-          (s, it) => s + (Number(it.discountAmount ?? it.discount) || 0),
-          0,
-        );
-        if (
-          !totalsMatch(clientSchemeDisc, serverPreview.schemeDiscountTotal, 0.05)
-        ) {
-          notify(
-            `Scheme totals recalculated at save (₹${serverPreview.schemeDiscountTotal.toFixed(2)}).`,
-          );
-        }
-        newBill.schemeDiscountTotal = serverPreview.schemeDiscountTotal;
-        newBill.schemesApplied = serverPreview.applications;
-        newBill.youSaved = serverPreview.youSaved;
-        newBill.schemesEnabledAtSave = true;
-        newBill.schemeVersionMap = Object.fromEntries(
-          serverPreview.applications.map((a) => [
-            String(a.schemeId),
-            a.schemeVersion,
-          ]),
-        );
-        for (const app of serverPreview.applications) {
-          if (app.status !== "applied") continue;
-          setPromotions((prev) =>
-            prev.map((p) =>
-              Number(p.id) === Number(app.schemeId)
-                ? { ...p, usedCount: (Number(p.usedCount) || 0) + 1 }
-                : p,
-            ),
-          );
-        }
-      }
-
-      for (const it of effCart.items) {
+      for (const it of schemeCheckedItems) {
         if (
           it.productId &&
           it.customPriceEdited &&
@@ -715,17 +894,10 @@ export function createBillCheckoutActions(
       }
 
       allBillsRef.current = [newBill, ...allBillsRef.current];
-      setBills((bs) => {
-        const next = [newBill, ...bs];
-        try {
-          saveOrders(next as any).catch(() => {});
-          const raw = localStorage.getItem(STORAGE_KEY);
-          const parsed = raw ? JSON.parse(raw) : {};
-          parsed.bills = next;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-        } catch {}
-        return next;
-      });
+      setBills((bs) => [newBill, ...bs]);
+      if (serverPreview) {
+        persistSchemeUsage(serverPreview.applications);
+      }
       setCart(emptyCart());
       setJustFinalizedSplitIds([]);
       setJustFinalizedBillId(nextId);
@@ -766,7 +938,9 @@ export function createBillCheckoutActions(
         );
       }
 
-      cloud("pushBillToSupabase", pushBillToSupabase(newBill));
+      if (!isServerProxyMode()) {
+        cloud("pushBillToSupabase", pushBillToSupabase(newBill));
+      }
       cloudFetch("/api/bills", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -893,8 +1067,25 @@ export function createBillCheckoutActions(
       warehouses,
     });
 
+    const splitPreview =
+      billingSettings?.schemesEnabled === true
+        ? previewPricing(effCart.items, promotions, products, {
+            customerName: effCart.retailer,
+            customerPhone: effCart.phone,
+            billDate: effectiveBillDate,
+            schemesEnabled: true,
+            autoApply: billingSettings.autoApplyPromotions !== false,
+          })
+        : null;
+    const splitItemsForSale = splitPreview
+      ? reconcileItemsWithSchemePreview(effCart.items, splitPreview)
+      : effCart.items;
+    const splitGstItemsForCheck = splitItemsForSale.filter(
+      (it) => !isItemNonGst(it),
+    );
+
     const shortfalls = stockShortfalls(
-      effCart.items,
+      splitItemsForSale,
       null,
       matchedTrip,
       resolvedWarehouseId,
@@ -914,7 +1105,7 @@ export function createBillCheckoutActions(
     }
 
     const fefo = allocateBatches(
-      effCart.items,
+      splitItemsForSale,
       effectiveBillDate,
       resolvedWarehouseId,
       null,
@@ -933,7 +1124,7 @@ export function createBillCheckoutActions(
       ? checkSaleForRegime(orgProfile, {
           date: effectiveBillDate,
           customerGstin: extras?.customerGstin,
-          items: gstCartItems,
+          items: splitGstItemsForCheck,
         })
       : null;
     if (saleCheck && !saleCheck.ok) {
@@ -1114,6 +1305,40 @@ export function createBillCheckoutActions(
     const splitGroupId = `split_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const deviceId = getDeviceId();
 
+    const splitSchemeMeta = (billItemsSlice: BillItem[]): Partial<Bill> => {
+      if (!splitPreview) return {};
+      const applied = splitPreview.applications.filter(
+        (a) => a.status === "applied",
+      );
+      const gstSchemeDisc = clientSchemeValue(gstItems, products);
+      const nonGstSchemeDisc = clientSchemeValue(nonGstItems, products);
+      const schemeDiscSum = gstSchemeDisc + nonGstSchemeDisc;
+      const sliceSchemeDisc =
+        billItemsSlice === gstItems ? gstSchemeDisc : nonGstSchemeDisc;
+      const share = schemeDiscSum > 0 ? sliceSchemeDisc / schemeDiscSum : 0;
+      const ids = new Set(billItemsSlice.map((i) => Number(i.productId)));
+      const apps = applied
+        .map((a) => {
+          const isFreeHere =
+            a.freeProductId !== undefined && ids.has(Number(a.freeProductId));
+          const discountAmount =
+            Math.round((Number(a.discountAmount) || 0) * share * 100) / 100;
+          if (discountAmount <= 0 && !isFreeHere) return null;
+          return { ...a, discountAmount, freeQty: isFreeHere ? a.freeQty : 0 };
+        })
+        .filter(Boolean) as typeof applied;
+      const roundedDisc = Math.round(sliceSchemeDisc * 100) / 100;
+      return {
+        schemeDiscountTotal: roundedDisc,
+        schemesApplied: apps,
+        youSaved: roundedDisc,
+        schemesEnabledAtSave: true,
+        schemeVersionMap: Object.fromEntries(
+          apps.map((a) => [String(a.schemeId), a.schemeVersion]),
+        ),
+      };
+    };
+
     const gstBill: Bill = {
       ...gstTotals,
       id: gstId,
@@ -1166,6 +1391,7 @@ export function createBillCheckoutActions(
               : extras?.supplyType === "B2B" && Boolean(extras?.customerGstin),
       isRetrospective: extras?.isRetrospective === true,
       ...(saleCheck?.stamp ? { taxStamp: saleCheck.stamp } : {}),
+      ...splitSchemeMeta(gstItems),
     };
 
     const nonGstBill: Bill = {
@@ -1197,68 +1423,10 @@ export function createBillCheckoutActions(
       invoiceType: "bill_of_supply",
       isGstInvoice: false,
       isRetrospective: extras?.isRetrospective === true,
+      ...splitSchemeMeta(nonGstItems),
     };
 
-    if (billingSettings?.schemesEnabled === true) {
-      const preview = previewPricing(effCart.items, promotions, products, {
-        customerName: effCart.retailer,
-        customerPhone: effCart.phone,
-        billDate: effectiveBillDate,
-        schemesEnabled: true,
-        autoApply: billingSettings.autoApplyPromotions !== false,
-      });
-      const lineDisc = (items: BillItem[]) =>
-        items.reduce(
-          (sum, it) => sum + (Number(it.discountAmount ?? it.discount) || 0),
-          0,
-        );
-      const gstSchemeDisc = lineDisc(gstItems);
-      const nonGstSchemeDisc = lineDisc(nonGstItems);
-      const schemeDiscSum = gstSchemeDisc + nonGstSchemeDisc;
-      const freeIds = (items: BillItem[]) =>
-        new Set(items.map((i) => Number(i.productId)));
-      const gstIds = freeIds(gstItems);
-      const applied = preview.applications.filter(
-        (a) => a.status === "applied",
-      );
-      const stamp = (
-        bill: Bill,
-        billSchemeDisc: number,
-        ids: Set<number>,
-      ) => {
-        const share = schemeDiscSum > 0 ? billSchemeDisc / schemeDiscSum : 0;
-        const apps = applied
-          .map((a) => {
-            const isFreeHere =
-              a.freeProductId !== undefined && ids.has(Number(a.freeProductId));
-            const discountAmount =
-              Math.round((Number(a.discountAmount) || 0) * share * 100) / 100;
-            if (discountAmount <= 0 && !isFreeHere) return null;
-            return { ...a, discountAmount, freeQty: isFreeHere ? a.freeQty : 0 };
-          })
-          .filter(Boolean) as typeof applied;
-        bill.schemeDiscountTotal = Math.round(billSchemeDisc * 100) / 100;
-        bill.schemesApplied = apps;
-        bill.youSaved = Math.round(billSchemeDisc * 100) / 100;
-        bill.schemesEnabledAtSave = true;
-        bill.schemeVersionMap = Object.fromEntries(
-          apps.map((a) => [String(a.schemeId), a.schemeVersion]),
-        );
-      };
-      stamp(gstBill, gstSchemeDisc, gstIds);
-      stamp(nonGstBill, nonGstSchemeDisc, freeIds(nonGstItems));
-      for (const app of applied) {
-        setPromotions((prev) =>
-          prev.map((p) =>
-            Number(p.id) === Number(app.schemeId)
-              ? { ...p, usedCount: (Number(p.usedCount) || 0) + 1 }
-              : p,
-          ),
-        );
-      }
-    }
-
-    for (const it of effCart.items) {
+    for (const it of splitItemsForSale) {
       if (
         it.productId &&
         it.customPriceEdited &&
@@ -1270,17 +1438,10 @@ export function createBillCheckoutActions(
     }
 
     allBillsRef.current = [nonGstBill, gstBill, ...allBillsRef.current];
-    setBills((bs) => {
-      const next = [nonGstBill, gstBill, ...bs];
-      try {
-        saveOrders(next as any).catch(() => {});
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        parsed.bills = next;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-      } catch {}
-      return next;
-    });
+    setBills((bs) => [nonGstBill, gstBill, ...bs]);
+    if (splitPreview) {
+      persistSchemeUsage(splitPreview.applications);
+    }
     setCart(emptyCart());
     setJustFinalizedBillId(gstId);
     setJustFinalizedSplitIds([gstId, nonGstId]);
@@ -1341,8 +1502,10 @@ export function createBillCheckoutActions(
       );
     }
 
-    cloud("pushBillToSupabase", pushBillToSupabase(gstBill));
-    cloud("pushBillToSupabase", pushBillToSupabase(nonGstBill));
+    if (!isServerProxyMode()) {
+      cloud("pushBillToSupabase", pushBillToSupabase(gstBill));
+      cloud("pushBillToSupabase", pushBillToSupabase(nonGstBill));
+    }
     cloudFetch("/api/bills", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

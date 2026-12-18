@@ -151,6 +151,29 @@ test("validateBillAgainstLedger rejects oversold godown stock and allows within-
   );
   assert.equal(cancelled.ok, true);
 
+  // Editing existing bill #1 with docNo when remaining stock is 0 and warehouseId normalizes from "" -> "wh-main" must pass.
+  const zeroRemState = {
+    ...baseState,
+    bills: [
+      {
+        ...baseState.bills[0],
+        id: 1,
+        docNo: "INV-101",
+        warehouseId: "",
+        items: [{ key: "101", productId: 101, productName: "Spring Water 1L", qty: 10, price: 150 }],
+      },
+    ],
+  };
+  const zeroEditOk = validateBillAgainstLedger(
+    {
+      ...zeroRemState.bills[0],
+      warehouseId: "wh-main",
+      amountPaid: 500,
+    },
+    { ...zeroRemState, existingBill: zeroRemState.bills[0] },
+  );
+  assert.equal(zeroEditOk.ok, true);
+
   // Editing existing bill #1 from qty 4 up to 9 uses total 9 <= 10 available -> OK.
   const editOk = validateBillAgainstLedger(
     {
@@ -247,12 +270,13 @@ test("POST /api/bills and PUT /api/bills enforce stock and credit limit with 409
       Authorization: `Bearer ${token}`,
     };
 
-    // 1. Oversold POST -> 409 INSUFFICIENT_STOCK
+    // 1. Oversold POST -> 409 INSUFFICIENT_STOCK with bill number
     const stockFail = await fetch(`${baseUrl}/api/bills`, {
       method: "POST",
       headers,
       body: JSON.stringify({
         id: 1001,
+        docNo: "INV-1001",
         retailer: "Balaji Mart",
         phone: "9876543210",
         date: "2026-11-22",
@@ -265,6 +289,9 @@ test("POST /api/bills and PUT /api/bills enforce stock and credit limit with 409
     assert.equal(stockFail.status, 409);
     const stockJson = (await stockFail.json()) as any;
     assert.equal(stockJson.code, "INSUFFICIENT_STOCK");
+    assert.equal(stockJson.billId, 1001);
+    assert.equal(stockJson.docNo, "INV-1001");
+    assert.ok(String(stockJson.error).includes("INV-1001"), `Expected INV-1001 in error: ${stockJson.error}`);
     assert.equal((await store.getCollectionData("orders")).length, 0);
 
     // 2. Over-credit POST -> 409 CREDIT_LIMIT_EXCEEDED
@@ -341,6 +368,8 @@ test("POST /api/bills and PUT /api/bills enforce stock and credit limit with 409
     assert.equal(putFail.status, 409);
     const putJson = (await putFail.json()) as any;
     assert.equal(putJson.code, "CREDIT_LIMIT_EXCEEDED");
+    assert.equal(putJson.billId, 1004);
+    assert.ok(String(putJson.error).includes("#1004"), `Expected #1004 in error: ${putJson.error}`);
     assert.equal((await store.getCollectionData("orders")).length, 1);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

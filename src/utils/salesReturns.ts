@@ -11,6 +11,7 @@
  *  - Restocked crates go back into the godown; scrapped crates stay out of stock (write-off).
  */
 import type { Bill, SalesReturn, SalesReturnLine } from '../types';
+import { issuedGstMode, lineTaxDetail } from './billing/taxSettingsAndRules';
 
 export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -185,13 +186,45 @@ export function buildSalesReturn(
     }
   }
 
-  // Price from what the customer was actually charged, blended per product.
+  // Price from what the customer was actually charged, blended per product,
+  // with GST computed per product's own taxability and rate (not blended across mixed slabs).
   const gross = bill.items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
   const factor = gross > 0 ? (Number(bill.total) || 0) / gross : 0;
-  const taxShare = bill.total > 0 ? ((Number(bill.cgst) || 0) + (Number(bill.sgst) || 0)) / bill.total : 0;
+  const actualBillTax = round2((Number(bill.cgst) || 0) + (Number(bill.sgst) || 0));
+  const gstCharged = issuedGstMode(bill) !== 'off' && actualBillTax > 0;
+  const fallbackTaxShare = gstCharged && bill.total > 0 ? actualBillTax / bill.total : 0;
+
   const amountByProduct: Record<number, number> = {};
   const qtyByProduct = soldQtyByProduct(bill);
-  for (const it of bill.items) amountByProduct[it.productId] = (amountByProduct[it.productId] || 0) + (Number(it.amount) || 0);
+  const nominalTaxByProduct: Record<number, number> = {};
+  const hasNonGstByProduct: Record<number, boolean> = {};
+  let nominalBillTax = 0;
+
+  for (const it of bill.items) {
+    amountByProduct[it.productId] = (amountByProduct[it.productId] || 0) + (Number(it.amount) || 0);
+    if (it.taxability === 'non_gst') {
+      hasNonGstByProduct[it.productId] = true;
+    } else if (gstCharged) {
+      const d = lineTaxDetail(it, it.gst, 'inclusive', factor);
+      nominalTaxByProduct[it.productId] = (nominalTaxByProduct[it.productId] || 0) + d.tax;
+      nominalBillTax += d.tax;
+    }
+  }
+
+  const taxScale = nominalBillTax > 0.004 ? actualBillTax / nominalBillTax : 1;
+  const taxShareByProduct: Record<number, number> = {};
+  for (const pidStr of Object.keys(amountByProduct)) {
+    const pid = Number(pidStr);
+    const fullProdCredit = (amountByProduct[pid] || 0) * factor;
+    if (!gstCharged || fullProdCredit <= 0 || hasNonGstByProduct[pid]) {
+      taxShareByProduct[pid] = 0;
+    } else if (nominalBillTax > 0.004) {
+      taxShareByProduct[pid] = ((nominalTaxByProduct[pid] || 0) * taxScale) / fullProdCredit;
+    } else {
+      // Legacy invoice without per-item GST metadata: fall back to bill-level tax share on taxable items.
+      taxShareByProduct[pid] = fallbackTaxShare;
+    }
+  }
 
   const priorCredit = billReturnCredit(bill);
   const remainingAfter: Record<number, number> = { ...returnable };
@@ -233,7 +266,8 @@ export function buildSalesReturn(
     const qty = (Number(l.restockQty) || 0) + (Number(l.scrapQty) || 0);
     const perCrate = qtyByProduct[l.productId] > 0 ? amountByProduct[l.productId] / qtyByProduct[l.productId] : 0;
     const credit = round2(perCrate * qty * factor);
-    const tax = round2(credit * taxShare);
+    const lineTaxShare = taxShareByProduct[l.productId] || 0;
+    const tax = round2(credit * lineTaxShare);
     const restock = Number(l.restockQty) || 0;
     return {
       productId: l.productId,
@@ -258,7 +292,8 @@ export function buildSalesReturn(
     const last = lines[lines.length - 1];
     const delta = round2(target - totalCredit);
     last.credit = round2(last.credit + delta);
-    const tax = round2(last.credit * taxShare);
+    const lastTaxShare = taxShareByProduct[last.productId] || 0;
+    const tax = round2(last.credit * lastTaxShare);
     last.cgst = round2(tax / 2);
     last.sgst = round2(tax - last.cgst);
     totalCredit = target;

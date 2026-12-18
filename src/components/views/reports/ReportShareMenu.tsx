@@ -22,6 +22,7 @@ import {
   type PdfSection,
 } from '../../../utils/reportDownload';
 import { openExternalUrl } from '../../../utils/openExternalUrl';
+import { BodyPortal } from '../../ui';
 
 export interface ReportShareMenuProps {
   reportTitle: string;
@@ -377,17 +378,17 @@ export const ReportShareMenu: React.FC<ReportShareMenuProps> = ({
 
       {/* Mobile: full-width bottom sheet to avoid clipping */}
       {isOpen && isMobile && (
-        <>
+        <BodyPortal>
           <div
-            className="fixed inset-0 bg-black/40 z-[100]"
+            className="fixed inset-0 bg-black/40 z-[90]"
             onClick={() => setIsOpen(false)}
             aria-hidden
           />
-          <div className="fixed bottom-0 left-0 right-0 z-[110] rounded-t-2xl border border-slate-200 bg-white p-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom duration-200 max-h-[82vh] overflow-y-auto">
+          <div className="fixed bottom-0 left-0 right-0 z-[95] rounded-t-2xl border border-slate-200 bg-white p-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl animate-in slide-in-from-bottom duration-200 max-h-[82dvh] overflow-y-auto overscroll-contain">
             <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-2" />
             {menuContent}
           </div>
-        </>
+        </BodyPortal>
       )}
 
       {/* Desktop / tablet: anchored dropdown */}

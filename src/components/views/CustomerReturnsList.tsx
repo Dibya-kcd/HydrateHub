@@ -7,6 +7,7 @@ import type { Bill, CancelledSalesReturn, SalesReturn } from '../../types';
 import { SalesReturnModal } from '../common/SalesReturnModal';
 import { trackedStage } from './ExpiryReturnsTracker';
 import { formatBillNumber, formatBillRef } from '../../utils/invoiceCommon';
+import { BodyPortal } from '../ui/BodyPortal';
 
 /**
  * Every customer return (credit note), newest first: good crates that went back to stock AND
@@ -299,7 +300,8 @@ export const CustomerReturnsList: React.FC = () => {
       )}
 
       {cancelling && (
-        <div role="dialog" aria-modal="true" aria-label="Cancel return" className="fixed inset-0 z-[9998] bg-black/50 flex items-center justify-center p-4">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Cancel return" className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-4 space-y-3 text-sm">
             <h3 className="font-bold text-slate-900">
               Cancel return {cancelling.ret.creditNoteNo} ({formatBillNumber(cancelling.bill, billingSettings)})
@@ -340,6 +342,7 @@ export const CustomerReturnsList: React.FC = () => {
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </section>
   );

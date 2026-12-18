@@ -14,6 +14,7 @@ import { notify } from '../../../utils/toast';
 import { Product, Promotion, PromotionType } from '../../../types';
 import { schemeLabel } from '../../../utils/billing';
 import { PackIcon } from '../../common/PackIcon';
+import { BodyPortal } from '../../ui';
 
 interface PromotionsPhoneViewProps {
   promotions: Promotion[];
@@ -354,6 +355,7 @@ export const PromotionsPhoneView: React.FC<PromotionsPhoneViewProps> = ({
       </div>
 
       {showAddPromo && (
+        <BodyPortal>
         <div className="rt-flow-phone" role="dialog" aria-modal="true" aria-label={editingPromoId ? 'Edit offer' : 'New offer'}>
           <header className="hh-sales-top">
             <div className="hh-sales-top__row">
@@ -850,9 +852,11 @@ export const PromotionsPhoneView: React.FC<PromotionsPhoneViewProps> = ({
             </form>
           )}
         </div>
+        </BodyPortal>
       )}
 
       {promoToDelete && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" role="dialog" aria-modal="true" aria-labelledby="del-promo-phone-title" onClick={() => setPromoToDelete(null)}>
           <div className="rt-bsheet rt-bsheet--white space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -920,6 +924,7 @@ export const PromotionsPhoneView: React.FC<PromotionsPhoneViewProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </div>
   );

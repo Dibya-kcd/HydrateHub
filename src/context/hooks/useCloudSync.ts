@@ -69,6 +69,7 @@ import {
   loadReconciliationTransactions,
   loadSchemes,
   loadStockLedgerEntries,
+  loadStockTransfers,
   loadSupplierCreditNotes,
   loadSupplierSchemeApplications,
   loadSupplierSchemes,
@@ -89,6 +90,7 @@ import {
   saveReconciliationTransactions,
   saveSchemes,
   saveStockLedgerEntries,
+  saveStockTransfers,
   saveSupplierCreditNotes,
   saveSupplierPayments,
   saveSupplierSchemes,
@@ -463,6 +465,7 @@ export function useCloudSync({
         serverBatches,
         serverTrips,
         serverGrns,
+        serverStockTransfers,
       ] = await Promise.all([
         loadOrders().catch(() => []),
         loadWarehouses().catch(() => []),
@@ -472,6 +475,7 @@ export function useCloudSync({
         loadInventoryBatches().catch(() => []),
         loadTrips().catch(() => []),
         loadGrns().catch(() => []),
+        loadStockTransfers().catch(() => []),
       ]);
 
       const dead = await pullTombstonesFromSupabase().catch(() => null);
@@ -703,11 +707,18 @@ export function useCloudSync({
           }
         }
 
-        if (remote.stockTransfers) {
-          const incoming = remote.stockTransfers;
+        const incomingTransfers =
+          Array.isArray(remote.stockTransfers) && remote.stockTransfers.length > 0
+            ? remote.stockTransfers
+            : Array.isArray(serverStockTransfers) && serverStockTransfers.length > 0
+              ? serverStockTransfers
+              : [];
+        if (incomingTransfers.length > 0) {
           setStockTransfers((prev) => {
-            const have = new Set(incoming.map((t) => String(t.id)));
-            return [...incoming, ...prev.filter((t) => !have.has(String(t.id)))];
+            const have = new Set(incomingTransfers.map((t) => String(t.id)));
+            const merged = [...incomingTransfers, ...prev.filter((t) => !have.has(String(t.id)))];
+            saveStockTransfers(merged).catch(() => {});
+            return merged;
           });
         }
         if (Array.isArray(remote.promotions) && remote.promotions.length > 0) {
@@ -1081,6 +1092,14 @@ export function useCloudSync({
             });
             return Array.from(map.values()).sort((a, b) => Number(b.id) - Number(a.id));
           });
+        if (serverStockTransfers && serverStockTransfers.length > 0) {
+          setStockTransfers((prev) => {
+            const have = new Set(serverStockTransfers.map((t) => String(t.id)));
+            const merged = [...serverStockTransfers, ...prev.filter((t) => !have.has(String(t.id)))];
+            saveStockTransfers(merged).catch(() => {});
+            return merged;
+          });
+        }
       }
 
       isInitialMountRef.current = false;
@@ -1516,6 +1535,15 @@ export function useCloudSync({
     saveStockLedgerEntries(stockLedgerEntries).catch(() => {});
   }, [stockLedgerEntries]);
 
+  const isStockTransfersMountedRef = useRef(false);
+  useEffect(() => {
+    if (!isStockTransfersMountedRef.current) {
+      isStockTransfersMountedRef.current = true;
+      return;
+    }
+    saveStockTransfers(stockTransfers).catch(() => {});
+  }, [stockTransfers]);
+
   useEffect(() => {
     if (isServerProxyMode() && !currentUser?.id) return;
     loadInventoryDispositions()
@@ -1624,6 +1652,17 @@ export function useCloudSync({
             const map = new Map(prev.map((e) => [e.id, e]));
             remote.forEach((e) => map.set(e.id, e));
             return Array.from(map.values());
+          });
+        }
+      })
+      .catch(() => {});
+    loadStockTransfers()
+      .then((remote) => {
+        if (Array.isArray(remote) && remote.length > 0) {
+          setStockTransfers((prev) => {
+            const have = new Set(prev.map((t) => String(t.id)));
+            const missing = remote.filter((t) => !have.has(String(t.id)));
+            return missing.length > 0 ? [...prev, ...missing] : prev;
           });
         }
       })

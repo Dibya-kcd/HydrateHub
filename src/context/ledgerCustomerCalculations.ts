@@ -47,128 +47,183 @@ export function computeExistingCustomers(params: {
   const { customers, bills, payments, hiddenCustNames } = params;
   const map = new Map<string, ExistingCustomer>();
 
-  // 1. Initialize from registered Customer master (preferring beat-mapped / real master records over legacy bill ghosts)
-  const masterByKey = new Map<string, Customer>();
+  const customerById = new Map<string, Customer>();
+  const mastersByBaseKey = new Map<string, Customer[]>();
   customers.forEach((c) => {
-    const key = normCustName(c.name);
-    if (!key) return;
-    const existing = map.get(key);
-    const cleanPhone = isDummyPhone(c.phone) ? "" : c.phone;
-    const cleanAltPhone = isDummyPhone(c.altPhone) ? "" : c.altPhone;
-
-    if (!existing) {
-      masterByKey.set(key, c);
-      map.set(key, {
-        id: c.id,
-        name: c.name,
-        phone: cleanPhone,
-        altPhone: cleanAltPhone,
-        address: c.address,
-        city: c.city,
-        gstin: c.gstin,
-        creditLimit: c.creditLimit,
-        openingBalance: c.openingBalance || 0,
-        totalBills: 0,
-        totalBilled: 0,
-        totalPaid: 0,
-        balanceDue: c.openingBalance || 0,
-        lastBillDate: "",
-        lastPaymentDate: "",
-      });
-    } else {
-      const prevMaster = masterByKey.get(key);
-      const prevHasBeat = Boolean((prevMaster?.beatId && prevMaster.beatId.trim()) || (prevMaster?.route && prevMaster.route.trim()));
-      const curHasBeat = Boolean((c.beatId && c.beatId.trim()) || (c.route && c.route.trim()));
-      const prevIsBillGhost = String(prevMaster?.id || "").startsWith("cust_bill_");
-      const curIsBillGhost = String(c.id || "").startsWith("cust_bill_");
-      if ((!prevHasBeat && curHasBeat) || (prevIsBillGhost && !curIsBillGhost && (curHasBeat || !prevHasBeat))) {
-        masterByKey.set(key, c);
-        existing.id = c.id;
-      }
-      if ((!existing.phone || isDummyPhone(existing.phone)) && cleanPhone) {
-        existing.phone = cleanPhone;
-      }
-      if ((!existing.altPhone || isDummyPhone(existing.altPhone)) && cleanAltPhone) {
-        existing.altPhone = cleanAltPhone;
-      }
-      if ((!existing.creditLimit || existing.creditLimit === 0) && c.creditLimit) {
-        existing.creditLimit = c.creditLimit;
-      }
-      if (!existing.address && c.address) existing.address = c.address;
-      if (!existing.city && c.city) existing.city = c.city;
-      if (!existing.gstin && c.gstin) existing.gstin = c.gstin;
-    }
+    if (c.id) customerById.set(c.id, c);
+    const baseKey = normCustName(c.name);
+    if (!baseKey) return;
+    const list = mastersByBaseKey.get(baseKey);
+    if (list) list.push(c);
+    else mastersByBaseKey.set(baseKey, [c]);
   });
 
-  // Map alternate / historical shop names (aliases) to the unified master customer key
-  const aliasToKeyMap = new Map<string, string>();
-  customers.forEach((c) => {
-    const primaryKey = normCustName(c.name);
-    if (!primaryKey) return;
-    (c.aliases || []).forEach((a) => {
-      const aKey = normCustName(a);
-      if (aKey) aliasToKeyMap.set(aKey, primaryKey);
+  const splitNameKeys = new Set<string>();
+  mastersByBaseKey.forEach((list, baseKey) => {
+    const distinctPhones = new Set(
+      list.map((c) => last10Of(c.phone)).filter(Boolean),
+    );
+    if (distinctPhones.size > 1) splitNameKeys.add(baseKey);
+  });
+
+  const primaryMasterByGroup = new Map<string, Customer>();
+  const groupMasters = new Map<string, Customer[]>();
+  const groupBaseName = new Map<string, string>();
+  const customerIdToGroupKey = new Map<string, string>();
+  const aliasToGroupKeys = new Map<string, string[]>();
+
+  // 1. Initialize from registered Customer master (keeping distinct-phone same-name shops separate)
+  mastersByBaseKey.forEach((list, baseKey) => {
+    const isSplit = splitNameKeys.has(baseKey);
+    list.forEach((c) => {
+      const ph = last10Of(c.phone) || last10Of(c.altPhone);
+      const key = isSplit
+        ? ph
+          ? `${baseKey}::${ph}`
+          : `${baseKey}::id:${c.id || ""}`
+        : baseKey;
+
+      if (c.id) customerIdToGroupKey.set(c.id, key);
+      groupBaseName.set(key, baseKey);
+      const gm = groupMasters.get(key);
+      if (gm) gm.push(c);
+      else groupMasters.set(key, [c]);
+
+      (c.aliases || []).forEach((a) => {
+        const aKey = normCustName(a);
+        if (!aKey) return;
+        const arr = aliasToGroupKeys.get(aKey) || [];
+        if (!arr.includes(key)) arr.push(key);
+        aliasToGroupKeys.set(aKey, arr);
+      });
+
+      const existing = map.get(key);
+      const cleanPhone = isDummyPhone(c.phone) ? "" : c.phone;
+      const cleanAltPhone = isDummyPhone(c.altPhone) ? "" : c.altPhone;
+
+      if (!existing) {
+        primaryMasterByGroup.set(key, c);
+        map.set(key, {
+          id: c.id,
+          name: c.name,
+          phone: cleanPhone,
+          altPhone: cleanAltPhone,
+          address: c.address,
+          city: c.city,
+          gstin: c.gstin,
+          creditLimit: c.creditLimit,
+          openingBalance: c.openingBalance || 0,
+          totalBills: 0,
+          totalBilled: 0,
+          totalPaid: 0,
+          balanceDue: c.openingBalance || 0,
+          lastBillDate: "",
+          lastPaymentDate: "",
+        });
+      } else {
+        const prevMaster = primaryMasterByGroup.get(key);
+        const prevHasBeat = Boolean((prevMaster?.beatId && prevMaster.beatId.trim()) || (prevMaster?.route && prevMaster.route.trim()));
+        const curHasBeat = Boolean((c.beatId && c.beatId.trim()) || (c.route && c.route.trim()));
+        const prevIsBillGhost = String(prevMaster?.id || "").startsWith("cust_bill_");
+        const curIsBillGhost = String(c.id || "").startsWith("cust_bill_");
+        if ((!prevHasBeat && curHasBeat) || (prevIsBillGhost && !curIsBillGhost && (curHasBeat || !prevHasBeat))) {
+          primaryMasterByGroup.set(key, c);
+          existing.id = c.id;
+        }
+        if ((!existing.phone || isDummyPhone(existing.phone)) && cleanPhone) {
+          existing.phone = cleanPhone;
+        }
+        if ((!existing.altPhone || isDummyPhone(existing.altPhone)) && cleanAltPhone) {
+          existing.altPhone = cleanAltPhone;
+        }
+        if ((!existing.creditLimit || existing.creditLimit === 0) && c.creditLimit) {
+          existing.creditLimit = c.creditLimit;
+        }
+        if (!existing.address && c.address) existing.address = c.address;
+        if (!existing.city && c.city) existing.city = c.city;
+        if (!existing.gstin && c.gstin) existing.gstin = c.gstin;
+      }
     });
   });
 
-  // 2. Aggregate active non-cancelled bills
-  bills.forEach((b) => {
-    if (b.status === "cancelled" || b.cancelled) return;
+  // 2. Discover bill-only customers that do not belong to any registered master group
+  const activeBills = bills.filter((b) => b.status !== "cancelled" && !b.cancelled);
+  activeBills.forEach((b) => {
+    if (b.customerId && customerIdToGroupKey.has(b.customerId)) return;
+    if (b.customerId && customerById.has(b.customerId)) return;
     const name = b.retailer?.trim();
     if (!name) return;
     const rawKey = normCustName(name);
-    const key = aliasToKeyMap.get(rawKey) || rawKey;
+    if (!rawKey) return;
+    if (aliasToGroupKeys.has(rawKey)) return;
+    if (splitNameKeys.has(rawKey)) {
+      const bPh = last10Of(b.phone);
+      if (!bPh) return;
+      const sameNameGroups = (mastersByBaseKey.get(rawKey) || [])
+        .map((c) => customerIdToGroupKey.get(c.id))
+        .filter((k): k is string => Boolean(k));
+      const phoneMatchesKnown = sameNameGroups.some((gk) => {
+        const gms = groupMasters.get(gk) || [];
+        return gms.some((m) => last10Of(m.phone) === bPh || last10Of(m.altPhone) === bPh);
+      });
+      if (phoneMatchesKnown) return;
+      const splitBillKey = `${rawKey}::${bPh}`;
+      if (!map.has(splitBillKey) && !hiddenCustNames.has(rawKey)) {
+        groupBaseName.set(splitBillKey, rawKey);
+        map.set(splitBillKey, {
+          name,
+          phone: isDummyPhone(b.phone) ? "" : b.phone || "",
+          totalBills: 0,
+          totalBilled: 0,
+          totalPaid: 0,
+          balanceDue: 0,
+          openingBalance: 0,
+          lastBillDate: "",
+          lastPaymentDate: "",
+        });
+      }
+      return;
+    }
+    if (map.has(rawKey)) return;
     // Deleted by the owner: keep the bill, but do not list the customer again.
-    if (hiddenCustNames.has(key) && !map.has(key)) return;
-    let record = map.get(key);
+    if (hiddenCustNames.has(rawKey)) return;
     const cleanBPhone = isDummyPhone(b.phone) ? "" : b.phone || "";
-    if (!record) {
-      record = {
-        name,
-        phone: cleanBPhone,
-        totalBills: 0,
-        totalBilled: 0,
-        totalPaid: 0,
-        balanceDue: 0,
-        openingBalance: 0,
-        lastBillDate: "",
-        lastPaymentDate: "",
-      };
-      map.set(key, record);
-    }
-
-    record.totalBills += 1;
-    const netBilled = billNetTotal(b);
-    record.totalBilled += netBilled;
-
-    if (!record.lastBillDate || b.date > record.lastBillDate) {
-      record.lastBillDate = b.date;
-    }
-    if (cleanBPhone && (!record.phone || isDummyPhone(record.phone))) {
-      record.phone = cleanBPhone;
-    }
+    groupBaseName.set(rawKey, rawKey);
+    map.set(rawKey, {
+      name,
+      phone: cleanBPhone,
+      totalBills: 0,
+      totalBilled: 0,
+      totalPaid: 0,
+      balanceDue: 0,
+      openingBalance: 0,
+      lastBillDate: "",
+      lastPaymentDate: "",
+    });
   });
 
-  // 3. Aggregate payments cleanly without double-counting
+  // 3. Aggregate bills and payments using exact computeCustomerLedger matching rules
   const deletedCustIds = readCustomerTombstones();
   const activeCustIds = new Set(customers.map((c) => c.id));
 
   map.forEach((record, key) => {
-    const matchMasterList = customers.filter(
-      (c) => normCustName(c.name) === key || (record.id && c.id === record.id),
+    const baseNameKey = groupBaseName.get(key) || normCustName(record.name);
+    const matchMasterList = groupMasters.get(key) || [];
+    const matchMaster = primaryMasterByGroup.get(key) || matchMasterList[0];
+    const sameNameCusts = mastersByBaseKey.get(baseNameKey) || [];
+    const isUniqueName = !splitNameKeys.has(baseNameKey);
+    const ownPhones = matchMasterList
+      .flatMap((c) => [last10Of(c.phone), last10Of(c.altPhone)])
+      .filter(Boolean);
+    const keepSeparate = matchMasterList.length > 0 && !isUniqueName && ownPhones.length > 0;
+
+    const matchAliases = Array.from(
+      new Set(
+        matchMasterList
+          .flatMap((c) => (c.aliases || []).map(normCustName))
+          .filter(Boolean),
+      ),
     );
-    const matchMaster = matchMasterList[0];
-    const matchAliases = (matchMaster?.aliases || []).map(normCustName);
-    const matchesKeyOrAlias = (n?: string) => {
-      const kn = normCustName(n);
-      return kn === key || matchAliases.includes(kn);
-    };
-    const distinctPhones = new Set(
-      matchMasterList
-        .map((c) => last10Of(c.phone))
-        .filter(Boolean),
-    );
-    const isUniqueName = distinctPhones.size <= 1;
     const custPhones = [
       record.phone,
       record.altPhone,
@@ -176,24 +231,72 @@ export function computeExistingCustomers(params: {
       ...matchMasterList.map((c) => c.altPhone),
     ].filter((p) => !isDummyPhone(p));
 
-    const custBills = bills.filter((b) => {
-      if (b.status === "cancelled" || b.cancelled) return false;
-      return matchesKeyOrAlias(b.retailer) && customerPhonesMatch(custPhones, b.phone, isUniqueName);
+    const matchingCustIds = new Set<string>();
+    if (record.id) matchingCustIds.add(record.id);
+    for (const c of matchMasterList) {
+      if (c.id) matchingCustIds.add(c.id);
+    }
+    if (!keepSeparate) {
+      for (const c of sameNameCusts) {
+        if (
+          c.id &&
+          (isUniqueName || customerPhonesMatch(custPhones, c.phone, isUniqueName))
+        ) {
+          matchingCustIds.add(c.id);
+        }
+      }
+    }
+
+    const custBills = activeBills.filter((b) => {
+      if (b.customerId && matchingCustIds.has(b.customerId)) return true;
+      if (keepSeparate && b.customerId && customerById.has(b.customerId)) return false;
+      if (b.customerId && customerById.has(b.customerId)) {
+        const otherCust = customerById.get(b.customerId)!;
+        if (
+          normCustName(otherCust.name) !== baseNameKey &&
+          !customerPhonesMatch(custPhones, otherCust.phone, false)
+        ) {
+          return false;
+        }
+      }
+      const bRetailer = normCustName(b.retailer);
+      const nameMatches = bRetailer === baseNameKey || matchAliases.includes(bRetailer);
+      return nameMatches && customerPhonesMatch(custPhones, b.phone, isUniqueName);
+    });
+
+    record.totalBills = custBills.length;
+    record.totalBilled = custBills.reduce((s, b) => s + billNetTotal(b), 0);
+    custBills.forEach((b) => {
+      if (b.date && (!record.lastBillDate || b.date > record.lastBillDate)) {
+        record.lastBillDate = b.date;
+      }
+      const cleanBPhone = isDummyPhone(b.phone) ? "" : b.phone || "";
+      if (cleanBPhone && (!record.phone || isDummyPhone(record.phone))) {
+        record.phone = cleanBPhone;
+      }
     });
 
     const custBillIds = new Set(custBills.map((b) => b.id));
 
     const custPayments = payments.filter((p) => {
+      if (p.billId && custBillIds.has(p.billId)) return true;
       if (isPaymentFromDeletedCustomerId(p, deletedCustIds, activeCustIds, custBillIds)) {
         return false;
       }
-      if (p.billId && custBillIds.has(p.billId)) return true;
+      if (p.customerId && matchingCustIds.has(p.customerId)) return true;
+      if (keepSeparate && p.customerId && customerById.has(p.customerId)) return false;
+      if (p.customerId && customerById.has(p.customerId)) {
+        const otherCust = customerById.get(p.customerId)!;
+        if (
+          normCustName(otherCust.name) !== baseNameKey &&
+          !customerPhonesMatch(custPhones, otherCust.phone, false)
+        ) {
+          return false;
+        }
+      }
       const pCust = normCustName(p.customerName);
-      return (
-        !!pCust &&
-        matchesKeyOrAlias(p.customerName) &&
-        customerPhonesMatch(custPhones, p.customerPhone, isUniqueName)
-      );
+      const nameMatches = !!pCust && (pCust === baseNameKey || matchAliases.includes(pCust));
+      return nameMatches && customerPhonesMatch(custPhones, p.customerPhone, isUniqueName);
     });
 
     const totalRecordedPaid = sumCustomerRecordedPaid(custPayments);
@@ -219,7 +322,7 @@ export function computeExistingCustomers(params: {
   });
 
   return Array.from(map.values()).sort((a, b) =>
-    a.name.localeCompare(b.name),
+    a.name.localeCompare(b.name) || (a.phone || a.id || "").localeCompare(b.phone || b.id || ""),
   );
 }
 

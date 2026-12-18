@@ -4,6 +4,7 @@ import { GrnSchemeType, Product } from '../../../types';
 import { money } from '../../../utils/billing';
 import { PackIcon } from '../../common/PackIcon';
 import { calcInwardRowBreakdown, EditableInwardRow } from '../bulkInwardTypes';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface BulkInwardPhoneSheetsProps {
   rows: EditableInwardRow[];
@@ -109,6 +110,7 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
   return (
     <>
       {hasCasesMismatch && showMismatchDetail && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowMismatchDetail(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -147,9 +149,11 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
             </button>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {hasAmountMismatch && showAmountMismatchDetail && originalInvoiceTotal !== null && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowAmountMismatchDetail(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -178,9 +182,11 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
             </p>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {catalogPickerRowId && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setCatalogPickerRowId(null)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -262,9 +268,11 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
             </button>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {showBulkSchemeModal && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowBulkSchemeModal(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -315,9 +323,11 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {showAutoBatchSheet && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowAutoBatchSheet(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -359,6 +369,7 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {phoneDeleteConfirmId && (() => {
@@ -366,6 +377,7 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
         if (!target) return null;
         const bd = lineBreakdown(target);
         return (
+          <BodyPortal>
           <div className="rt-bsheet-scrim" onClick={() => setPhoneDeleteConfirmId(null)}>
             <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
               <div className="hh-grab" />
@@ -396,6 +408,7 @@ export const BulkInwardPhoneSheets: React.FC<BulkInwardPhoneSheetsProps> = ({
               </div>
             </div>
           </div>
+          </BodyPortal>
         );
       })()}
     </>

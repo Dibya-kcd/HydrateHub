@@ -30,6 +30,7 @@ import { ReportDownloadButtons } from '../../common/ReportDownloadButtons';
 import { ExplainBox, ReportExplainModal, ReportTitleBar, reportCard } from './ReportKit';
 import { HeroCard, MiniStat, PhoneDownloadBar, RowCard, rs } from './mobile/PhoneKit';
 import { MobileReportTopBar } from './mobile/MobileReportContext';
+import { BodyPortal } from '../../ui';
 
 export interface InvestmentAndCashReportProps {
   periodLabel: string;
@@ -1100,16 +1101,17 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
 
       {/* ============================ DRILL-DOWN MODAL ============================ */}
       {drill && (
+        <BodyPortal>
         <div
           data-esc-close
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-4"
+          className="fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-4 pt-[env(safe-area-inset-top)]"
           onClick={() => setDrill(null)}
           role="dialog"
           aria-modal="true"
           aria-label={drillTitle(drill)}
         >
           <div
-            className="w-full md:max-w-2xl bg-white rounded-t-3xl md:rounded-2xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden"
+            className="w-full md:max-w-2xl bg-white rounded-t-3xl md:rounded-2xl shadow-2xl max-h-[88dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] md:pb-0"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
@@ -1559,6 +1561,7 @@ export const InvestmentAndCashReport: React.FC<InvestmentAndCashReportProps> = (
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* ============================ EXPLAIN MODAL ============================ */}

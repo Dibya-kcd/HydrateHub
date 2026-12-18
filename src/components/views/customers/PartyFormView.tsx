@@ -2,7 +2,7 @@ import React from "react";
 import { ChevronDown, ChevronLeft, Edit2, X } from "lucide-react";
 import { BeatRoute } from "../../../constants/beats";
 import { Customer, ExistingCustomer } from "../../../types";
-import { ConfirmModal } from "../../ui";
+import { BodyPortal, ConfirmModal } from "../../ui";
 import { INDIAN_STATES, type SupplierMaster } from "./supplierStore";
 import {
   CRATE_INPUT_CSS,
@@ -74,6 +74,7 @@ export const PartyFormView: React.FC<PartyFormViewProps> = ({
 
   if (isPhone) {
     return (
+      <BodyPortal>
       <div className="rt-flow-phone">
         <div className="hh-sales-top">
           <div className="hh-sales-top__row">
@@ -466,11 +467,13 @@ export const PartyFormView: React.FC<PartyFormViewProps> = ({
           />
         )}
       </div>
+      </BodyPortal>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-[var(--bg)] flex flex-col">
+    <BodyPortal>
+    <div className="fixed inset-0 z-[75] bg-[var(--bg)] flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <div className="sticky top-0 z-10 bg-[var(--bg)] border-b border-black/5 px-4 sm:px-6 py-3 flex items-center justify-between max-w-none lg:max-w-3xl mx-auto w-full">
         <h1 className="text-lg font-bold text-slate-900">
           {isSupplier
@@ -822,5 +825,6 @@ export const PartyFormView: React.FC<PartyFormViewProps> = ({
         />
       )}
     </div>
+    </BodyPortal>
   );
 };

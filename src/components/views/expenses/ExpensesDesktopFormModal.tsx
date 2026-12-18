@@ -6,7 +6,7 @@ import { EXPENSE_CATEGORY_KEYS, EXPENSE_LABELS } from "../../../utils/netProfit"
 import { money } from "../../../utils/billing";
 import { todayISO } from "../../../utils/dateLocal";
 import { PartySearchSelect, type PartyOption } from "../../common/PartySearchSelect";
-import { ConfirmModal } from "../../ui";
+import { BodyPortal, ConfirmModal } from "../../ui";
 import {
   addDaysISO,
   CAT_ICON,
@@ -88,7 +88,8 @@ export const ExpensesDesktopFormModal: React.FC<ExpensesDesktopFormModalProps> =
   <>
     {/* Add / edit sheet */}
     {showForm && (
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label={editingId ? "Edit expense" : "Add expense"}>
+      <BodyPortal>
+      <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center sm:p-4 pt-[env(safe-area-inset-top)]" role="dialog" aria-modal="true" aria-label={editingId ? "Edit expense" : "Add expense"}>
         <button type="button" className="absolute inset-0 bg-slate-900/45 cursor-pointer" aria-label="Close" onClick={closeForm} />
         <div className="relative w-full sm:max-w-lg max-h-[92dvh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
           <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-4 pb-2">
@@ -291,6 +292,7 @@ export const ExpensesDesktopFormModal: React.FC<ExpensesDesktopFormModalProps> =
           </div>
         </div>
       </div>
+      </BodyPortal>
     )}
 
     {/* Delete Confirmation Dialog */}

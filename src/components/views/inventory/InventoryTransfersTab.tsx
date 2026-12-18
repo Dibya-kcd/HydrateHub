@@ -5,6 +5,7 @@ import { todayISO } from '../../../utils/dateLocal';
 import { InfoTip } from '../../common/InfoTip';
 import { PackIcon } from '../../common/PackIcon';
 import { SizeChip } from '../../common/SizeChip';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 export type TransferLine = { key: string; productId: number; qty: number };
 
@@ -420,6 +421,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
         )}
 
         {showTransferPicker && (
+          <BodyPortal>
           <div className="rt-bsheet-scrim" onClick={() => setShowTransferPicker(false)}>
             <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
               <div className="hh-grab" />
@@ -458,6 +460,7 @@ export const InventoryTransfersTab: React.FC<InventoryTransfersTabProps> = ({
               </div>
             </div>
           </div>
+          </BodyPortal>
         )}
       </div>
     );

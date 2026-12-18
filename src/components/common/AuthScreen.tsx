@@ -31,6 +31,7 @@ import { useLandingContent } from '../../constants/landingContent';
 import { useLedger } from '../../context/LedgerContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { speakAssistiveText } from '../../utils/speechRecognition';
+import { BodyPortal } from '../ui';
 
 type ViewMode = 'landing' | 'signin';
 
@@ -296,15 +297,16 @@ export const AuthScreen: React.FC = () => {
   };
 
   const demoOptionsModal = showDemoOptions ? (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-900/45 p-0 sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-900/45 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-options-title"
       onClick={() => setShowDemoOptions(false)}
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xl"
+        className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 mb-4">
@@ -367,6 +369,7 @@ export const AuthScreen: React.FC = () => {
         </div>
       </div>
     </div>
+    </BodyPortal>
   ) : null;
 
   const accessRequestMessage = `Hello, I am ${reqName.trim() || 'a team member'} (+91 ${cleanPhone10(reqPhone)}). Please enable my ${reqRole === 'admin' ? 'Admin' : 'Salesman'} login in ${content.brandName.trim() || orgProfile?.name || 'the app'}.`;
@@ -379,15 +382,16 @@ export const AuthScreen: React.FC = () => {
       : '';
 
   const requestAccessModal = showRequestAccess ? (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-900/45 p-0 sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-slate-900/45 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="request-access-title"
       onClick={() => setShowRequestAccess(false)}
     >
       <div
-        className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xl"
+        className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 mb-4">
@@ -525,6 +529,7 @@ export const AuthScreen: React.FC = () => {
         )}
       </div>
     </div>
+    </BodyPortal>
   ) : null;
 
   const demoOverlay = showDemo ? (

@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { Warehouse } from '../../../types';
 import { money } from '../../../utils/billing';
 import { calcInwardRowBreakdown, EditableInwardRow } from '../bulkInwardTypes';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface BulkInwardPhoneConfirmStepProps {
   rows: EditableInwardRow[];
@@ -66,6 +67,7 @@ export const BulkInwardPhoneConfirmStep: React.FC<BulkInwardPhoneConfirmStepProp
 
   return (
     <>
+      <BodyPortal>
       <div role="dialog" aria-modal="true" aria-label="Confirm purchase" className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top--flow">
           <div>
@@ -164,8 +166,10 @@ export const BulkInwardPhoneConfirmStep: React.FC<BulkInwardPhoneConfirmStepProp
           </button>
         </div>
       </div>
+      </BodyPortal>
 
       {showWarningDialog && hasCasesMismatch && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowWarningDialog(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -193,6 +197,7 @@ export const BulkInwardPhoneConfirmStep: React.FC<BulkInwardPhoneConfirmStepProp
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
     </>
   );

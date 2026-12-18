@@ -11,6 +11,7 @@ import {
   rateToGstLabel,
   ToggleRow,
 } from './productsShared';
+import { BodyPortal } from '../../ui';
 
 interface ProductsDesktopFormProps {
   editingId: number | null;
@@ -40,7 +41,8 @@ export const ProductsDesktopForm: React.FC<ProductsDesktopFormProps> = ({
   handleSave,
 }) => {
   return (
-    <div className="fixed inset-0 z-50 bg-[var(--bg)] flex flex-col">
+    <BodyPortal>
+    <div className="fixed inset-0 z-[75] bg-[var(--bg)] flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <div className="sticky top-0 z-10 bg-[var(--bg)] border-b border-black/5 px-4 sm:px-6 py-3 flex items-center justify-between max-w-none lg:max-w-3xl mx-auto w-full">
         <h1 className="text-lg font-bold text-slate-900">
           {editingId != null ? "Edit product" : "New product"}
@@ -525,5 +527,6 @@ export const ProductsDesktopForm: React.FC<ProductsDesktopFormProps> = ({
         }
       `}</style>
     </div>
+    </BodyPortal>
   );
 };

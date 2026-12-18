@@ -6,6 +6,7 @@ import { InvoiceSuccessCard } from './InvoiceSuccessCard';
 import { SchemeSelectorModal } from './SchemeSelectorModal';
 import { SchemeCustomPriceModal } from '../modals/SchemeCustomPriceModal';
 import { getProductDefaultPrice } from './newSaleHelpers';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface CancelSaleConfirmModalProps {
   open: boolean;
@@ -24,11 +25,12 @@ export const CancelSaleConfirmModal: React.FC<CancelSaleConfirmModalProps> = ({
 }) => {
   if (!open) return null;
   return (
+    <BodyPortal>
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t('salesman.cancelCurrentSale')}
-      className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))]"
     >
       <div className="rt-card w-full max-w-sm space-y-4 shadow-2xl">
         <div className="flex items-center gap-2 text-[var(--due)] font-bold text-base">
@@ -60,6 +62,7 @@ export const CancelSaleConfirmModal: React.FC<CancelSaleConfirmModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };
 

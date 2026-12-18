@@ -22,6 +22,7 @@ import { EditBillCustomerSection } from './editBill/EditBillCustomerSection';
 import { EditBillImpactBanners } from './editBill/EditBillImpactBanners';
 import { EditBillItemsSection } from './editBill/EditBillItemsSection';
 import { EditBillSummarySection } from './editBill/EditBillSummarySection';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface EditBillModalProps {
   bill: Bill | null;
@@ -483,13 +484,13 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
   const confirmImpact = buildEditBillImpactItems(preview);
 
   return (
-    <>
+    <BodyPortal>
     <div role="dialog" aria-modal="true" aria-label="Edit bill"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto"
+      className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-6 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/65 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto overscroll-contain"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-xl shadow-2xl border-2 overflow-hidden bg-white text-stone-900 animate-in zoom-in-95 duration-150 my-auto"
+        className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-xl shadow-2xl border-2 overflow-hidden bg-white text-stone-900 animate-in zoom-in-95 duration-150 my-auto"
         style={{
           borderColor: palette.navy,
           backgroundColor: palette.panel || '#ffffff',
@@ -747,6 +748,6 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({
         onClose={() => setPendingBill(null)}
       />
     )}
-    </>
+    </BodyPortal>
   );
 };

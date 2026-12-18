@@ -7,6 +7,7 @@ import { ConfirmDeleteModal } from '../../common/ConfirmDeleteModal';
 import { ErrorBoundary } from '../../common/ErrorBoundary';
 import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 import { TransferLine } from './InventoryTransfersTab';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 const BulkInwardModal = lazyWithRetry(() =>
   import('../BulkInwardModal').then((m) => ({ default: m.BulkInwardModal })),
@@ -110,6 +111,7 @@ export const InventoryModals: React.FC<InventoryModalsProps> = ({
     <>
       {/* Shared Phone Warehouse Selector Sheet (Stock, Returns & Audit) */}
       {isPhone && showWhSheet && (
+        <BodyPortal>
         <div className="rt-bsheet-scrim" onClick={() => setShowWhSheet(false)}>
           <div className="rt-bsheet" onClick={(e) => e.stopPropagation()}>
             <div className="hh-grab" />
@@ -151,6 +153,7 @@ export const InventoryModals: React.FC<InventoryModalsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Dark Bottom Toast (phone) */}

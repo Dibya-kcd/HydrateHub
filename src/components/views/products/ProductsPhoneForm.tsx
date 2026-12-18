@@ -9,6 +9,7 @@ import {
   ProductFormState,
   rateToGstLabel,
 } from './productsShared';
+import { BodyPortal } from '../../ui';
 
 interface ProductsPhoneFormProps {
   editingId: number | null;
@@ -52,6 +53,7 @@ export const ProductsPhoneForm: React.FC<ProductsPhoneFormProps> = ({
     rateToGstLabel(expectedGst) !== form.gstPct;
 
   return (
+    <BodyPortal>
     <div id="view-products" className="rt-flow-phone">
       <header className="hh-sales-top">
         <div className="hh-sales-top__row">
@@ -686,5 +688,6 @@ export const ProductsPhoneForm: React.FC<ProductsPhoneFormProps> = ({
 
       {phoneDeleteSheet}
     </div>
+    </BodyPortal>
   );
 };

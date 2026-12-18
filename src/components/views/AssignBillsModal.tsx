@@ -18,6 +18,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { useLedger } from '../../context/LedgerContext';
 import { sendBillOnWhatsApp, whatsAppResultMessage } from '../../utils/whatsappBill';
 import { notify } from '../../utils/toast';
+import { BodyPortal } from '../ui';
 
 const fmtBillDayMonth = (d?: string) => {
   if (!d) return '—';
@@ -147,6 +148,7 @@ export const AssignBillsModal: React.FC<AssignBillsModalProps> = ({
     const selectedBillCases = selectedBill ? (selectedBill.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0) : 0;
 
     return (
+      <BodyPortal>
       <div
         className="rt-flow-phone"
         role="dialog"
@@ -377,6 +379,7 @@ export const AssignBillsModal: React.FC<AssignBillsModalProps> = ({
         </div>
 
         {selectedBill && (
+          <BodyPortal>
           <div
             className="rt-bsheet-scrim"
             role="dialog"
@@ -511,20 +514,23 @@ export const AssignBillsModal: React.FC<AssignBillsModalProps> = ({
               </div>
             </div>
           </div>
+          </BodyPortal>
         )}
       </div>
+      </BodyPortal>
     );
   }
 
   return (
+    <BodyPortal>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-[75] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain"
       role="dialog"
       aria-modal="true"
       aria-labelledby="assign-bills-title"
     >
       <div
-        className="relative w-full max-w-3xl max-h-[90vh] flex flex-col border-2 shadow-2xl rounded-sm my-auto overflow-hidden"
+        className="relative w-full max-w-3xl max-h-[90dvh] flex flex-col border-2 shadow-2xl rounded-sm my-auto overflow-hidden"
         style={{ backgroundColor: palette.panel, borderColor: palette.navy }}
       >
         {/* Modal Header */}
@@ -787,5 +793,6 @@ export const AssignBillsModal: React.FC<AssignBillsModalProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

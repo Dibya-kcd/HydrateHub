@@ -11,6 +11,7 @@ import {
   BulkInwardPhoneEditLineSubView,
 } from './phone/BulkInwardPhoneSubViews';
 import { BulkInwardPhoneSheets } from './phone/BulkInwardPhoneSheets';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface BulkInwardPhoneViewProps {
   onClose: () => void;
@@ -306,6 +307,7 @@ export const BulkInwardPhoneView: React.FC<BulkInwardPhoneViewProps> = ({
 
   return (
     <>
+      <BodyPortal>
       <div role="dialog" aria-modal="true" aria-label="Bulk inward" className="rt-flow-phone">
         <div className="hh-sales-top hh-sales-top--flush hh-inv-top--flow">
           <div className="flex items-center justify-between gap-2">
@@ -742,6 +744,7 @@ export const BulkInwardPhoneView: React.FC<BulkInwardPhoneViewProps> = ({
           </div>
         )}
       </div>
+      </BodyPortal>
 
       <BulkInwardPhoneSheets
         rows={rows}

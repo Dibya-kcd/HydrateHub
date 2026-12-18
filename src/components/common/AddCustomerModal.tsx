@@ -19,6 +19,7 @@ import { useLedger } from '../../context/LedgerContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useBeats } from '../../hooks/useBeats';
 import { SUGGESTED_BEAT_NAMES } from '../../utils/beats';
+import { BodyPortal } from '../ui/BodyPortal';
 import {
   isSpeechRecognitionSupported,
   startSpeechRecognition,
@@ -269,12 +270,13 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
   };
 
   return (
+    <BodyPortal>
     <div data-esc-close role="dialog" aria-modal="true" aria-label="Add customer"
-      className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/75 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[92dvh] max-h-[92svh] flex flex-col rounded-2xl shadow-2xl border-2 bg-white text-slate-900 overflow-hidden"
+        className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl shadow-2xl border-2 bg-white text-slate-900 overflow-hidden"
         style={{ borderColor: palette?.line || '#0f172a' }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -583,5 +585,6 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
         </form>
       </div>
     </div>
+    </BodyPortal>
   );
 };

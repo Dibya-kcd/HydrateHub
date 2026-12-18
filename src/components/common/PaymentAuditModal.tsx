@@ -5,6 +5,7 @@ import type { PaymentAuditEntry } from "../../types";
 import { money } from "../../utils/billing";
 import { formatBillRef } from "../../utils/invoiceCommon";
 import { useLedger } from "../../context/LedgerContext";
+import { BodyPortal } from "../ui/BodyPortal";
 
 const LABEL: Record<PaymentAuditEntry["action"], string> = {
   record: "Recorded",
@@ -46,7 +47,8 @@ export const PaymentAuditModal: React.FC<{
   }, [entries, q, bills, billingSettings]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 overflow-y-auto" role="dialog" aria-modal="true">
+    <BodyPortal>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-black/60 overflow-y-auto overscroll-contain" role="dialog" aria-modal="true">
       <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden my-auto">
         <div className="px-5 py-4 flex items-center justify-between bg-[var(--primary)] text-white">
           <div className="flex items-center gap-2">
@@ -108,5 +110,6 @@ export const PaymentAuditModal: React.FC<{
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

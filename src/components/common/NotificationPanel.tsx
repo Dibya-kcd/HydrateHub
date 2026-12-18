@@ -16,6 +16,7 @@ import { useLedger } from '../../context/LedgerContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useNeedsAttention } from '../../hooks/useNeedsAttention';
 import { TabId } from '../../types';
+import { BodyPortal } from '../ui/BodyPortal';
 
 interface NotificationPanelProps {
   isOpen: boolean;
@@ -81,10 +82,11 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ isOpen, on
   };
 
   return (
-    <div data-esc-close role="dialog" aria-modal="true" aria-label="Notifications"
-      className="fixed inset-0 z-50 flex items-start justify-end p-2 sm:p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
-      onClick={onClose}
-    >
+    <BodyPortal>
+      <div data-esc-close role="dialog" aria-modal="true" aria-label="Notifications"
+        className="fixed inset-0 z-[85] flex items-start justify-end p-2 sm:p-4 pt-[max(0.5rem,env(safe-area-inset-top,0px))] bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
+        onClick={onClose}
+      >
       <div
         className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] mt-12 sm:mt-14 mr-0 sm:mr-2"
         onClick={(e) => e.stopPropagation()}
@@ -190,6 +192,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({ isOpen, on
           </button>
         </div>
       </div>
-    </div>
+      </div>
+    </BodyPortal>
   );
 };

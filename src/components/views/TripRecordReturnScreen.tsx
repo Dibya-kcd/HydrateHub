@@ -29,6 +29,7 @@ import {
 } from './trips/tripReturnDraft';
 import { TripRecordReturnPhoneView } from './trips/TripRecordReturnPhoneView';
 import { TripReturnDesktopStep1, TripReturnDesktopStep2 } from './trips/TripRecordReturnDesktopSteps';
+import { BodyPortal } from '../ui';
 
 interface TripRecordReturnScreenProps {
   trip: Trip;
@@ -325,7 +326,8 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--flow-canvas)]" id="trip-return-screen">
+    <BodyPortal>
+    <div className="fixed inset-0 z-[75] flex flex-col bg-[var(--flow-canvas)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]" id="trip-return-screen">
       <FlowHeader
         title={`Close Trip — #TRP-${trip.id}`}
         subtitle={`${[trip.vehicle, salesman, trip.date].filter(Boolean).join(' • ')}${trip.driver ? ` • Driver ${trip.driver}` : ''}`}
@@ -431,5 +433,6 @@ export const TripRecordReturnScreen: React.FC<TripRecordReturnScreenProps> = ({
         )}
       </FlowFooter>
     </div>
+    </BodyPortal>
   );
 };

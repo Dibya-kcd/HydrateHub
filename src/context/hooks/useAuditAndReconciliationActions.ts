@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useRef } from "react";
 import {
   deleteAuditFromSupabase,
   deleteAuditSessionFromSupabase,
@@ -26,7 +26,6 @@ import {
   reportSyncSuccess,
   saveAuditSessions,
   saveReconciliationTransactions,
-  saveStockLedgerEntries,
 } from "../../utils/storage";
 import {
   calcApproveReconciliationPlan,
@@ -90,6 +89,11 @@ export function useAuditAndReconciliationActions({
   setSupabaseStatus,
   logDeletion,
 }: UseAuditAndReconciliationActionsParams) {
+  const auditSessionsRef = useRef(auditSessions);
+  auditSessionsRef.current = auditSessions;
+  const reconciliationTransactionsRef = useRef(reconciliationTransactions);
+  reconciliationTransactionsRef.current = reconciliationTransactions;
+
   function syncAuditSession(session: AuditSession) {
     pushAuditSessionToSupabase(session)
       .then((res) => {
@@ -125,17 +129,17 @@ export function useAuditAndReconciliationActions({
       defaultWarehouse,
       bookStock,
     });
-    setAuditSessions((prev) => {
-      const next = [session, ...prev];
-      saveAuditSessions(next).catch(() => {});
-      return next;
-    });
+    const next = [session, ...auditSessionsRef.current];
+    auditSessionsRef.current = next;
+    setAuditSessions(next);
+    saveAuditSessions(next).catch(() => {});
     syncAuditSession(session);
     return session;
   }
 
   function deleteAuditSession(id: string) {
-    const remaining = auditSessions.filter((s) => s.id !== id);
+    const remaining = auditSessionsRef.current.filter((s) => s.id !== id);
+    auditSessionsRef.current = remaining;
     setAuditSessions(remaining);
     cloud("deleteAuditSessionFromSupabase", deleteAuditSessionFromSupabase(id));
     saveAuditSessions(remaining).catch(() => {});
@@ -151,18 +155,18 @@ export function useAuditAndReconciliationActions({
       referenceNote?: string;
     },
   ) {
-    const existing = auditSessions.find((s) => s.id === id);
+    const cur = auditSessionsRef.current;
+    const existing = cur.find((s) => s.id === id);
     if (!existing) return;
     const updated = calcUpdatedAuditSession({
       existing,
       updates,
       userName: currentUser?.name || "Admin",
     });
-    setAuditSessions((prev) => {
-      const next = prev.map((s) => (s.id === id ? updated : s));
-      saveAuditSessions(next).catch(() => {});
-      return next;
-    });
+    const next = cur.map((s) => (s.id === id ? updated : s));
+    auditSessionsRef.current = next;
+    setAuditSessions(next);
+    saveAuditSessions(next).catch(() => {});
     syncAuditSession(updated);
   }
 
@@ -171,7 +175,8 @@ export function useAuditAndReconciliationActions({
     counts: { productId: number; physicalStock: number }[],
     removeProductIds: number[] = [],
   ) {
-    const session = auditSessions.find((s) => s.id === sessionId);
+    const cur = auditSessionsRef.current;
+    const session = cur.find((s) => s.id === sessionId);
     if (!session) return { updated: 0, added: 0, removed: 0, locked: 0 };
     const { result, updatedSession } = calcSaveAuditSessionCountsPlan({
       session,
@@ -182,11 +187,10 @@ export function useAuditAndReconciliationActions({
       userName: currentUser?.name || "Admin",
     });
     if (!updatedSession) return result;
-    setAuditSessions((prev) => {
-      const next = prev.map((s) => (s.id === sessionId ? updatedSession : s));
-      saveAuditSessions(next).catch(() => {});
-      return next;
-    });
+    const next = cur.map((s) => (s.id === sessionId ? updatedSession : s));
+    auditSessionsRef.current = next;
+    setAuditSessions(next);
+    saveAuditSessions(next).catch(() => {});
     syncAuditSession(updatedSession);
     return result;
   }
@@ -196,23 +200,23 @@ export function useAuditAndReconciliationActions({
     varianceEntryId: string,
     updates: Partial<VarianceEntry>,
   ) {
-    setAuditSessions((prev) => {
-      const next = prev.map((s) =>
-        s.id !== sessionId
-          ? s
-          : {
-              ...s,
-              updatedAt: new Date().toISOString(),
-              entries: s.entries.map((e) =>
-                e.id === varianceEntryId ? { ...e, ...updates } : e,
-              ),
-            },
-      );
-      const updatedSession = next.find((s) => s.id === sessionId);
-      if (updatedSession) syncAuditSession(updatedSession);
-      saveAuditSessions(next).catch(() => {});
-      return next;
+    const cur = auditSessionsRef.current;
+    let updatedSession: AuditSession | undefined;
+    const next = cur.map((s) => {
+      if (s.id !== sessionId) return s;
+      updatedSession = {
+        ...s,
+        updatedAt: new Date().toISOString(),
+        entries: s.entries.map((e) =>
+          e.id === varianceEntryId ? { ...e, ...updates } : e,
+        ),
+      };
+      return updatedSession;
     });
+    auditSessionsRef.current = next;
+    setAuditSessions(next);
+    saveAuditSessions(next).catch(() => {});
+    if (updatedSession) syncAuditSession(updatedSession);
   }
 
   function confirmSwap(
@@ -225,7 +229,7 @@ export function useAuditAndReconciliationActions({
       notes?: string;
     },
   ) {
-    const session = auditSessions.find((s) => s.id === sessionId);
+    const session = auditSessionsRef.current.find((s) => s.id === sessionId);
     const entry = session?.entries.find((e) => e.id === varianceEntryId);
     if (!session || !entry) return;
     const candidate = products.find((p) => p.id === params.candidateProductId);
@@ -248,11 +252,10 @@ export function useAuditAndReconciliationActions({
       identifiedBy: currentUser?.name || "Admin",
       createdAt: new Date().toISOString(),
     };
-    setReconciliationTransactions((prev) => {
-      const next = [txn, ...prev];
-      saveReconciliationTransactions(next).catch(() => {});
-      return next;
-    });
+    const nextTxns = [txn, ...reconciliationTransactionsRef.current];
+    reconciliationTransactionsRef.current = nextTxns;
+    setReconciliationTransactions(nextTxns);
+    saveReconciliationTransactions(nextTxns).catch(() => {});
     cloud(
       "pushReconciliationTransactionToSupabase",
       pushReconciliationTransactionToSupabase(txn),
@@ -285,7 +288,7 @@ export function useAuditAndReconciliationActions({
   }
 
   function keepAsSeparateVariance(sessionId: string, varianceEntryId: string) {
-    const session = auditSessions.find((s) => s.id === sessionId);
+    const session = auditSessionsRef.current.find((s) => s.id === sessionId);
     const entry = session?.entries.find((e) => e.id === varianceEntryId);
     if (!entry) return;
     updateVarianceEntry(sessionId, varianceEntryId, {
@@ -315,7 +318,7 @@ export function useAuditAndReconciliationActions({
       attachmentRef?: string;
     },
   ) {
-    const session = auditSessions.find((s) => s.id === sessionId);
+    const session = auditSessionsRef.current.find((s) => s.id === sessionId);
     const entry = session?.entries.find((e) => e.id === varianceEntryId);
     if (!session || !entry) return;
 
@@ -345,11 +348,10 @@ export function useAuditAndReconciliationActions({
       identifiedBy: currentUser?.name || "Admin",
       createdAt: new Date().toISOString(),
     };
-    setReconciliationTransactions((prev) => {
-      const next = [txn, ...prev];
-      saveReconciliationTransactions(next).catch(() => {});
-      return next;
-    });
+    const nextTxns = [txn, ...reconciliationTransactionsRef.current];
+    reconciliationTransactionsRef.current = nextTxns;
+    setReconciliationTransactions(nextTxns);
+    saveReconciliationTransactions(nextTxns).catch(() => {});
     cloud(
       "pushReconciliationTransactionToSupabase",
       pushReconciliationTransactionToSupabase(txn),
@@ -370,7 +372,7 @@ export function useAuditAndReconciliationActions({
     approverName: string,
   ) {
     if (currentRole !== "admin") return;
-    const session = auditSessions.find((s) => s.id === sessionId);
+    const session = auditSessionsRef.current.find((s) => s.id === sessionId);
     const entry = session?.entries.find((e) => e.id === varianceEntryId);
     if (!session || !entry || entry.decisionStatus !== "awaiting_approval")
       return;
@@ -380,7 +382,7 @@ export function useAuditAndReconciliationActions({
         sessionId,
         session,
         varianceEntryId,
-        reconciliationTransactions,
+        reconciliationTransactions: reconciliationTransactionsRef.current,
         products,
         warehouses,
         defaultWarehouse,
@@ -390,11 +392,8 @@ export function useAuditAndReconciliationActions({
 
     if (newLedgerEntries.length === 0) return;
 
-    setStockLedgerEntries((prev) => {
-      const next = [...newLedgerEntries, ...prev];
-      saveStockLedgerEntries(next).catch(() => {});
-      return next;
-    });
+    // useCloudSync persists stockLedgerEntries via useEffect on state change
+    setStockLedgerEntries((prev) => [...newLedgerEntries, ...prev]);
     newLedgerEntries.forEach((le) =>
       cloud(
         "pushStockLedgerEntryToSupabase",
@@ -402,15 +401,14 @@ export function useAuditAndReconciliationActions({
       ),
     );
 
-    setReconciliationTransactions((prev) => {
-      const next = prev.map((t) =>
-        pendingTxns.some((pt) => pt.id === t.id)
-          ? { ...t, approvedBy: approverName, approvedAt: now }
-          : t,
-      );
-      saveReconciliationTransactions(next).catch(() => {});
-      return next;
-    });
+    const nextTxns = reconciliationTransactionsRef.current.map((t) =>
+      pendingTxns.some((pt) => pt.id === t.id)
+        ? { ...t, approvedBy: approverName, approvedAt: now }
+        : t,
+    );
+    reconciliationTransactionsRef.current = nextTxns;
+    setReconciliationTransactions(nextTxns);
+    saveReconciliationTransactions(nextTxns).catch(() => {});
     pendingTxns.forEach((t) => {
       const updated = { ...t, approvedBy: approverName, approvedAt: now };
       cloud(
@@ -484,6 +482,7 @@ export function useAuditAndReconciliationActions({
       id: nextId,
       date: targetDate,
       time: nowTime,
+      ...(warehouseId ? { warehouseId } : {}),
       referenceNote: referenceNote?.trim() || undefined,
       entries,
       adjusted: adjustStock,
@@ -541,6 +540,7 @@ export function useAuditAndReconciliationActions({
       id: nextId,
       date: targetDate,
       time: nowTime,
+      ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}),
       referenceNote: input.referenceNote?.trim() || undefined,
       entries,
       adjusted: true,

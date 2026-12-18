@@ -6,6 +6,7 @@ import { describeOverReturn, findOverReturns } from '../../../utils/tripReturns'
 import { PackIcon } from '../../common/PackIcon';
 import { OdiaName } from '../../common/OdiaName';
 import { inr, ReturnMoneySummary, ReturnStockRow } from './tripReturnDraft';
+import { BodyPortal } from '../../ui';
 
 interface TripRecordReturnPhoneViewProps {
   trip: Trip;
@@ -151,6 +152,7 @@ export const TripRecordReturnPhoneView: React.FC<TripRecordReturnPhoneViewProps>
   };
 
   return (
+    <BodyPortal>
     <div className="rt-flow-phone" id="trip-return-screen">
       <div className="hh-sales-top">
         <div className="hh-sales-top__row">
@@ -649,5 +651,6 @@ export const TripRecordReturnPhoneView: React.FC<TripRecordReturnPhoneViewProps>
         )}
       </footer>
     </div>
+    </BodyPortal>
   );
 };

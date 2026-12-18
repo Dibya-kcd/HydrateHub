@@ -16,6 +16,7 @@ import { TaxInvoiceModal } from '../../common/TaxInvoiceModal';
 import { SalesmanCartModal } from '../../common/SalesmanCartModal';
 import { NewTripSheet } from '../trips/NewTripSheet';
 import { SalesmanTabId } from './SalesmanHeader';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface SalesmanModalsProps {
   showNewVanModal: boolean;
@@ -186,10 +187,11 @@ export const SalesmanModals: React.FC<SalesmanModalsProps> = ({
       )}
 
       {showAllRetailersModal && (
+        <BodyPortal>
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[85] bg-black/60 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] overflow-y-auto"
         >
           <div
             className="w-full max-w-md rounded-xl border-2 shadow-2xl p-5"
@@ -258,6 +260,7 @@ export const SalesmanModals: React.FC<SalesmanModalsProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {invoiceModalBill && (

@@ -11,6 +11,7 @@ import { ProductMarginRow } from './SalesMarginPnLReport';
 import { Bill } from '../../../types';
 import { money, normalizeGstFraction, resolveProductGstRate, scaledTaxSplit, breakEvenInclPaidRate, getGstOnFreeCases } from '../../../utils/billing';
 import { returnedQtyByProduct } from '../../../utils/salesReturns';
+import { BodyPortal } from '../../ui';
 
 interface ProductProfitPricingModalProps {
   isOpen: boolean;
@@ -97,12 +98,13 @@ export const ProductProfitPricingModal: React.FC<ProductProfitPricingModalProps>
   const profitPerBilledCase = row.profitPerCase;
 
   return (
+    <BodyPortal>
     <div data-esc-close role="dialog" aria-modal="true" aria-label="Product profit and pricing"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -469,5 +471,6 @@ export const ProductProfitPricingModal: React.FC<ProductProfitPricingModalProps>
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 };

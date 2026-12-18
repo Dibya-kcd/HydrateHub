@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChevronDown, Info, Search, X } from 'lucide-react';
+import { BodyPortal } from '../../ui';
 
 /**
  * Desktop / tablet building blocks for every report screen.
@@ -260,15 +261,16 @@ export const ReportExplainModal: React.FC<{
   onClose: () => void;
   children: React.ReactNode;
 }> = ({ title = 'How this is calculated', ariaLabel, onClose, children }) => (
+  <BodyPortal>
   <div data-esc-close
-    className="fixed inset-0 z-50 bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+    className="fixed inset-0 z-[80] bg-slate-950/60 flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[env(safe-area-inset-top)]"
     onClick={onClose}
     role="dialog"
     aria-modal="true"
     aria-label={ariaLabel}
   >
     <div
-      className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-3 max-h-[88vh] overflow-y-auto"
+      className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-3 max-h-[88dvh] overflow-y-auto overscroll-contain"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
@@ -285,6 +287,7 @@ export const ReportExplainModal: React.FC<{
       </div>
     </div>
   </div>
+  </BodyPortal>
 );
 
 export const ExplainBox: React.FC<{ tone?: 'slate' | 'rose' | 'emerald' | 'amber'; title: string; children?: React.ReactNode }> = ({

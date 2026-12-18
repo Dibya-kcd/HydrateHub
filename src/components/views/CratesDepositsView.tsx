@@ -8,7 +8,7 @@ import {
   ExistingCustomer,
 } from "../../types";
 import { money } from "../../utils/billing";
-import { ConfirmModal } from "../ui";
+import { BodyPortal, ConfirmModal } from "../ui";
 import { CanonicalReturnBanner } from "../common/CanonicalReturnBanner";
 import { getInitials } from "../ui/HomeKit";
 import { todayISO } from "../../utils/dateLocal";
@@ -369,6 +369,7 @@ export const CratesDepositsView: React.FC = () => {
 
   if (isPhone) {
     const deleteSheet = toDelete ? (
+      <BodyPortal>
       <div
         className="rt-bsheet-scrim"
         role="dialog"
@@ -419,10 +420,12 @@ export const CratesDepositsView: React.FC = () => {
           </div>
         </div>
       </div>
+      </BodyPortal>
     ) : null;
 
     if (modalOpen) {
       return (
+        <BodyPortal>
         <div id="view-crates" className="rt-flow-phone">
           <header className="hh-sales-top">
             <button
@@ -638,6 +641,7 @@ export const CratesDepositsView: React.FC = () => {
           </div>
           {deleteSheet}
         </div>
+        </BodyPortal>
       );
     }
 
@@ -649,6 +653,7 @@ export const CratesDepositsView: React.FC = () => {
         : "—";
 
       return (
+        <BodyPortal>
         <div id="view-crates" className="rt-flow-phone">
           <header className="hh-sales-top">
             <button
@@ -754,6 +759,7 @@ export const CratesDepositsView: React.FC = () => {
 
           {deleteSheet}
         </div>
+        </BodyPortal>
       );
     }
 
@@ -1107,9 +1113,10 @@ export const CratesDepositsView: React.FC = () => {
 
       {/* Record modal — matches screenshot */}
       {modalOpen && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4">
+        <BodyPortal>
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 pt-[env(safe-area-inset-top)]">
           <div
-            className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto bg-[#faf9f6] rounded-t-2xl sm:rounded-2xl shadow-xl border border-black/5"
+            className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain bg-[#faf9f6] rounded-t-2xl sm:rounded-2xl shadow-xl border border-black/5 pb-[env(safe-area-inset-bottom)]"
             role="dialog"
             aria-labelledby="crate-deposit-title"
           >
@@ -1308,6 +1315,7 @@ export const CratesDepositsView: React.FC = () => {
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {toDelete && (

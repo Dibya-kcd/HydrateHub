@@ -17,6 +17,7 @@ import { IconButton } from '../common/IconButton';
 import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
 import { ErrorBoundary } from '../common/ErrorBoundary';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { BodyPortal } from '../ui';
 
 const TaxInvoiceModal = lazyWithRetry(() =>
   import('../common/TaxInvoiceModal').then((m) => ({ default: m.TaxInvoiceModal })),
@@ -694,16 +695,17 @@ export const BillingView: React.FC = () => {
               )
             : [];
           return (
+            <BodyPortal>
             <div
               role="dialog"
               aria-modal="true"
               aria-label="Cancel invoice with credit note"
-              className="fixed inset-0 z-[9998] bg-black/45 flex items-end justify-center"
+              className="fixed inset-0 z-[95] bg-black/45 flex items-end justify-center pt-[env(safe-area-inset-top)]"
               onClick={() => setBillToCancel(null)}
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="hh-sheet rt-sheet-phone w-full max-h-[88vh] overflow-y-auto space-y-3"
+                className="hh-sheet rt-sheet-phone w-full max-h-[88dvh] overflow-y-auto overscroll-contain space-y-3"
               >
                 <div className="hh-grab" aria-hidden="true" />
                 <div>
@@ -779,9 +781,11 @@ export const BillingView: React.FC = () => {
                 </div>
               </div>
             </div>
+            </BodyPortal>
           );
         })() : (
-        <div role="dialog" aria-modal="true" aria-label="Cancel invoice with credit note" className="fixed inset-0 z-[9998] bg-black/50 flex items-center justify-center p-4">
+        <BodyPortal>
+        <div role="dialog" aria-modal="true" aria-label="Cancel invoice with credit note" className="fixed inset-0 z-[95] bg-black/50 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-4 space-y-3 text-sm">
             <h3 className="font-bold text-slate-900">
               Cancel Invoice #{formatBillNumber(billToCancel, billingSettings)} with credit note
@@ -834,6 +838,7 @@ export const BillingView: React.FC = () => {
             </div>
           </div>
         </div>
+        </BodyPortal>
         )
       )}
     </div>

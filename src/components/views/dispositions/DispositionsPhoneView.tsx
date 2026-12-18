@@ -16,6 +16,7 @@ import {
   today,
   TYPE_OPTIONS,
 } from './dispositionConstants';
+import { BodyPortal } from '../../ui/BodyPortal';
 
 interface DispositionsPhoneViewProps {
   msg: string | null;
@@ -438,6 +439,7 @@ export const DispositionsPhoneView: React.FC<DispositionsPhoneViewProps> = ({
 
       {/* Decide Customer Return Bottom Sheet */}
       {decideTarget && decideTarget.returnTracking && (
+        <BodyPortal>
         <div
           className="rt-bsheet-scrim"
           role="presentation"
@@ -532,10 +534,12 @@ export const DispositionsPhoneView: React.FC<DispositionsPhoneViewProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Phone Godown Picker Sheet */}
       {showPhoneWhSheet && (
+        <BodyPortal>
         <div
           className="rt-bsheet-scrim"
           role="presentation"
@@ -587,10 +591,12 @@ export const DispositionsPhoneView: React.FC<DispositionsPhoneViewProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Phone Type Picker Sheet */}
       {showPhoneTypeSheet && (
+        <BodyPortal>
         <div
           className="rt-bsheet-scrim"
           role="presentation"
@@ -642,10 +648,12 @@ export const DispositionsPhoneView: React.FC<DispositionsPhoneViewProps> = ({
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Phone New Return / Disposal Full-screen Form */}
       {showForm && (
+        <BodyPortal>
         <div className="rt-flow-phone">
           <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
             <div className="hh-sales-top__row">
@@ -872,10 +880,12 @@ export const DispositionsPhoneView: React.FC<DispositionsPhoneViewProps> = ({
             </button>
           </form>
         </div>
+        </BodyPortal>
       )}
 
       {/* Phone Record / Edit Credit Note Full-screen Flow */}
       {compId && targetCompRow && (
+        <BodyPortal>
         <div className="rt-flow-phone">
           <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
             <div className="hh-sales-top__row">
@@ -1013,6 +1023,7 @@ export const DispositionsPhoneView: React.FC<DispositionsPhoneViewProps> = ({
             </button>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       <ConfirmModal

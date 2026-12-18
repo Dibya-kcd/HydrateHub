@@ -33,6 +33,7 @@ import {
   sendPaymentReceiptOnWhatsApp,
   whatsAppPaymentReceiptMessage,
 } from "../../utils/whatsappPaymentReceipt";
+import { BodyPortal } from '../ui';
 
 export interface CustomerDueRecord {
   customerId?: string;
@@ -768,15 +769,16 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
 
       {/* SHARE STATEMENT MODAL (Download, WhatsApp, Copy, Native Share) */}
       {sharingCustomer && (
+        <BodyPortal>
         <div data-esc-close
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-share-title"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain"
           onClick={() => setSharingCustomer(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border-2 shadow-2xl p-5 sm:p-6 space-y-4 bg-white"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border-2 shadow-2xl p-5 sm:p-6 space-y-4 bg-white"
             style={{
               borderColor: palette.line,
               color: '#0F172A',
@@ -903,22 +905,24 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
             </div>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* COLLECT PAYMENT MODAL (WITH INVOICE SELECTION OPTION LIKE OWNER) */}
       {payingCustomer && (
+        <BodyPortal>
         <div data-esc-close
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-collect-payment-title"
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain"
           onClick={() => {
             setPayingCustomer(null);
             setSelectedBillId(null);
           }}
         >
           <div
-            className="w-full max-w-md rounded-2xl border-2 shadow-2xl p-5 sm:p-6 space-y-4 bg-white"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border-2 shadow-2xl p-5 sm:p-6 space-y-4 bg-white"
             style={{
               borderColor: palette.line,
               color: '#0F172A',
@@ -1185,6 +1189,7 @@ export const SalesmanCustomerDueLookup: React.FC<SalesmanCustomerDueLookupProps>
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
     </section>
   );

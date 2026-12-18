@@ -13,6 +13,7 @@ import {
 } from '../../../utils/sizeColor';
 import { OdiaName } from '../../common/OdiaName';
 import { FlowMetric } from '../../common/FlowKit';
+import { BodyPortal } from '../../ui';
 
 /**
  * Shared phone-first building blocks for every "load a van" screen (owner and salesman, new trip
@@ -279,10 +280,11 @@ export const SheetShell: React.FC<{ title: string; subtitle?: string; onClose: (
   subtitle,
   onClose,
   children,
-  z = 60,
+  z = 85,
 }) => (
-  <div className="fixed inset-0 flex items-end sm:items-center justify-center bg-slate-900/55" style={{ zIndex: z }} role="dialog" aria-modal="true" aria-label={title}>
-    <div className="w-full sm:max-w-2xl bg-[var(--flow-canvas)] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden">
+  <BodyPortal>
+  <div className="fixed inset-0 flex items-end sm:items-center justify-center bg-slate-900/55 pt-[env(safe-area-inset-top,0px)]" style={{ zIndex: z }} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="w-full sm:max-w-2xl bg-[var(--flow-canvas)] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[90dvh] overflow-hidden">
       <div className="mx-auto mt-2 h-1.5 w-11 rounded-full bg-slate-300 sm:hidden" />
       <div className="shrink-0 px-4 pt-2 pb-2 flex items-center justify-between gap-3">
         <div className="min-w-0">
@@ -296,6 +298,7 @@ export const SheetShell: React.FC<{ title: string; subtitle?: string; onClose: (
       {children}
     </div>
   </div>
+  </BodyPortal>
 );
 
 /* ------------------------------------------------------------------ */
@@ -667,8 +670,9 @@ export const AddProductsSheet: React.FC<AddProductsSheetProps> = ({
 
       {/* Focused Quantity Entry Popup when clicking Add on any product */}
       {entryProduct && (
+        <BodyPortal>
         <div data-esc-close
-          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4"
+          className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="product-entry-popup-title"
@@ -677,7 +681,7 @@ export const AddProductsSheet: React.FC<AddProductsSheetProps> = ({
           <form
             onSubmit={commitEntryPopup}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-black/10 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4"
+            className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-black/10 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
@@ -810,6 +814,7 @@ export const AddProductsSheet: React.FC<AddProductsSheetProps> = ({
             </div>
           </form>
         </div>
+        </BodyPortal>
       )}
     </SheetShell>
   );
@@ -840,7 +845,7 @@ export const ReviewSheet: React.FC<{
   onConfirm: () => void;
   onCancel: () => void;
 }> = ({ title, facts, rows, totalCases, warnings = [], error, confirmLabel, onBack, onConfirm, onCancel }) => (
-  <SheetShell title={title} subtitle="Check everything, then confirm" onClose={onBack} z={70}>
+  <SheetShell title={title} subtitle="Check everything, then confirm" onClose={onBack} z={90}>
     <div className="flex-1 min-h-[160px] overflow-y-auto overscroll-contain px-4 pb-3 space-y-3">
       <div className="rounded-2xl border border-black/10 bg-white p-3 grid grid-cols-2 gap-x-3 gap-y-2">
         {facts.map((f) => (
@@ -907,7 +912,8 @@ export const DiscardSheet: React.FC<{ message?: string; onKeep: () => void; onDi
   onKeep,
   onDiscard,
 }) => (
-  <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Discard changes">
+  <BodyPortal>
+  <div className="fixed inset-0 z-[115] flex items-end sm:items-center justify-center bg-slate-900/60 p-0 sm:p-4 pt-[env(safe-area-inset-top,0px)]" role="dialog" aria-modal="true" aria-label="Discard changes">
     <div className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
       <div className="flex items-center gap-2 text-rose-700 font-black text-base">
         <AlertTriangle size={20} /> Cancel and lose changes?
@@ -923,6 +929,7 @@ export const DiscardSheet: React.FC<{ message?: string; onKeep: () => void; onDi
       </div>
     </div>
   </div>
+  </BodyPortal>
 );
 
 /* ------------------------------------------------------------------ */

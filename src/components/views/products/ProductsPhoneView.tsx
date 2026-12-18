@@ -10,6 +10,7 @@ import { PackIcon } from '../../common/PackIcon';
 import { SizeChip } from '../../common/SizeChip';
 import { LandedPreview, ProductFormState } from './productsShared';
 import { ProductsPhoneForm } from './ProductsPhoneForm';
+import { BodyPortal } from '../../ui';
 
 interface BatchLineView {
   key: string;
@@ -107,6 +108,7 @@ export const ProductsPhoneView: React.FC<ProductsPhoneViewProps> = ({
   const delReasonOk = deleteReason.trim().length >= 4;
 
   const phoneDeleteSheet = toDelete ? (
+    <BodyPortal>
     <div
       className="rt-bsheet-scrim"
       role="dialog"
@@ -189,6 +191,7 @@ export const ProductsPhoneView: React.FC<ProductsPhoneViewProps> = ({
         </div>
       </div>
     </div>
+    </BodyPortal>
   ) : null;
 
   /* ─── Phone Screen 3 & 4: New / Edit product form ─── */
@@ -244,6 +247,7 @@ export const ProductsPhoneView: React.FC<ProductsPhoneViewProps> = ({
         : "No batches";
 
     return (
+      <BodyPortal>
       <div id="view-products" className="rt-flow-phone">
         <header className="hh-sales-top">
           <div className="hh-sales-top__row">
@@ -509,6 +513,7 @@ export const ProductsPhoneView: React.FC<ProductsPhoneViewProps> = ({
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 

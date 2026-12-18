@@ -342,8 +342,19 @@ export function useAuthAndStaff({
   useEffect(() => {
     if (!currentUser || typeof window === "undefined") return;
     const onConflict = (e: Event) => {
-      const msg = (e as CustomEvent)?.detail?.message;
-      notify(`${msg || "A record was changed on another device."} Your change was not saved; please check and redo it.`);
+      const detail = (e as CustomEvent)?.detail || {};
+      const rawMsg = String(detail.message || "").trim();
+      const docNo = String(detail.docNo || "").trim();
+      const billId = detail.billId !== undefined && Number(detail.billId) > 0 ? Number(detail.billId) : undefined;
+      const retailer = String(detail.retailer || "").trim();
+      const numPart = docNo || (billId !== undefined ? `#${billId}` : "");
+      const hasBillRef = Boolean(numPart && rawMsg.toLowerCase().includes(numPart.toLowerCase()));
+      const billPrefix =
+        numPart && !hasBillRef
+          ? `Bill ${numPart}${retailer ? ` (${retailer})` : ""}: `
+          : "";
+      const body = rawMsg || "A record was changed on another device.";
+      notify(`${billPrefix}${body} Your change was not saved; please check and redo it.`);
       void pullFromCloudRef.current?.();
     };
     window.addEventListener("mrwater:sync-conflict", onConflict);

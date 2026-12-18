@@ -3,6 +3,7 @@ import { Gift, Minus, Pencil, Plus, Sparkles, X } from 'lucide-react';
 import { Product } from '../../types';
 import { sizeTheme, packTheme } from '../../utils/sizeColor';
 import { PackIcon, packTextColor } from '../common/PackIcon';
+import { BodyPortal } from '../ui/BodyPortal';
 
 /**
  * Item configuration sheet: case quantity, custom unit price and promotional scheme.
@@ -81,12 +82,13 @@ export const SchemeCustomPriceModal: React.FC<SchemeCustomPriceModalProps> = ({
       : `${isEditing ? 'Update Cart' : 'Add to Cart'} • ₹${lineTotal.toLocaleString('en-IN')}`;
 
   return (
+    <BodyPortal>
     <div
       data-esc-close
       role="dialog"
       aria-modal="true"
       aria-label={`Configure ${product.name}`}
-      className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center md:justify-center"
+      className="fixed inset-0 z-[85] bg-black/50 flex items-end md:items-center md:justify-center pt-[env(safe-area-inset-top,0px)]"
       onClick={onClose}
     >
       <form
@@ -96,7 +98,7 @@ export const SchemeCustomPriceModal: React.FC<SchemeCustomPriceModalProps> = ({
         }}
         onClick={(e) => e.stopPropagation()}
         style={{ borderTopWidth: 4, borderTopColor: sTheme.hex }}
-        className="w-full rounded-t-2xl md:max-w-lg md:rounded-2xl bg-white shadow-xl max-h-[90vh] flex flex-col"
+        className="w-full rounded-t-2xl md:max-w-lg md:rounded-2xl bg-white shadow-xl max-h-[90dvh] flex flex-col"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-3 border-b border-gray-100 shrink-0">
@@ -327,5 +329,6 @@ export const SchemeCustomPriceModal: React.FC<SchemeCustomPriceModalProps> = ({
         </div>
       </form>
     </div>
+    </BodyPortal>
   );
 };

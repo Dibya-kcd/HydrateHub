@@ -32,7 +32,7 @@ import {
   type CashDrillItem,
 } from '../../utils/cashBook';
 import { CanonicalReturnBanner } from '../common/CanonicalReturnBanner';
-import { ConfirmModal } from '../ui';
+import { BodyPortal, ConfirmModal } from '../ui';
 
 type PeriodKey = 'today' | '7days' | 'month' | 'all';
 type ViewTab = 'entries' | 'cash_ledger' | 'bank_ledger' | 'cash_box';
@@ -736,6 +736,7 @@ export const CashBookView: React.FC = () => {
   // ────────────────────── PHONE FORM SCREEN ──────────────────────
   if (isPhone && showForm) {
     return (
+      <BodyPortal>
       <div id="view-cashbook" className="rt-flow-phone">
         <header className="hh-sales-top">
           <button
@@ -754,12 +755,14 @@ export const CashBookView: React.FC = () => {
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
   // ────────────────────── PHONE CASH BOX FORM SCREEN ──────────────────────
   if (isPhone && showBoxForm) {
     return (
+      <BodyPortal>
       <div id="view-cashbook" className="rt-flow-phone">
         <header className="hh-sales-top">
           <button
@@ -781,6 +784,7 @@ export const CashBookView: React.FC = () => {
           </button>
         </div>
       </div>
+      </BodyPortal>
     );
   }
 
@@ -1776,8 +1780,9 @@ export const CashBookView: React.FC = () => {
 
       {/* Desktop Create Modal */}
       {showForm && (
+        <BodyPortal>
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cb-modal-title"
@@ -1827,12 +1832,14 @@ export const CashBookView: React.FC = () => {
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {/* Desktop Cash Box Entry Modal */}
       {showBoxForm && (
+        <BodyPortal>
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-black/60 backdrop-blur-xs overflow-y-auto overscroll-contain"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cbox-modal-title"
@@ -1891,6 +1898,7 @@ export const CashBookView: React.FC = () => {
             </form>
           </div>
         </div>
+        </BodyPortal>
       )}
 
       {reverseModal}
