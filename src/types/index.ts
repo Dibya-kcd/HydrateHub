@@ -501,6 +501,28 @@ export interface Customer {
   aliases?: string[];
 }
 
+export type CustomerAdjustmentDirection = 'debit' | 'credit';
+export type CustomerAdjustmentCategory = 'transportation' | 'discount' | 'rounding' | 'other';
+
+/** Non-cash account adjustment on a customer ledger (never touches Cash Book or Daily Collections). */
+export interface CustomerAdjustment {
+  id: string;
+  customerId?: string;
+  customerName: string;
+  customerPhone?: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** 'debit' increases what the customer owes (+Due); 'credit' reduces due or adds advance (-Due / +Advance). */
+  direction: CustomerAdjustmentDirection;
+  category: CustomerAdjustmentCategory;
+  /** Always stored as a positive INR amount; sign comes from `direction`. */
+  amount: number;
+  note?: string;
+  recordedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface ExistingCustomer {
   id?: string;
   name: string;
@@ -516,6 +538,8 @@ export interface ExistingCustomer {
   totalBills: number;
   totalBilled: number;
   totalPaid: number;
+  /** Net signed non-cash adjustments (+ = adds to due, - = reduces due / adds advance). */
+  totalAdjustments?: number;
   /** Amount the customer still owes. Never negative. */
   balanceDue: number;
   /** Money the customer has paid ahead (advance / credit on account). 0 when they owe or are settled. */

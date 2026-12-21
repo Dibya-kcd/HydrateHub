@@ -25,6 +25,7 @@ import type {
   CashBoxSourceType,
   CategoryKey,
   Customer,
+  CustomerAdjustment,
   DemoPresetId,
   ExistingCustomer,
   FontSize,
@@ -672,10 +673,21 @@ export interface LedgerContextType {
   ) => void;
   existingCustomers: ExistingCustomer[];
   startBillForCustomer: (customerName: string, customerPhone?: string) => void;
+  customerAdjustments: CustomerAdjustment[];
+  addCustomerAdjustment: (
+    adj: Omit<CustomerAdjustment, "id" | "createdAt" | "updatedAt" | "recordedBy">,
+  ) => CustomerAdjustment | null;
+  updateCustomerAdjustment: (
+    id: string,
+    patch: Partial<Pick<CustomerAdjustment, "date" | "direction" | "category" | "amount" | "note">>,
+  ) => CustomerAdjustment | null;
+  deleteCustomerAdjustment: (id: string, reason?: string) => boolean;
   getCustomerLedger: (customerNameOrId: string, customerPhone?: string, customerAltPhone?: string) => {
     customer?: Customer;
     bills: Bill[];
     payments: PaymentRecord[];
+    adjustments?: CustomerAdjustment[];
+    totalAdjustments?: number;
     totalBilled: number;
     totalReturns: number;
     netBilled: number;

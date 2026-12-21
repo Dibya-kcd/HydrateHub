@@ -251,6 +251,7 @@ interface CloudMobileProps {
   isSaving: boolean;
   toastMessage: string | null;
   setToastMessage: React.Dispatch<React.SetStateAction<string | null>>;
+  extraContent?: React.ReactNode;
 }
 
 export const SettingsCloudMobile: React.FC<CloudMobileProps> = ({
@@ -264,6 +265,7 @@ export const SettingsCloudMobile: React.FC<CloudMobileProps> = ({
   isSaving,
   toastMessage,
   setToastMessage,
+  extraContent,
 }) => {
   const missingTables = supabaseStatus.missingTables || [];
   const showMissingTables =
@@ -283,7 +285,7 @@ export const SettingsCloudMobile: React.FC<CloudMobileProps> = ({
       </div>
     </div>
 
-    <div className="rt-flow-phone__body space-y-3">
+    <div className="rt-flow-phone__body space-y-3 hh-inv-pb">
       <div className="hh-inv-card space-y-2.5 text-xs">
         <div className="flex items-center justify-between gap-2">
           <span className="text-slate-500">Engine</span>
@@ -373,6 +375,8 @@ export const SettingsCloudMobile: React.FC<CloudMobileProps> = ({
           Test connection
         </button>
       </div>
+
+      {extraContent}
     </div>
 
     <SettingsPhoneToast isSaving={isSaving} toastMessage={toastMessage} />
@@ -456,6 +460,7 @@ interface SettingsHomeMobileProps {
   ownerSub: string;
   setMobileSection: React.Dispatch<React.SetStateAction<SettingsSection | null>>;
   onOpenActivityLog?: () => void;
+  topBanner?: React.ReactNode;
   isSaving: boolean;
   toastMessage: string | null;
 }
@@ -468,6 +473,7 @@ export const SettingsHomeMobile: React.FC<SettingsHomeMobileProps> = ({
   ownerSub,
   setMobileSection,
   onOpenActivityLog,
+  topBanner,
   isSaving,
   toastMessage,
 }) => {
@@ -557,6 +563,7 @@ export const SettingsHomeMobile: React.FC<SettingsHomeMobileProps> = ({
       </div>
 
       <div className="space-y-3 hh-inv-pb">
+        {topBanner}
         <div className="hh-inv-card flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="size-11 rounded-full bg-[#2864d9] text-white font-extrabold text-base flex items-center justify-center shrink-0">

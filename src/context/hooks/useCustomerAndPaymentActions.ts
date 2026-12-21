@@ -11,11 +11,24 @@ import {
   pushBillToSupabase,
   softDeletePaymentsInSupabase,
 } from "../../lib/supabase";
+import {
+  fetchAppCollection,
+  saveAppCollection,
+} from "../../lib/supabase/collectionSync";
+import {
+  CUSTOMER_ADJUSTMENTS_COLLECTION,
+  addAdjustmentTombstones,
+  loadCachedCustomerAdjustments,
+  mergeCustomerAdjustments,
+  readAdjustmentTombstones,
+  saveCachedCustomerAdjustments,
+} from "../../utils/customerAdjustments";
 import type {
   AuthUser,
   Bill,
   CartState,
   Customer,
+  CustomerAdjustment,
   ExistingCustomer,
   PaymentAuditEntry,
   PaymentMode,
@@ -479,9 +492,153 @@ export function useCustomerAndPaymentActions({
     return id ? customers.find((c) => c.id === id) : undefined;
   }
 
+  // Non-cash customer ledger adjustments (transportation, discount, rounding, other)
+  // Stored in existing app_collections['customer_adjustments'] — zero DB migration required
+  // and completely isolated from payments, Cash Book, and Daily Collections.
+  const [customerAdjustments, setCustomerAdjustments] = useState<CustomerAdjustment[]>(
+    () => loadCachedCustomerAdjustments(),
+  );
+  const customerAdjustmentsRef = useRef<CustomerAdjustment[]>(customerAdjustments);
+  customerAdjustmentsRef.current = customerAdjustments;
+  const adjustmentsReadyRef = useRef(false);
+
+  useEffect(() => {
+    saveCachedCustomerAdjustments(customerAdjustments);
+  }, [customerAdjustments]);
+
+  useEffect(() => {
+    if (isServerProxyMode() && !currentUser?.id) {
+      adjustmentsReadyRef.current = false;
+      return;
+    }
+    let alive = true;
+    (async () => {
+      const log = await pullDeletionLogFromSupabase().catch(() => []);
+      addAdjustmentTombstones(
+        log.filter((r) => (r.kind as string) === "customer_adjustment").map((r) => r.id),
+      );
+      const res = await fetchAppCollection<CustomerAdjustment>(CUSTOMER_ADJUSTMENTS_COLLECTION);
+      if (!alive) return;
+      if (res.ok) {
+        const dead = readAdjustmentTombstones();
+        setCustomerAdjustments((local) => {
+          const merged = mergeCustomerAdjustments(dead, res.data, local);
+          return JSON.stringify(merged) === JSON.stringify(local) ? local : merged;
+        });
+        adjustmentsReadyRef.current = true;
+      } else {
+        // Still allow writes after initial attempt completes
+        adjustmentsReadyRef.current = true;
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [currentUser?.id]);
+
+  const persistAdjustmentsList = useCallback((next: CustomerAdjustment[]) => {
+    saveCachedCustomerAdjustments(next);
+    if (!adjustmentsReadyRef.current) return;
+    if (isServerProxyMode() && !currentUser?.id) return;
+    void saveAppCollection(CUSTOMER_ADJUSTMENTS_COLLECTION, next).catch(() => {
+      reportSyncFailure("customer adjustments");
+    });
+  }, [currentUser?.id]);
+
+  const addCustomerAdjustment = useCallback(
+    (
+      adj: Omit<CustomerAdjustment, "id" | "createdAt" | "updatedAt" | "recordedBy">,
+    ): CustomerAdjustment | null => {
+      const amount = Math.round(Math.abs(Number(adj.amount) || 0) * 100) / 100;
+      const cleanName = (adj.customerName || "").trim();
+      if (!cleanName || !(amount > 0)) return null;
+      const nowIso = new Date().toISOString();
+      const rec: CustomerAdjustment = {
+        id: `adj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ...(adj.customerId ? { customerId: adj.customerId } : {}),
+        customerName: cleanName,
+        ...(adj.customerPhone ? { customerPhone: adj.customerPhone } : {}),
+        date: (adj.date || todayISO()).slice(0, 10),
+        direction: adj.direction === "debit" ? "debit" : "credit",
+        category: adj.category || "other",
+        amount,
+        ...(adj.note?.trim() ? { note: adj.note.trim() } : {}),
+        recordedBy: currentUser?.name || "Admin",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const next = [rec, ...customerAdjustmentsRef.current];
+      customerAdjustmentsRef.current = next;
+      setCustomerAdjustments(next);
+      persistAdjustmentsList(next);
+      return rec;
+    },
+    [currentUser?.name, persistAdjustmentsList],
+  );
+
+  const updateCustomerAdjustment = useCallback(
+    (
+      id: string,
+      patch: Partial<Pick<CustomerAdjustment, "date" | "direction" | "category" | "amount" | "note">>,
+    ): CustomerAdjustment | null => {
+      const existing = customerAdjustmentsRef.current.find((a) => a.id === id);
+      if (!existing) return null;
+      const amount =
+        patch.amount !== undefined
+          ? Math.round(Math.abs(Number(patch.amount) || 0) * 100) / 100
+          : existing.amount;
+      if (!(amount > 0)) return null;
+      const updated: CustomerAdjustment = {
+        ...existing,
+        date: patch.date ? patch.date.slice(0, 10) : existing.date,
+        direction: patch.direction === "debit" || patch.direction === "credit" ? patch.direction : existing.direction,
+        category: patch.category || existing.category,
+        amount,
+        note: patch.note !== undefined ? (patch.note.trim() || undefined) : existing.note,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = customerAdjustmentsRef.current.map((a) => (a.id === id ? updated : a));
+      customerAdjustmentsRef.current = next;
+      setCustomerAdjustments(next);
+      persistAdjustmentsList(next);
+      return updated;
+    },
+    [persistAdjustmentsList],
+  );
+
+  const deleteCustomerAdjustment = useCallback(
+    (id: string): boolean => {
+      const existing = customerAdjustmentsRef.current.find((a) => a.id === id);
+      if (!existing) return false;
+      addAdjustmentTombstones([id]);
+      const next = customerAdjustmentsRef.current.filter((a) => a.id !== id);
+      customerAdjustmentsRef.current = next;
+      setCustomerAdjustments(next);
+      persistAdjustmentsList(next);
+      void pushDeletionRecordsToSupabase([
+        {
+          kind: "customer_adjustment" as any,
+          id,
+          name: `${existing.customerName} (${existing.category})`,
+          deletedAt: new Date().toISOString(),
+          by: currentUser?.name || "Admin",
+        },
+      ]).catch(() => {});
+      return true;
+    },
+    [currentUser?.name, persistAdjustmentsList],
+  );
+
   const existingCustomers: ExistingCustomer[] = useMemo(
-    () => computeExistingCustomers({ customers, bills, payments, hiddenCustNames }),
-    [customers, bills, payments, hiddenCustNames],
+    () =>
+      computeExistingCustomers({
+        customers,
+        bills,
+        payments,
+        customerAdjustments,
+        hiddenCustNames,
+      }),
+    [customers, bills, payments, customerAdjustments, hiddenCustNames],
   );
 
   function getCustomerLedger(customerNameOrId: string, customerPhone?: string, customerAltPhone?: string) {
@@ -493,6 +650,7 @@ export function useCustomerAndPaymentActions({
       existingCustomers,
       bills: allBillsRef.current,
       payments: paymentsRef.current,
+      customerAdjustments: customerAdjustmentsRef.current,
     });
   }
 
@@ -1649,5 +1807,9 @@ export function useCustomerAndPaymentActions({
     resolveMasterCustomerId,
     findBillingCustomer,
     getCustomerLedger,
+    customerAdjustments,
+    addCustomerAdjustment,
+    updateCustomerAdjustment,
+    deleteCustomerAdjustment,
   };
 }

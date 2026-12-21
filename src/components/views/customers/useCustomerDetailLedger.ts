@@ -2,6 +2,7 @@ import { nameFromMap } from "../../../hooks/useAutoOdiaName";
 import { ExistingCustomer, OrganizationProfile } from "../../../types";
 import { money } from "../../../utils/billing";
 import { isAdvanceAdjustmentRow, signedPaymentAmount } from "../../../utils/paymentAllocation";
+import { signedAdjustmentAmount } from "../../../utils/customerAdjustments";
 import { findCancelledReversalPairIds, findDateMismatchedReversals } from "../../../utils/paymentReversal";
 import { billBalance } from "../../../utils/salesReturns";
 import { normCustName } from "../../../context/ledgerHelpers";
@@ -42,7 +43,7 @@ export function computeCustomerDetailLedger(args: {
   customerTypeById: Map<string, string>;
   customerTypeByName: Map<string, string>;
   orgProfile?: OrganizationProfile;
-  ledgerFilter: "all" | "bill" | "payment" | "return";
+  ledgerFilter: "all" | "bill" | "payment" | "return" | "adjustment";
   showReversed?: boolean;
   getCustomerLedger: (customerKey: string, phone?: string, altPhone?: string) => any;
   getCustomerCreditSummary: (customerName: string) => any;
@@ -116,9 +117,18 @@ export function computeCustomerDetailLedger(args: {
       isLegacy,
     });
   }
+  for (const adj of ledger.adjustments || []) {
+    ledgerEntries.push({
+      kind: "adjustment",
+      id: `adj_${adj.id}`,
+      date: adj.date || adj.createdAt?.slice(0, 10) || "",
+      adjustment: adj,
+      amount: signedAdjustmentAmount(adj),
+    });
+  }
   ledgerEntries.sort((a, b) => {
     if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-    const rank: Record<string, number> = { opening: 0, bill: 1, return: 2, payment: 3 };
+    const rank: Record<string, number> = { opening: 0, bill: 1, return: 2, adjustment: 3, payment: 4 };
     return (rank[a.kind] || 0) - (rank[b.kind] || 0);
   });
 
@@ -127,6 +137,7 @@ export function computeCustomerDetailLedger(args: {
     if (e.kind === "opening") running += e.amount;
     else if (e.kind === "bill") running += e.amount;
     else if (e.kind === "return") running -= e.amount;
+    else if (e.kind === "adjustment") running += e.amount;
     else {
       const p = e.payment;
       const isDoubleCountedAdj = Boolean(
@@ -141,6 +152,8 @@ export function computeCustomerDetailLedger(args: {
     return { ...e, runningBalance: Math.round(running * 100) / 100 };
   });
 
+  const totalAdjustments = Number(ledger.totalAdjustments) || 0;
+  const adjustmentsCount = (ledger.adjustments || []).length;
   const orgName = orgProfile?.name || "MrWater Distribution";
   const statementWaText = [
     `*Customer Ledger Statement - ${nameFromMap(customerNameMap, c, language)}*`,
@@ -149,6 +162,9 @@ export function computeCustomerDetailLedger(args: {
     `--------------------------------`,
     `*Total Invoiced:* ₹${money(ledger.totalBilled)}`,
     (ledger.totalReturns || 0) > 0 ? `*Returns / Credit Notes:* -₹${money(ledger.totalReturns)}` : null,
+    totalAdjustments !== 0
+      ? `*Net Adjustments:* ${totalAdjustments > 0 ? "+" : "-"}₹${money(Math.abs(totalAdjustments))}`
+      : null,
     `*Total Paid:* ₹${money(ledger.totalPaid)}`,
     openingBal !== 0 ? `*Opening Balance:* ₹${money(openingBal)}` : null,
     `--------------------------------`,
@@ -204,5 +220,7 @@ export function computeCustomerDetailLedger(args: {
     hasAdvanceScreen,
     creditLimitPct,
     phoneLedgerEntries,
+    totalAdjustments,
+    adjustmentsCount,
   };
 }

@@ -1,5 +1,6 @@
-import { Bill, Customer, ExistingCustomer, PaymentRecord } from "../types";
+import { Bill, Customer, CustomerAdjustment, ExistingCustomer, PaymentRecord } from "../types";
 import { billPaymentGaps, sumCustomerRecordedPaid } from "../utils/paymentAllocation";
+import { sumCustomerAdjustments } from "../utils/customerAdjustments";
 import { billNetTotal, billReturnCredit } from "../utils/salesReturns";
 import { isPaymentFromDeletedCustomerId } from "../utils/ghostPayments";
 import { normCustName, readCustomerTombstones } from "./ledgerHelpers";
@@ -42,9 +43,10 @@ export function computeExistingCustomers(params: {
   customers: Customer[];
   bills: Bill[];
   payments: PaymentRecord[];
+  customerAdjustments?: CustomerAdjustment[];
   hiddenCustNames: Set<string>;
 }): ExistingCustomer[] {
-  const { customers, bills, payments, hiddenCustNames } = params;
+  const { customers, bills, payments, customerAdjustments = [], hiddenCustNames } = params;
   const map = new Map<string, ExistingCustomer>();
 
   const customerById = new Map<string, Customer>();
@@ -314,9 +316,29 @@ export function computeExistingCustomers(params: {
       }
     });
 
+    const custAdjustments = customerAdjustments.filter((adj) => {
+      if (adj.customerId && matchingCustIds.has(adj.customerId)) return true;
+      if (keepSeparate && adj.customerId && customerById.has(adj.customerId)) return false;
+      if (adj.customerId && customerById.has(adj.customerId)) {
+        const otherCust = customerById.get(adj.customerId)!;
+        if (
+          normCustName(otherCust.name) !== baseNameKey &&
+          !customerPhonesMatch(custPhones, otherCust.phone, false)
+        ) {
+          return false;
+        }
+      }
+      const aCust = normCustName(adj.customerName);
+      const nameMatches = !!aCust && (aCust === baseNameKey || matchAliases.includes(aCust));
+      return nameMatches && customerPhonesMatch(custPhones, adj.customerPhone, isUniqueName);
+    });
+    const totalAdjustments = sumCustomerAdjustments(custAdjustments);
+    if (totalAdjustments !== 0) record.totalAdjustments = totalAdjustments;
+
     const openingBal = matchMaster?.openingBalance || record.openingBalance || 0;
     record.openingBalance = openingBal;
-    const rawBal = Math.round((openingBal + record.totalBilled - record.totalPaid) * 100) / 100;
+    const rawBal =
+      Math.round((openingBal + record.totalBilled + totalAdjustments - record.totalPaid) * 100) / 100;
     record.balanceDue = Math.max(0, rawBal);
     record.advance = Math.max(0, -rawBal);
   });
@@ -361,6 +383,7 @@ export function computeCustomerLedger(params: {
   existingCustomers: ExistingCustomer[];
   bills: Bill[];
   payments: PaymentRecord[];
+  customerAdjustments?: CustomerAdjustment[];
 }) {
   const {
     customerNameOrId,
@@ -370,6 +393,7 @@ export function computeCustomerLedger(params: {
     existingCustomers,
     bills,
     payments,
+    customerAdjustments = [],
   } = params;
 
   const trimmedInput = (customerNameOrId || "").trim();
@@ -561,6 +585,32 @@ export function computeCustomerLedger(params: {
     (a.paymentDate || "") > (b.paymentDate || "") ? 1 : -1,
   );
 
+  // 4b. Match non-cash customer ledger adjustments (transportation, discount, rounding, other)
+  const matchedAdjustments = customerAdjustments
+    .filter((adj) => {
+      if (adj.customerId && matchingCustIds.has(adj.customerId)) return true;
+      if (keepSeparate && adj.customerId && customerById.has(adj.customerId)) return false;
+      if (adj.customerId && customerById.has(adj.customerId)) {
+        const otherCust = customerById.get(adj.customerId)!;
+        if (
+          normCustName(otherCust.name) !== cleanName &&
+          !customerPhonesMatch(allCustPhones, otherCust.phone, false)
+        ) {
+          return false;
+        }
+      }
+      const aCust = normCustName(adj.customerName);
+      const nameMatches =
+        aCust === cleanName ||
+        (custInMaster?.aliases || []).some((a) => normCustName(a) === aCust);
+      return (
+        !!aCust &&
+        nameMatches &&
+        customerPhonesMatch(allCustPhones, adj.customerPhone, isUniqueCustomerName)
+      );
+    })
+    .sort((a, b) => (a.date > b.date ? 1 : -1));
+
   // 5. Totals
   const totalBilled = matchedBills.reduce(
     (sum, b) => sum + (Number(b.total) || 0),
@@ -572,8 +622,9 @@ export function computeCustomerLedger(params: {
   );
   const netBilled = Math.max(0, totalBilled - totalReturns);
   const totalPaid = sumCustomerRecordedPaid(allPayments);
+  const totalAdjustments = sumCustomerAdjustments(matchedAdjustments);
   const openingBal = resolvedCustomer.openingBalance || 0;
-  const rawBalance = openingBal + totalBilled - totalReturns - totalPaid;
+  const rawBalance = openingBal + totalBilled - totalReturns + totalAdjustments - totalPaid;
   const balanceDue = Math.max(0, Math.round(rawBalance * 100) / 100);
   const isOverLimit = !!(
     resolvedCustomer.creditLimit &&
@@ -585,6 +636,8 @@ export function computeCustomerLedger(params: {
     customer: resolvedCustomer,
     bills: matchedBills,
     payments: allPayments,
+    adjustments: matchedAdjustments,
+    totalAdjustments,
     totalBilled,
     totalReturns,
     netBilled,

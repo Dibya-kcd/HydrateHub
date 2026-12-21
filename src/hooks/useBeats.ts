@@ -8,6 +8,7 @@ import {
   beatsForSalesman,
   findBeatNameClash,
   newBeatId,
+  normBeat,
 } from '../utils/beats';
 import { normCustomerName, realLast10Phone } from '../utils/customerDedupe';
 
@@ -89,21 +90,28 @@ export function useBeats() {
     [beats, customers, updateCustomer]
   );
 
+  const buildBeatRecord = (clean: string, existing: BeatRoute[], opts?: { hub?: string }): BeatRoute => {
+    const preset = BEAT_ROUTES.find((r) => normBeat(r.name) === normBeat(clean));
+    const canReuseId = preset && !existing.some((b) => b.id === preset.id);
+    return {
+      id: canReuseId ? preset.id : newBeatId(),
+      name: clean,
+      hub: opts?.hub ?? preset?.hub ?? DEFAULT_BEAT_HUB,
+      stops: preset?.stops ? [...preset.stops] : [],
+      label: preset?.label || clean,
+      active: true,
+    };
+  };
+
   const addBeat = useCallback(
     (name: string, opts?: { hub?: string }): { ok: boolean; error?: string; beat?: BeatRoute } => {
       const clean = name.trim().replace(/\s+/g, ' ');
       if (!clean) return { ok: false, error: 'Enter a beat name.' };
       if (findBeatNameClash(beats, clean)) return { ok: false, error: `A beat named "${clean}" already exists.` };
-      const beat: BeatRoute = {
-        id: newBeatId(),
-        name: clean,
-        hub: opts?.hub ?? DEFAULT_BEAT_HUB,
-        stops: [],
-        label: clean,
-        active: true,
-      };
+      const base = configured ? beats : [];
+      const beat = buildBeatRecord(clean, base, opts);
       // The first save replaces the built-in default list with the owner's own.
-      void save([...(configured ? beats : []), beat]);
+      void save([...base, beat]);
       return { ok: true, beat };
     },
     [beats, configured, save]
@@ -116,7 +124,7 @@ export function useBeats() {
       for (const raw of names) {
         const clean = raw.trim().replace(/\s+/g, ' ');
         if (!clean || findBeatNameClash(base, clean)) continue;
-        base.push({ id: newBeatId(), name: clean, hub: DEFAULT_BEAT_HUB, stops: [], label: clean, active: true });
+        base.push(buildBeatRecord(clean, base));
         added++;
       }
       if (added > 0) void save(base);
@@ -127,15 +135,19 @@ export function useBeats() {
 
   /** Rename and keep every customer of the beat pointing at it (their `route` text follows the new name). */
   const renameBeat = useCallback(
-    (id: string, name: string): { ok: boolean; error?: string } => {
+    (
+      id: string,
+      name: string,
+      patch?: Partial<Pick<BeatRoute, 'active' | 'salesmanIds'>>,
+    ): { ok: boolean; error?: string } => {
       const clean = name.trim().replace(/\s+/g, ' ');
       const cur = beats.find((b) => b.id === id);
       if (!cur) return { ok: false, error: 'Beat not found.' };
       if (!clean) return { ok: false, error: 'Enter a beat name.' };
       if (findBeatNameClash(beats, clean, id)) return { ok: false, error: `A beat named "${clean}" already exists.` };
-      if (clean === cur.name) return { ok: true };
-      const members = customersIn(id);
-      void save(beats.map((b) => (b.id === id ? { ...b, name: clean, label: clean } : b)));
+      if (clean === cur.name && !patch) return { ok: true };
+      const members = clean !== cur.name ? customersIn(id) : [];
+      void save(beats.map((b) => (b.id === id ? { ...b, ...patch, name: clean, label: clean } : b)));
       for (const c of members) updateCustomer({ ...c, beatId: id, route: clean }, false);
       return { ok: true };
     },

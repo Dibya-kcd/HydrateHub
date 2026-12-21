@@ -62,7 +62,10 @@ export function suggestBeat<B extends BeatLike>(c: CustomerBeatFields, beats: B[
   let best: { beat: B; len: number } | undefined;
   for (const b of beats) {
     if (b.active === false) continue;
-    const terms = [b.name, ...(b.stops || []).map((s) => s.name)].map(normBeat).filter((t) => t.length >= 3);
+    const nameParts = b.name.split(/[/,]+/).map((p) => p.trim()).filter(Boolean);
+    const terms = Array.from(
+      new Set([b.name, ...nameParts, ...(b.stops || []).map((s) => s.name)].map(normBeat).filter((t) => t.length >= 3)),
+    );
     for (const t of terms) {
       if (text.includes(" " + t + " ") && (!best || t.length > best.len)) best = { beat: b, len: t.length };
     }

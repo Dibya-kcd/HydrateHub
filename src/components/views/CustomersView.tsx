@@ -59,6 +59,9 @@ export const CustomersView: React.FC = () => {
     getCustomerCreditSummary,
     applyAdvanceToInvoices,
     recordCustomerRefund,
+    addCustomerAdjustment,
+    updateCustomerAdjustment,
+    deleteCustomerAdjustment,
     products,
     palette,
     billingSettings,
@@ -77,7 +80,7 @@ export const CustomersView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [phoneDetailTab, setPhoneDetailTab] = useState<"summary" | "ledger">("summary");
-  const [ledgerFilter, setLedgerFilter] = useState<"all" | "bill" | "payment" | "return">("all");
+  const [ledgerFilter, setLedgerFilter] = useState<"all" | "bill" | "payment" | "return" | "adjustment">("all");
   const [expandedLedgerEntryId, setExpandedLedgerEntryId] = useState<string | null>(null);
   const [phoneFilterSheetOpen, setPhoneFilterSheetOpen] = useState(false);
   const [waPhonePrompt, setWaPhonePrompt] = useState<{ text: string; input: string } | null>(null);
@@ -710,6 +713,9 @@ export const CustomersView: React.FC = () => {
         recordCustomerPayment={recordCustomerPayment}
         updatePayment={updatePayment}
         deleteCustomer={deleteCustomer}
+        addCustomerAdjustment={addCustomerAdjustment}
+        updateCustomerAdjustment={updateCustomerAdjustment}
+        deleteCustomerAdjustment={deleteCustomerAdjustment}
       />
     );
   }

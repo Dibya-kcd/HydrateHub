@@ -1,5 +1,5 @@
 import React from "react";
-import { Bill, PaymentRecord, SalesReturn } from "../../../types";
+import { Bill, CustomerAdjustment, PaymentRecord, SalesReturn } from "../../../types";
 import { ToggleSwitch } from "../../ui";
 
 export type PartyTab = "customers" | "suppliers";
@@ -97,6 +97,14 @@ export type LedgerEntry =
       payment: PaymentRecord;
       amount: number;
       isLegacy: boolean;
+    }
+  | {
+      kind: "adjustment";
+      id: string;
+      date: string;
+      adjustment: CustomerAdjustment;
+      /** Signed balance impact: + = adds to due (debit), - = reduces due / adds advance (credit). */
+      amount: number;
     };
 
 export const CRATE_INPUT_CSS = `

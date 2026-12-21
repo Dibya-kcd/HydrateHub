@@ -78,7 +78,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
       const requested = sessionStorage.getItem('hh_settings_section') as SettingsSection | null;
       if (requested) {
         sessionStorage.removeItem('hh_settings_section');
-        if (requested !== 'opening' || currentUser?.role === 'admin') {
+        if ((requested !== 'opening' && requested !== 'beats') || currentUser?.role === 'admin') {
           setActiveSection(requested);
           setMobileSection(requested);
           return;
@@ -635,25 +635,19 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           ? 'a5'
           : 'a4';
 
-    const wrapMobileReturn = (node: React.ReactNode) =>
-      activeReturnIntent ? (
-        <>
-          <div className="hh-view pb-0 pt-2">
-            <CanonicalReturnBanner
-              intent={activeReturnIntent}
-              onReturn={() => {
-                const intent = activeReturnIntent;
-                setActiveReturnIntent(null);
-                returnFromCanonicalAction(intent);
-              }}
-              onDismiss={() => setActiveReturnIntent(null)}
-            />
-          </div>
-          {node}
-        </>
-      ) : (
-        node
-      );
+    const mobileReturnBanner = activeReturnIntent ? (
+      <CanonicalReturnBanner
+        intent={activeReturnIntent}
+        onReturn={() => {
+          const intent = activeReturnIntent;
+          setActiveReturnIntent(null);
+          returnFromCanonicalAction(intent);
+        }}
+        onDismiss={() => setActiveReturnIntent(null)}
+      />
+    ) : null;
+
+    const wrapMobileReturn = (node: React.ReactNode) => node;
 
     if (mobileSection === 'beats' && isOwnerAdmin) {
       return wrapMobileReturn(<BeatsSettings onBack={() => setMobileSection(null)} />);
@@ -808,8 +802,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
     }
 
     if (mobileSection === 'cloud') {
-      return wrapMobileReturn(
-        <>
+      return (
         <SettingsCloudMobile
           setMobileSection={setMobileSection}
           supabaseConfig={supabaseConfig}
@@ -821,13 +814,8 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
           isSaving={isSaving}
           toastMessage={toastMessage}
           setToastMessage={setToastMessage}
+          extraContent={isOwnerAdmin ? <GeminiCheckCard /> : undefined}
         />
-        {isOwnerAdmin && (
-          <div className="px-4 pb-24">
-            <GeminiCheckCard />
-          </div>
-        )}
-        </>
       );
     }
 
@@ -844,7 +832,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
       );
     }
 
-    return wrapMobileReturn(
+    return (
       <SettingsHomeMobile
         t={t}
         isOwnerAdmin={isOwnerAdmin}
@@ -853,6 +841,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
         ownerSub={ownerSub}
         setMobileSection={setMobileSection}
         onOpenActivityLog={() => setTab('activityLog')}
+        topBanner={mobileReturnBanner}
         isSaving={isSaving}
         toastMessage={toastMessage}
       />
@@ -944,9 +933,9 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
         )}
 
         {/* ========================================================================= */}
-        {/* SAVE SETTINGS ACTION BUTTON                  */}
+        {/* SAVE SETTINGS ACTION BUTTON (Business & Billing only)                     */}
         {/* ========================================================================= */}
-        {activeSection !== 'opening' && (
+        {(activeSection === 'business' || activeSection === 'billing') && (
           <div>
             <button
               type="button"
@@ -981,7 +970,7 @@ export const SettingsView: React.FC<{ initialSection?: SettingsSection | 'wareho
         {/* ========================================================================= */}
         {/* CARD 4: STAFF & ROLES (DATABASE BACKED)                                  */}
         {/* ========================================================================= */}
-        {activeSection === 'beats' && <BeatsSettings />}
+        {activeSection === 'beats' && currentUser?.role === 'admin' && <BeatsSettings />}
 
         {activeSection === 'staff' && (
           <SettingsStaffDesktop

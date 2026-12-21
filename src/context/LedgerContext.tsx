@@ -1514,6 +1514,86 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
+  const addCustomerAdjustmentAudited: LedgerContextType["addCustomerAdjustment"] = (adj) => {
+    const created = customerPayments.addCustomerAdjustment(adj);
+    if (created) {
+      const sign = created.direction === "debit" ? "+" : "−";
+      activityLogApi.recordActivity({
+        entityType: "customer",
+        entityId: created.customerId || created.customerName,
+        entityLabel: `${created.customerName} · ${created.category}`,
+        action: "create",
+        reason: created.note,
+        summary: `Added ledger adjustment for ${created.customerName} (${created.category}: ${sign}₹${created.amount})`,
+        after: {
+          adjustmentId: created.id,
+          date: created.date,
+          direction: created.direction,
+          category: created.category,
+          amount: created.amount,
+          note: created.note || "",
+        },
+      });
+    }
+    return created;
+  };
+
+  const updateCustomerAdjustmentAudited: LedgerContextType["updateCustomerAdjustment"] = (id, patch) => {
+    const before = customerPayments.customerAdjustments.find((a) => a.id === id);
+    const updated = customerPayments.updateCustomerAdjustment(id, patch);
+    if (updated && before) {
+      const sign = updated.direction === "debit" ? "+" : "−";
+      activityLogApi.recordActivity({
+        entityType: "customer",
+        entityId: updated.customerId || updated.customerName,
+        entityLabel: `${updated.customerName} · ${updated.category}`,
+        action: "edit",
+        reason: updated.note,
+        summary: `Edited ledger adjustment for ${updated.customerName} (${updated.category}: ${sign}₹${updated.amount})`,
+        before: {
+          date: before.date,
+          direction: before.direction,
+          category: before.category,
+          amount: before.amount,
+          note: before.note || "",
+        },
+        after: {
+          date: updated.date,
+          direction: updated.direction,
+          category: updated.category,
+          amount: updated.amount,
+          note: updated.note || "",
+        },
+      });
+    }
+    return updated;
+  };
+
+  const deleteCustomerAdjustmentAudited: LedgerContextType["deleteCustomerAdjustment"] = (id, reason) => {
+    const before = customerPayments.customerAdjustments.find((a) => a.id === id);
+    const ok = customerPayments.deleteCustomerAdjustment(id);
+    if (ok && before) {
+      const sign = before.direction === "debit" ? "+" : "−";
+      activityLogApi.recordActivity({
+        entityType: "customer",
+        entityId: before.customerId || before.customerName,
+        entityLabel: `${before.customerName} · ${before.category}`,
+        action: "delete",
+        reason,
+        summary: `Deleted ledger adjustment for ${before.customerName} (${before.category}: ${sign}₹${before.amount})`,
+        before: {
+          date: before.date,
+          direction: before.direction,
+          category: before.category,
+          amount: before.amount,
+          note: before.note || "",
+        },
+        after: null,
+      });
+    }
+    return ok;
+  };
+
   const updateProductFieldsAudited: LedgerContextType["updateProductFields"] = (id, patch) => {
     const before = products.find((p) => p.id === id);
     catalogPromoActions.updateProductFields(id, patch);
@@ -1899,6 +1979,10 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
         existingCustomers: customerPayments.existingCustomers,
         startBillForCustomer: customerPayments.startBillForCustomer,
         getCustomerLedger: customerPayments.getCustomerLedger,
+        customerAdjustments: customerPayments.customerAdjustments,
+        addCustomerAdjustment: addCustomerAdjustmentAudited,
+        updateCustomerAdjustment: updateCustomerAdjustmentAudited,
+        deleteCustomerAdjustment: deleteCustomerAdjustmentAudited,
         trips,
         addTrip: addTripAudited,
         toggleBillAssignment: tripActions.toggleBillAssignment,

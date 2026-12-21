@@ -14,6 +14,7 @@ import { todayISO } from "../../src/utils/dateLocal";
 
 function topicForCollectionKey(key: string): SyncTopic {
   if (key === "business_expenses") return "expenses";
+  if (key === "customer_adjustments") return "customers";
   if (key === "schemes" || key === "supplier_schemes") return "schemes";
   if (key.startsWith("deleted_")) return "deletions";
   return "inventory";

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   ChevronLeft,
@@ -238,68 +237,89 @@ export const ActivityLogView: React.FC = () => {
 
   const inspectedDiffs = inspectingEntry ? buildInspectorDiffs(inspectingEntry) : [];
 
-  return (
-    <div id="view-activity-log" className="hh-view mw-workspace w-full space-y-4 pb-24">
-      {/* Phone Header (matches other workspace screens with Back button) */}
-      <div className="hh-sales-top hh-sales-top--flush md:hidden">
-        <div className="hh-sales-top__row">
-          <button type="button" className="hh-inv-backbtn" onClick={goBack} aria-label="Back">
-            <ChevronLeft size={20} strokeWidth={2.4} aria-hidden="true" />
+  const topHeader = isPhone ? (
+    <div className="hh-sales-top hh-sales-top--flush hh-inv-top hh-inv-top--flow">
+      <div className="hh-sales-top__row">
+        <button type="button" className="hh-inv-backbtn" onClick={goBack} aria-label="Back">
+          <ChevronLeft size={20} strokeWidth={2.4} aria-hidden="true" />
+          <span>Global Activity Log</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleSyncLogs}
+          disabled={isSyncing}
+          className="hh-sales-top__pill cursor-pointer disabled:opacity-50"
+          aria-label="Sync Logs"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
+          <span>{isSyncing ? "Syncing" : "Sync"}</span>
+        </button>
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={goBack}
+          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer shrink-0"
+          aria-label="Go back"
+        >
+          <ChevronLeft size={18} strokeWidth={2.4} aria-hidden="true" />
+          <span>Back</span>
+        </button>
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
+            <History className="w-6 h-6 text-[var(--primary)] shrink-0" aria-hidden="true" />
             <span>Global Activity Log</span>
-          </button>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleSyncLogs}
-              disabled={isSyncing}
-              className="hh-sales-top__pill cursor-pointer disabled:opacity-50"
-              aria-label="Sync Logs"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
-              <span>{isSyncing ? "Syncing" : "Sync"}</span>
-            </button>
-          </div>
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Immutable audit trail of every edit, deletion, cancellation, and stock change with reasons
+          </p>
         </div>
       </div>
 
-      {/* Tablet / Desktop Header + Mobile Export Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="hidden md:flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={goBack}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer shrink-0"
-            aria-label="Go back"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Back</span>
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
-              <History className="w-6 h-6 text-[var(--primary)] shrink-0" aria-hidden="true" />
-              <span>Global Activity Log</span>
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Immutable audit trail of every edit, deletion, cancellation, and stock change with reasons
-            </p>
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={handleSyncLogs}
+          disabled={isSyncing}
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
+          <span>{isSyncing ? "Syncing..." : "Sync Logs"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={exportCsv}
+          disabled={filteredLogs.length === 0}
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+        >
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>CSV</span>
+        </button>
+        <button
+          type="button"
+          onClick={exportJson}
+          disabled={filteredLogs.length === 0}
+          className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+        >
+          <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>JSON</span>
+        </button>
+      </div>
+    </div>
+  );
 
+  const mainContent = (
+    <div className="space-y-4">
+      {isPhone && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSyncLogs}
-            disabled={isSyncing}
-            className="hidden md:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} aria-hidden="true" />
-            <span>{isSyncing ? "Syncing..." : "Sync Logs"}</span>
-          </button>
           <button
             type="button"
             onClick={exportCsv}
             disabled={filteredLogs.length === 0}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>CSV</span>
@@ -308,13 +328,13 @@ export const ActivityLogView: React.FC = () => {
             type="button"
             onClick={exportJson}
             disabled={filteredLogs.length === 0}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40"
           >
             <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
             <span>JSON</span>
           </button>
         </div>
-      </div>
+      )}
 
       {syncMsg && (
         <div
@@ -617,9 +637,10 @@ export const ActivityLogView: React.FC = () => {
           </table>
         </div>
       )}
+    </div>
+  );
 
-      {/* Diff Inspector Modal */}
-      {inspectingEntry && (
+  const inspectorModal = inspectingEntry ? (
         <BodyPortal>
         <div
           role="dialog"
@@ -746,7 +767,27 @@ export const ActivityLogView: React.FC = () => {
           </div>
         </div>
         </BodyPortal>
-      )}
+  ) : null;
+
+  if (isPhone) {
+    return (
+      <BodyPortal>
+        <div id="view-activity-log" className="rt-flow-phone">
+          {topHeader}
+          <div className="rt-flow-phone__body hh-inv-pb">
+            {mainContent}
+          </div>
+          {inspectorModal}
+        </div>
+      </BodyPortal>
+    );
+  }
+
+  return (
+    <div id="view-activity-log" className="hh-view mw-workspace w-full space-y-4 pb-24">
+      {topHeader}
+      {mainContent}
+      {inspectorModal}
     </div>
   );
 };

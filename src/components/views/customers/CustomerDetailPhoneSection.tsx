@@ -4,16 +4,19 @@ import {
   Edit2,
   MessageCircle,
   Phone,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { nameFromMap } from "../../../hooks/useAutoOdiaName";
 import {
   Bill,
   BillingSettings,
+  CustomerAdjustment,
   ExistingCustomer,
   PaymentRecord,
 } from "../../../types";
 import { money } from "../../../utils/billing";
+import { adjustmentCategoryLabel } from "../../../utils/customerAdjustments";
 import { formatBillNumber, formatBillRef } from "../../../utils/invoiceCommon";
 import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import {
@@ -49,8 +52,8 @@ export interface CustomerDetailPhoneSectionProps {
   onAlignReversalDates: (items: DateMismatchedReversal[]) => void;
   phoneDetailTab: "summary" | "ledger";
   setPhoneDetailTab: React.Dispatch<React.SetStateAction<"summary" | "ledger">>;
-  ledgerFilter: "all" | "bill" | "payment" | "return";
-  setLedgerFilter: React.Dispatch<React.SetStateAction<"all" | "bill" | "payment" | "return">>;
+  ledgerFilter: "all" | "bill" | "payment" | "return" | "adjustment";
+  setLedgerFilter: React.Dispatch<React.SetStateAction<"all" | "bill" | "payment" | "return" | "adjustment">>;
   expandedLedgerEntryId: string | null;
   setExpandedLedgerEntryId: React.Dispatch<React.SetStateAction<string | null>>;
   setWaPhonePrompt: React.Dispatch<React.SetStateAction<{ text: string; input: string } | null>>;
@@ -63,6 +66,11 @@ export interface CustomerDetailPhoneSectionProps {
   openEditCustomer: (ec: ExistingCustomer) => void;
   startBillForCustomer: (name: string, phone?: string) => void;
   applyAdvanceToInvoices: (customerName: string) => void;
+  adjustmentsCount?: number;
+  totalAdjustments?: number;
+  onOpenAdjustment?: () => void;
+  onEditAdjustment?: (adj: CustomerAdjustment) => void;
+  onDeleteAdjustment?: (adj: CustomerAdjustment) => void;
 }
 
 export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProps> = ({
@@ -107,6 +115,11 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
   openEditCustomer,
   startBillForCustomer,
   applyAdvanceToInvoices,
+  adjustmentsCount = 0,
+  totalAdjustments = 0,
+  onOpenAdjustment,
+  onEditAdjustment,
+  onDeleteAdjustment,
 }) => (
   <>
     <div className="hh-sales-top">
@@ -152,6 +165,7 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
             { id: "bill", label: t("parties.bills") },
             { id: "payment", label: t("parties.payments") },
             { id: "return", label: t("parties.returns") },
+            ...(adjustmentsCount > 0 ? [{ id: "adjustment" as const, label: "Adjust" }] : []),
           ] as const).map((chip) => (
             <button
               key={chip.id}
@@ -318,6 +332,75 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
                 );
               }
 
+              if (entry.kind === "adjustment") {
+                const adj = entry.adjustment;
+                const isDebit = adj.direction === "debit";
+                const isExpanded = expandedLedgerEntryId === entry.id;
+                return (
+                  <div key={entry.id} className="hh-timeline__item">
+                    <span
+                      className={`hh-timeline__dot ${
+                        isDebit ? "hh-timeline__dot--due" : "hh-timeline__dot--paid"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setExpandedLedgerEntryId(isExpanded ? null : entry.id)}
+                      className="w-full text-left flex items-start justify-between gap-2 bg-transparent border-0 p-0 cursor-pointer"
+                      style={{ minHeight: "36px" }}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-bold break-words" style={{ color: "var(--text)" }}>
+                          {adjustmentCategoryLabel(adj.category)}
+                          <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10.5px] font-semibold align-middle">
+                            {isDebit ? "Charge" : "Credit"}
+                          </span>
+                        </span>
+                        <span className="block text-xs mt-0.5" style={{ color: "var(--text-2)" }}>
+                          {formatPhoneLedgerDate(entry.date)}
+                          {adj.note ? ` · ${adj.note}` : ""}
+                        </span>
+                      </span>
+                      <span className="text-right shrink-0">
+                        <span
+                          className="block text-[13.5px] font-extrabold tabular-nums"
+                          style={{ color: isDebit ? "var(--due)" : "var(--paid)" }}
+                        >
+                          {isDebit ? "+" : "−"}₹{money(adj.amount)}
+                        </span>
+                        <span className="block text-[11px] tabular-nums mt-0.5" style={{ color: "var(--text-2)" }}>
+                          {balLabel}
+                        </span>
+                      </span>
+                    </button>
+                    {isExpanded && (onEditAdjustment || onDeleteAdjustment) && (
+                      <div className="flex items-center gap-3 mt-1.5 pb-1">
+                        {onEditAdjustment && (
+                          <button
+                            type="button"
+                            onClick={() => onEditAdjustment(adj)}
+                            className="text-xs font-bold bg-transparent border-0 p-0 cursor-pointer"
+                            style={{ color: "var(--primary)", minHeight: "28px" }}
+                          >
+                            {t("common.edit")}
+                          </button>
+                        )}
+                        {onDeleteAdjustment && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteAdjustment(adj)}
+                            className="text-xs font-bold bg-transparent border-0 p-0 cursor-pointer"
+                            style={{ color: "var(--due)", minHeight: "28px" }}
+                          >
+                            {t("common.delete")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               const p = entry.payment;
               const isExpanded = expandedLedgerEntryId === entry.id;
               const isReversal = Boolean(p.reversalOf);
@@ -476,6 +559,17 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
           {t("parties.customerLedger")}
         </button>
 
+        {onOpenAdjustment && (
+          <button
+            type="button"
+            onClick={onOpenAdjustment}
+            className="rt-btn-outline w-full flex items-center justify-center gap-2"
+          >
+            <SlidersHorizontal size={15} />
+            Adjust balance (transport / discount)
+          </button>
+        )}
+
         {statementWaUrl ? (
           <a
             href={statementWaUrl}
@@ -583,6 +677,18 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
           </div>
         </div>
 
+        {totalAdjustments !== 0 && (
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-600">Net adjustments</span>
+            <span
+              className="font-extrabold tabular-nums"
+              style={{ color: totalAdjustments > 0 ? "var(--due)" : "var(--paid)" }}
+            >
+              {totalAdjustments > 0 ? "+" : "−"}₹{money(Math.abs(totalAdjustments))}
+            </span>
+          </div>
+        )}
+
         {(creditSummary.canApply || creditSummary.advance > 0.004) && (
           <div className="rt-noti flex-col items-stretch gap-2">
             <span>
@@ -660,6 +766,17 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
         >
           {t("parties.customerLedger")}
         </button>
+
+        {onOpenAdjustment && (
+          <button
+            type="button"
+            onClick={onOpenAdjustment}
+            className="rt-btn-outline w-full flex items-center justify-center gap-2"
+          >
+            <SlidersHorizontal size={15} />
+            Adjust balance (transport / discount)
+          </button>
+        )}
 
         <div className="flex items-center justify-center gap-5 pt-1">
           {c.phone && (

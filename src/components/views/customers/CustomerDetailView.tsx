@@ -4,6 +4,9 @@ import { MessageCircle } from "lucide-react";
 import {
   Bill,
   BillingSettings,
+  CustomerAdjustment,
+  CustomerAdjustmentCategory,
+  CustomerAdjustmentDirection,
   ExistingCustomer,
   OrganizationProfile,
   PaymentMode,
@@ -11,6 +14,7 @@ import {
   Product,
 } from "../../../types";
 import { money } from "../../../utils/billing";
+import { adjustmentCategoryLabel } from "../../../utils/customerAdjustments";
 import { openExternalUrl } from "../../../utils/openExternalUrl";
 import type { DateMismatchedReversal } from "../../../utils/paymentReversal";
 import { normCustName } from "../../../context/ledgerHelpers";
@@ -18,6 +22,7 @@ import { nameFromMap } from "../../../hooks/useAutoOdiaName";
 import { ConfirmModal } from "../../ui";
 import { RecordPaymentModal } from "../../common/RecordPaymentModal";
 import { RecordRefundModal } from "../../common/RecordRefundModal";
+import { CustomerAdjustmentModal } from "../../common/CustomerAdjustmentModal";
 import { computeCustomerDetailLedger } from "./useCustomerDetailLedger";
 import { CustomerDetailPhoneSection } from "./CustomerDetailPhoneSection";
 import { CustomerDetailDesktopSection } from "./CustomerDetailDesktopSection";
@@ -38,8 +43,8 @@ export interface CustomerDetailViewProps {
   palette: any;
   phoneDetailTab: "summary" | "ledger";
   setPhoneDetailTab: React.Dispatch<React.SetStateAction<"summary" | "ledger">>;
-  ledgerFilter: "all" | "bill" | "payment" | "return";
-  setLedgerFilter: React.Dispatch<React.SetStateAction<"all" | "bill" | "payment" | "return">>;
+  ledgerFilter: "all" | "bill" | "payment" | "return" | "adjustment";
+  setLedgerFilter: React.Dispatch<React.SetStateAction<"all" | "bill" | "payment" | "return" | "adjustment">>;
   expandedLedgerEntryId: string | null;
   setExpandedLedgerEntryId: React.Dispatch<React.SetStateAction<string | null>>;
   waPhonePrompt: { text: string; input: string } | null;
@@ -77,6 +82,14 @@ export interface CustomerDetailViewProps {
   ) => boolean;
   updatePayment?: (updated: PaymentRecord, reason?: string) => boolean;
   deleteCustomer: (id: string, comment?: string, opts?: { removePayments?: boolean }) => void;
+  addCustomerAdjustment?: (
+    adj: Omit<CustomerAdjustment, "id" | "createdAt" | "updatedAt" | "recordedBy">,
+  ) => CustomerAdjustment | null;
+  updateCustomerAdjustment?: (
+    id: string,
+    patch: Partial<Pick<CustomerAdjustment, "date" | "direction" | "category" | "amount" | "note">>,
+  ) => CustomerAdjustment | null;
+  deleteCustomerAdjustment?: (id: string, reason?: string) => boolean;
 }
 
 export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
@@ -119,8 +132,14 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
   recordCustomerPayment,
   updatePayment,
   deleteCustomer,
+  addCustomerAdjustment,
+  updateCustomerAdjustment,
+  deleteCustomerAdjustment,
 }) => {
   const [showReversed, setShowReversed] = useState(false);
+  const [showAdjustmentModal, setShowAdjustmentModal] = useState(false);
+  const [adjustmentToEdit, setAdjustmentToEdit] = useState<CustomerAdjustment | null>(null);
+  const [adjustmentToDelete, setAdjustmentToDelete] = useState<CustomerAdjustment | null>(null);
   useEffect(() => {
     setShowReversed(false);
   }, [c.id, c.name]);
@@ -143,6 +162,8 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
     hasAdvanceScreen,
     creditLimitPct,
     phoneLedgerEntries,
+    totalAdjustments,
+    adjustmentsCount,
   } = computeCustomerDetailLedger({
     customer: c,
     language,
@@ -211,6 +232,27 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           openEditCustomer={openEditCustomer}
           startBillForCustomer={startBillForCustomer}
           applyAdvanceToInvoices={applyAdvanceToInvoices}
+          adjustmentsCount={adjustmentsCount}
+          totalAdjustments={totalAdjustments}
+          onOpenAdjustment={
+            addCustomerAdjustment
+              ? () => {
+                  setAdjustmentToEdit(null);
+                  setShowAdjustmentModal(true);
+                }
+              : undefined
+          }
+          onEditAdjustment={
+            updateCustomerAdjustment
+              ? (adj) => {
+                  setAdjustmentToEdit(adj);
+                  setShowAdjustmentModal(true);
+                }
+              : undefined
+          }
+          onDeleteAdjustment={
+            deleteCustomerAdjustment ? (adj) => setAdjustmentToDelete(adj) : undefined
+          }
         />
       ) : (
         <CustomerDetailDesktopSection
@@ -246,6 +288,26 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           openEditCustomer={openEditCustomer}
           startBillForCustomer={startBillForCustomer}
           applyAdvanceToInvoices={applyAdvanceToInvoices}
+          totalAdjustments={totalAdjustments}
+          onOpenAdjustment={
+            addCustomerAdjustment
+              ? () => {
+                  setAdjustmentToEdit(null);
+                  setShowAdjustmentModal(true);
+                }
+              : undefined
+          }
+          onEditAdjustment={
+            updateCustomerAdjustment
+              ? (adj) => {
+                  setAdjustmentToEdit(adj);
+                  setShowAdjustmentModal(true);
+                }
+              : undefined
+          }
+          onDeleteAdjustment={
+            deleteCustomerAdjustment ? (adj) => setAdjustmentToDelete(adj) : undefined
+          }
         />
       )}
 
@@ -289,6 +351,56 @@ export const CustomerDetailView: React.FC<CustomerDetailViewProps> = ({
           onSave={(amount, date, mode, note) =>
             recordCustomerRefund(c.name, amount, date, mode, note, c.id)
           }
+        />
+      )}
+
+      {/* Non-cash balance adjustment (transportation, discount, rounding, other) */}
+      {showAdjustmentModal && (
+        <CustomerAdjustmentModal
+          customerName={nameFromMap(customerNameMap, c, language)}
+          currentRawBalance={rawBalance}
+          adjustmentToEdit={adjustmentToEdit}
+          onClose={() => {
+            setShowAdjustmentModal(false);
+            setAdjustmentToEdit(null);
+          }}
+          onSave={(payload: {
+            date: string;
+            direction: CustomerAdjustmentDirection;
+            category: CustomerAdjustmentCategory;
+            amount: number;
+            note?: string;
+          }) => {
+            if (adjustmentToEdit && updateCustomerAdjustment) {
+              return Boolean(updateCustomerAdjustment(adjustmentToEdit.id, payload));
+            }
+            if (!addCustomerAdjustment) return false;
+            return Boolean(
+              addCustomerAdjustment({
+                customerId: c.id,
+                customerName: c.name,
+                customerPhone: c.phone || undefined,
+                ...payload,
+              }),
+            );
+          }}
+        />
+      )}
+
+      {/* Delete adjustment confirm */}
+      {adjustmentToDelete && deleteCustomerAdjustment && (
+        <ConfirmModal
+          isOpen
+          variant="danger"
+          title="Delete adjustment?"
+          subtitle={`${adjustmentCategoryLabel(adjustmentToDelete.category)} · ${adjustmentToDelete.direction === "debit" ? "+" : "−"}₹${money(adjustmentToDelete.amount)}`}
+          message={`Remove this ${adjustmentCategoryLabel(adjustmentToDelete.category).toLowerCase()} adjustment from ${c.name}'s ledger? Their balance will recalculate immediately.`}
+          confirmButtonLabel="Delete Adjustment"
+          onClose={() => setAdjustmentToDelete(null)}
+          onConfirm={() => {
+            deleteCustomerAdjustment(adjustmentToDelete.id, "Removed from customer ledger");
+            setAdjustmentToDelete(null);
+          }}
         />
       )}
 
