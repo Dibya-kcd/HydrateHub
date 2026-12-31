@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronLeft, Pencil, Plus, Route, Search, Trash2, Users, X } from 'lucide-react';
 import { useLedger } from '../../context/LedgerContext';
-import { useBeats } from '../../hooks/useBeats';
+import { isBillOnlyBeatCustomer, useBeats } from '../../hooks/useBeats';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { SUGGESTED_BEAT_NAMES, beatOfCustomer, placesWithoutBeat, suggestBeat } from '../../utils/beats';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
@@ -15,7 +15,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
   const isPhone = useIsMobile(1023);
   const { currentUser, salesmen, customers, goBack } = useLedger();
   const {
-    beats, configured, addBeat, addBeats, renameBeat, updateBeat, deleteBeat, assignCustomers, customersIn,
+    beats, configured, billOnlyCustomers, addBeat, addBeats, renameBeat, updateBeat, deleteBeat, assignCustomers, assignCustomersBatch, customersIn,
   } = useBeats();
 
   const handleBack = () => {
@@ -38,10 +38,11 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
   const [custSearch, setCustSearch] = useState('');
   const [custFilter, setCustFilter] = useState<'all' | 'in' | 'unassigned'>('all');
 
-  // Unassigned customer quick-assign state
+  // Unassigned customer quick-assign / bulk-assign state
   const [unassignedOpen, setUnassignedOpen] = useState(false);
   const [unassignedSearch, setUnassignedSearch] = useState('');
   const [unassignedTargetBeatId, setUnassignedTargetBeatId] = useState('');
+  const [unassignedSelected, setUnassignedSelected] = useState<Set<string>>(new Set());
 
   // Phone sub-screen state
   const [phoneSelectedId, setPhoneSelectedId] = useState<string | null>(null);
@@ -52,8 +53,11 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
   const [phoneMoveTargetId, setPhoneMoveTargetId] = useState('');
 
   const allCustomers = useMemo(
-    () => [...(customers || [])].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
-    [customers],
+    () =>
+      [...(customers || []), ...billOnlyCustomers].sort((a, b) =>
+        (a.name || '').localeCompare(b.name || ''),
+      ),
+    [customers, billOnlyCustomers],
   );
   const staff = useMemo(() => (salesmen || []).filter((s) => s.active !== false), [salesmen]);
   const unassigned = useMemo(
@@ -202,7 +206,11 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
           {filteredPickerCustomers.map((c) => {
             const curBeat = beatOfCustomer(c, beats);
             const isIn = curBeat?.id === targetBeatId;
-            const sub = [c.phone, c.city || c.route || c.address].filter(Boolean).join(' · ');
+            const sub = [
+              c.phone,
+              c.city || c.route || c.address,
+              isBillOnlyBeatCustomer(c.id) ? 'From bills' : '',
+            ].filter(Boolean).join(' · ');
             return (
               <label
                 key={c.id}
@@ -244,6 +252,44 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
 
     if (activeBeatOptions.length === 0) return null;
 
+    const MAX_SHOWN = 200;
+    const visible = filteredUnassigned.slice(0, MAX_SHOWN);
+    const unassignedIdSet = new Set(unassigned.map((c) => c.id));
+    const selectedIds = Array.from(unassignedSelected).filter((id) => unassignedIdSet.has(id));
+    const visibleSelectedCount = visible.filter((c) => unassignedSelected.has(c.id)).length;
+    const allVisibleSelected = visible.length > 0 && visibleSelectedCount === visible.length;
+    const targetBeat = activeBeatOptions.find((b) => b.id === chosenBeatId);
+
+    const toggleOne = (id: string) => {
+      setUnassignedSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    };
+
+    const toggleAllVisible = () => {
+      setUnassignedSelected((prev) => {
+        const next = new Set(prev);
+        if (allVisibleSelected) {
+          for (const c of visible) next.delete(c.id);
+        } else {
+          for (const c of visible) next.add(c.id);
+        }
+        return next;
+      });
+    };
+
+    const assignSelectedBatch = () => {
+      if (selectedIds.length === 0 || !chosenBeatId) return;
+      const n = assignCustomers(selectedIds, chosenBeatId);
+      setUnassignedSelected(new Set());
+      if (n > 0) {
+        say('ok', `${n} customer${n === 1 ? '' : 's'} assigned to ${targetBeat?.name || 'beat'}.`);
+      }
+    };
+
     return (
       <div className="pt-2 border-t border-slate-100 space-y-2.5">
         <div className="flex flex-col sm:flex-row gap-2">
@@ -253,7 +299,7 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
               type="search"
               value={unassignedSearch}
               onChange={(e) => setUnassignedSearch(e.target.value)}
-              placeholder="Search unassigned customers..."
+              placeholder="Search by name, phone, or area..."
               className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white"
             />
           </div>
@@ -269,25 +315,85 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
           </select>
         </div>
 
-        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-          {filteredUnassigned.length === 0 ? (
+        {visible.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-3 min-w-0">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleAllVisible}
+                  className="size-4 accent-[var(--primary)] shrink-0"
+                />
+                <span>
+                  {allVisibleSelected
+                    ? `Unselect all (${visible.length})`
+                    : `Select all (${visible.length})`}
+                </span>
+              </label>
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setUnassignedSelected(new Set())}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={assignSelectedBatch}
+              className={`${btn} bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed shrink-0`}
+            >
+              {selectedIds.length > 0 ? `Assign selected (${selectedIds.length})` : 'Assign selected'}
+            </button>
+          </div>
+        )}
+
+        <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+          {visible.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-slate-500">No matching unassigned customers.</div>
           ) : (
-            filteredUnassigned.slice(0, 100).map((c) => {
-              const sub = [c.phone, c.city || c.route || c.address].filter(Boolean).join(' · ');
+            visible.map((c) => {
+              const checked = unassignedSelected.has(c.id);
+              const sub = [
+                c.phone,
+                c.city || c.route || c.address,
+                isBillOnlyBeatCustomer(c.id) ? 'From bills' : '',
+              ].filter(Boolean).join(' · ');
               return (
-                <div key={c.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-slate-900 truncate">{c.name}</div>
-                    {sub && <div className="text-[11px] text-slate-500 truncate">{sub}</div>}
-                  </div>
+                <div
+                  key={c.id}
+                  className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
+                    checked ? 'bg-blue-50/60' : ''
+                  }`}
+                >
+                  <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleOne(c.id)}
+                      className="size-4 accent-[var(--primary)] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-900 truncate">{c.name}</div>
+                      {sub && <div className="text-[11px] text-slate-500 truncate">{sub}</div>}
+                    </div>
+                  </label>
                   <button
                     type="button"
-                    className={`${btn} bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] shrink-0`}
+                    className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shrink-0`}
                     onClick={() => {
-                      const target = activeBeatOptions.find((b) => b.id === chosenBeatId);
                       const n = assignCustomers([c.id], chosenBeatId);
-                      if (n > 0) say('ok', `${c.name} assigned to ${target?.name || 'beat'}.`);
+                      setUnassignedSelected((prev) => {
+                        if (!prev.has(c.id)) return prev;
+                        const next = new Set(prev);
+                        next.delete(c.id);
+                        return next;
+                      });
+                      if (n > 0) say('ok', `${c.name} assigned to ${targetBeat?.name || 'beat'}.`);
                     }}
                   >
                     Assign
@@ -297,6 +403,11 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
             })
           )}
         </div>
+        {filteredUnassigned.length > MAX_SHOWN && (
+          <p className="text-[11px] text-slate-500 px-1 tabular-nums">
+            Showing first {MAX_SHOWN} of {filteredUnassigned.length} unassigned customers. Use search to narrow down.
+          </p>
+        )}
       </div>
     );
   };
@@ -704,7 +815,9 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                     <div className="text-xs text-slate-500 tabular-nums">
                       {unassigned.length === 0
                         ? 'All customers are mapped to a beat.'
-                        : `${unassigned.length} unassigned`}
+                        : matches.length > 0
+                          ? `${unassigned.length} unassigned · ${matches.length} address match${matches.length === 1 ? '' : 'es'}`
+                          : `${unassigned.length} unassigned · no address matches found`}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -761,12 +874,10 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                       type="button"
                       className="hh-inv-btn-primary w-full"
                       onClick={() => {
-                        const byBeat = new Map<string, string[]>();
-                        for (const { c, beat } of matches) {
-                          if (!matchOff.has(c.id)) byBeat.set(beat.id, [...(byBeat.get(beat.id) || []), c.id]);
-                        }
-                        let n = 0;
-                        byBeat.forEach((ids, beatId) => { n += assignCustomers(ids, beatId); });
+                        const assignments = matches
+                          .filter(({ c }) => !matchOff.has(c.id))
+                          .map(({ c, beat }) => ({ customerId: c.id, beatId: beat.id }));
+                        const n = assignCustomersBatch(assignments);
                         setMatchOpen(false);
                         say('ok', `${n} customer${n === 1 ? '' : 's'} added to their beats.`);
                       }}
@@ -1090,7 +1201,9 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
                   {unassigned.length === 0
                     ? 'All customers are assigned to a beat.'
-                    : `${unassigned.length} customer${unassigned.length === 1 ? '' : 's'} not assigned to a beat yet.`}
+                    : matches.length > 0
+                      ? `${unassigned.length} customer${unassigned.length === 1 ? '' : 's'} not assigned yet · ${matches.length} auto-match${matches.length === 1 ? '' : 'es'} ready.`
+                      : `${unassigned.length} customer${unassigned.length === 1 ? '' : 's'} not assigned yet · no automatic address matches found.`}
                 </p>
               </div>
             </div>
@@ -1138,10 +1251,10 @@ export const BeatsSettings: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 type="button"
                 className={`${btn} bg-[var(--primary)] text-white hover:bg-[var(--primary-hover)] mt-3`}
                 onClick={() => {
-                  const byBeat = new Map<string, string[]>();
-                  for (const { c, beat } of matches) if (!matchOff.has(c.id)) byBeat.set(beat.id, [...(byBeat.get(beat.id) || []), c.id]);
-                  let n = 0;
-                  byBeat.forEach((ids, beatId) => { n += assignCustomers(ids, beatId); });
+                  const assignments = matches
+                    .filter(({ c }) => !matchOff.has(c.id))
+                    .map(({ c, beat }) => ({ customerId: c.id, beatId: beat.id }));
+                  const n = assignCustomersBatch(assignments);
                   setMatchOpen(false);
                   say('ok', `${n} customer${n === 1 ? '' : 's'} added to their beats.`);
                 }}

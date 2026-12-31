@@ -4,13 +4,13 @@ import { Modal } from '../ui/Modal';
 import { useLedger } from '../../context/LedgerContext';
 import type { Bill } from '../../types';
 import { money } from '../../utils/billing';
-import { returnableQtyByProduct } from '../../utils/salesReturns';
+import { returnableQtyByProduct, roundQty } from '../../utils/salesReturns';
 import { SalesReturnModal } from './SalesReturnModal';
 
 /** Crates of this invoice that can still come back. 0 for cancelled or fully returned invoices. */
 export const returnableCrates = (b: Bill): number => {
   if (b.status === 'cancelled') return 0;
-  return Object.values(returnableQtyByProduct(b)).reduce((s, q) => s + q, 0);
+  return roundQty(Object.values(returnableQtyByProduct(b)).reduce((s, q) => s + q, 0));
 };
 
 interface Props {

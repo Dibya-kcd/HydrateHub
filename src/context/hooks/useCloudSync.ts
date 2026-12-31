@@ -54,6 +54,7 @@ import type {
   Warehouse,
 } from "../../types";
 import { keepLocalProductFields } from "../../utils/billExtra";
+import { sameCustomerList } from "../../utils/customerDedupe";
 import { generateBatchNumber, generateSkuId, normalizeTrip, productTaxFields, resolveItemLandedCrateCost } from "../../utils/billing";
 import {
   cacheBillingSettingsLocally,
@@ -873,6 +874,18 @@ export function useCloudSync({
           setSalesmen(remote.salesmen);
         }
 
+        if (Array.isArray(remote.customers) && remote.customers.length > 0) {
+          const mergedCustomers = dedupeSameShopCustomers(
+            withoutDeletedCustomers(
+              mergeCustomersNewestWins(customersRef.current, remote.customers),
+            ),
+          ).customers;
+          if (!sameCustomerList(customersRef.current, mergedCustomers)) {
+            customersRef.current = mergedCustomers;
+            setCustomers(mergedCustomers);
+          }
+        }
+
         if (remote.orgProfile) {
           setOrgProfile(remote.orgProfile);
         } else if (orgProfile && !(isServerProxyMode() && currentRole === "salesman")) {
@@ -1328,8 +1341,10 @@ export function useCloudSync({
                       mergeCustomersNewestWins(customersRef.current, remote),
                     ),
                   ).customers;
-                  customersRef.current = merged;
-                  setCustomers(merged);
+                  if (!sameCustomerList(customersRef.current, merged)) {
+                    customersRef.current = merged;
+                    setCustomers(merged);
+                  }
                 }
               })
               .catch(() => {});
@@ -1403,8 +1418,10 @@ export function useCloudSync({
                           mergeCustomersNewestWins(customersRef.current, remote),
                         ),
                       ).customers;
-                      customersRef.current = merged;
-                      setCustomers(merged);
+                      if (!sameCustomerList(customersRef.current, merged)) {
+                        customersRef.current = merged;
+                        setCustomers(merged);
+                      }
                     }
                   })
                   .catch(() => {});

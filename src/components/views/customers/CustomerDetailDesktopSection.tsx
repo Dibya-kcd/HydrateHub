@@ -283,69 +283,77 @@ export const CustomerDetailDesktopSection: React.FC<CustomerDetailDesktopSection
         </div>
       )}
 
-      {/* Primary actions — stack on narrow screens, row on sm+ */}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <button
-          type="button"
-          onClick={() => startBillForCustomer(c.name, c.phone)}
-          className="flex-1 py-3 rounded-xl bg-[var(--primary)] text-white font-semibold text-sm cursor-pointer active:scale-[0.99] flex items-center justify-center gap-1.5"
-        >
-          <FileText className="w-4 h-4" />
-          New bill
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowRecordPayment(true)}
-          className="flex-1 py-3 rounded-xl bg-white border border-[var(--primary)]/30 text-[var(--primary)] font-semibold text-sm cursor-pointer active:scale-[0.99] flex items-center justify-center gap-1.5"
-        >
-          <CreditCard className="w-4 h-4" />
-          Record payment
-        </button>
-        {onOpenAdjustment && (
+      {/* Primary actions — unchanged on mobile/tablet; balanced two-row layout on desktop (lg+) */}
+      <div className="flex flex-col sm:flex-row lg:flex-col gap-2 lg:gap-2.5">
+        <div className="contents lg:grid lg:grid-cols-2 lg:gap-2.5">
           <button
             type="button"
-            onClick={onOpenAdjustment}
-            className="px-4 py-3 rounded-xl bg-white border border-black/15 text-slate-800 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-slate-50 cursor-pointer"
+            onClick={() => startBillForCustomer(c.name, c.phone)}
+            className="flex-1 lg:w-full px-4 py-3 rounded-xl bg-[var(--primary)] hover:opacity-95 text-white font-semibold text-sm cursor-pointer active:scale-[0.99] transition-opacity flex items-center justify-center gap-2 whitespace-nowrap min-h-[44px]"
           >
-            <SlidersHorizontal className="w-4 h-4 text-slate-600" />
-            Adjust
+            <FileText className="w-4 h-4 shrink-0" />
+            <span>New bill</span>
           </button>
-        )}
-        {statementWaUrl ? (
-          <a
-            href={statementWaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-4 py-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-100"
-          >
-            <Share2 className="w-4 h-4 text-emerald-700" /> Share
-          </a>
-        ) : (
           <button
             type="button"
-            onClick={() => setWaPhonePrompt({ text: statementWaText, input: "" })}
-            className="px-4 py-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-100 cursor-pointer"
+            onClick={() => setShowRecordPayment(true)}
+            className="flex-1 lg:w-full px-4 py-3 rounded-xl bg-white hover:bg-slate-50 border border-[var(--primary)]/30 text-[var(--primary)] font-semibold text-sm cursor-pointer active:scale-[0.99] transition-colors flex items-center justify-center gap-2 whitespace-nowrap min-h-[44px]"
           >
-            <Share2 className="w-4 h-4 text-emerald-700" /> Share
+            <CreditCard className="w-4 h-4 shrink-0" />
+            <span>Record payment</span>
           </button>
-        )}
-        <div className="flex gap-2">
-          {c.phone && (
-            <a
-              href={`tel:${c.phone}`}
-              className="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-white border border-black/10 text-slate-800 font-semibold text-sm flex items-center justify-center gap-1.5"
+        </div>
+        <div className="contents lg:flex lg:flex-row lg:items-stretch lg:gap-2">
+          {onOpenAdjustment && (
+            <button
+              type="button"
+              onClick={onOpenAdjustment}
+              className="lg:flex-1 px-4 py-3 rounded-xl bg-white border border-black/15 text-slate-800 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-slate-50 cursor-pointer transition-colors whitespace-nowrap min-h-[44px]"
             >
-              <Phone className="w-4 h-4" /> Call
-            </a>
+              <SlidersHorizontal className="w-4 h-4 shrink-0 text-slate-600" />
+              <span>Adjust</span>
+            </button>
           )}
-          <button
-            type="button"
-            onClick={() => setCustomerToDelete(c)}
-            className="px-3 py-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-100 cursor-pointer"
-            aria-label="Delete customer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {statementWaUrl ? (
+            <a
+              href={statementWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="lg:flex-1 px-4 py-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-100 transition-colors whitespace-nowrap min-h-[44px]"
+            >
+              <Share2 className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>Share</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setWaPhonePrompt({ text: statementWaText, input: "" })}
+              className="lg:flex-1 px-4 py-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-sm flex items-center justify-center gap-1.5 hover:bg-emerald-100 cursor-pointer transition-colors whitespace-nowrap min-h-[44px]"
+            >
+              <Share2 className="w-4 h-4 shrink-0 text-emerald-700" />
+              <span>Share</span>
+            </button>
+          )}
+          <div className="flex gap-2 lg:contents">
+            {c.phone && (
+              <a
+                href={`tel:${c.phone}`}
+                className="flex-1 sm:flex-none lg:flex-1 px-4 py-3 rounded-xl bg-white hover:bg-slate-50 border border-black/10 text-slate-800 font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap min-h-[44px]"
+              >
+                <Phone className="w-4 h-4 shrink-0" />
+                <span>Call</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setCustomerToDelete(c)}
+              className="px-3 lg:px-0 lg:w-11 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-100 cursor-pointer transition-colors flex items-center justify-center shrink-0 min-h-[44px]"
+              aria-label="Delete customer"
+              title="Delete customer"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" />
+            </button>
+          </div>
         </div>
       </div>
 

@@ -104,11 +104,14 @@ export function formatBillRefForError(bill: {
 
 export function normalizeBillForValidation(raw: any): Bill {
   const base =
-    raw && raw.amountPaid === undefined && raw.amount_paid !== undefined
+    raw && raw.extra && typeof raw.extra === "object"
       ? applyBillExtra(
           {
             ...raw,
-            amountPaid: Number(raw.amount_paid) || 0,
+            amountPaid:
+              raw.amountPaid !== undefined
+                ? Number(raw.amountPaid) || 0
+                : Number(raw.amount_paid) || 0,
             warehouseId: raw.warehouseId ?? raw.warehouse_id ?? "",
             salesmanId: raw.salesmanId ?? raw.salesman_id ?? undefined,
           },
@@ -126,6 +129,8 @@ export function normalizeBillForValidation(raw: any): Bill {
     freeQty: Number(it?.freeQty ?? it?.free_qty ?? 0) || 0,
   }));
 
+  const rawCancelledReturns = base.cancelledReturns ?? base.cancelled_returns;
+
   return {
     ...base,
     id: Number(base.id),
@@ -138,6 +143,7 @@ export function normalizeBillForValidation(raw: any): Bill {
     tripId: base.tripId !== undefined ? base.tripId : base.trip_id,
     customerId: base.customerId ?? base.customer_id,
     returns: Array.isArray(base.returns) ? base.returns : [],
+    cancelledReturns: Array.isArray(rawCancelledReturns) ? rawCancelledReturns : [],
     items,
   } as Bill;
 }
@@ -311,6 +317,39 @@ function qtyByProductMap(items: BillItem[]): Record<number, number> {
   return m;
 }
 
+function returnSignature(list: unknown): string {
+  if (!Array.isArray(list) || list.length === 0) return "";
+  return list
+    .map((r: any) =>
+      [
+        String(r?.id || ""),
+        String(r?.creditNoteNo || ""),
+        String(r?.revisedAt || ""),
+        String(r?.cancelledAt || ""),
+        String(Number(r?.totalCredit) || 0),
+        Array.isArray(r?.lines)
+          ? r.lines
+              .map(
+                (l: any) =>
+                  `${Number(l?.productId) || 0}:${Number(l?.restockQty) || 0}:${Number(l?.scrapQty) || 0}`,
+              )
+              .sort()
+              .join(",")
+          : "",
+      ].join("|"),
+    )
+    .sort()
+    .join(";");
+}
+
+function isReturnListChanged(existing: Bill, candidate: Bill): boolean {
+  return (
+    returnSignature(existing.returns) !== returnSignature(candidate.returns) ||
+    returnSignature(existing.cancelledReturns) !==
+      returnSignature(candidate.cancelledReturns)
+  );
+}
+
 export interface ValidateBillOptions {
   /**
    * Skip the stock availability check. Used by the bulk bill sync (PUT /api/bills) for bills
@@ -318,6 +357,8 @@ export interface ValidateBillOptions {
    * closed trip always reports 0 available on the van, so re-checking would always fail.
    */
   skipStockCheck?: boolean;
+  /** Skip the customer credit limit check (used when hydrating already-issued historical bills). */
+  skipCreditCheck?: boolean;
 }
 
 export function validateBillAgainstLedger(
@@ -355,7 +396,18 @@ export function validateBillAgainstLedger(
   // 1. Stock availability check (godown or active trip van)
   if (!options.skipStockCheck && candidate.items.length > 0 && state.products.length > 0) {
     let shouldCheckStock = true;
+    let itemsToCheck: BillItem[] = candidate.items;
     if (existing) {
+      const oldNeed = qtyByProductMap(existing.items);
+      const newNeed = qtyByProductMap(candidate.items);
+      const increasedProductIds = new Set<number>(
+        Object.keys(newNeed)
+          .map(Number)
+          .filter((pid) => newNeed[pid] > (oldNeed[pid] || 0)),
+      );
+      const increased = increasedProductIds.size > 0;
+      const returnChanged = isReturnListChanged(existing, candidate);
+
       const matchedCandidateTrip = calcFindTripOfBill(candidate, state.trips);
       const matchedExistingTrip = calcFindTripOfBill(existing, state.trips);
       const candTripId = matchedCandidateTrip
@@ -376,16 +428,17 @@ export function validateBillAgainstLedger(
       const candWh = String(candidate.warehouseId || defaultWhId || "");
       const exWh = String(existing.warehouseId || defaultWhId || "");
       const sameWarehouse = candWh === exWh;
-      if (sameTrip && sameWarehouse) {
-        const oldNeed = qtyByProductMap(existing.items);
-        const newNeed = qtyByProductMap(candidate.items);
-        const increased = Object.keys(newNeed).some(
-          (pidStr) => newNeed[Number(pidStr)] > (oldNeed[Number(pidStr)] || 0),
+
+      if (!increased && (returnChanged || (sameTrip && sameWarehouse))) {
+        // Pure return / payment / price edit with identical or lower quantities must never fail stock checks
+        // on untouched products — even if a legacy DB row normalized warehouseId or tripId differently.
+        shouldCheckStock = false;
+      } else if (sameTrip && sameWarehouse && increased) {
+        // When increasing quantity of one product on an existing bill, validate only the products
+        // whose quantity actually grew so untouched out-of-stock lines never block the edit.
+        itemsToCheck = candidate.items.filter((it) =>
+          increasedProductIds.has(Number(it.productId)),
         );
-        if (!increased) {
-          // Pure payment / return / price edit with identical or lower quantities
-          shouldCheckStock = false;
-        }
       }
     }
 
@@ -487,7 +540,7 @@ export function validateBillAgainstLedger(
       };
 
       const shortfalls = calcStockShortfalls({
-        items: candidate.items,
+        items: itemsToCheck,
         excludeBillId,
         trip: matchedTrip,
         warehouseId: resolvedWarehouseId,
@@ -538,7 +591,7 @@ export function validateBillAgainstLedger(
     ),
   );
 
-  if (!isCashParty && thisCredit > 0.005) {
+  if (!options.skipCreditCheck && !isCashParty && thisCredit > 0.005) {
     const prevCredit = existing ? billBalance(existing) : 0;
     const creditNotIncreased = Boolean(existing && thisCredit <= prevCredit + 0.005);
     if (!creditNotIncreased) {

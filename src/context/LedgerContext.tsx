@@ -1497,6 +1497,30 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
     return updated;
   };
 
+  const upsertCustomersBatchAudited: LedgerContextType["upsertCustomersBatch"] = (updates) => {
+    const saved = customerPayments.upsertCustomersBatch(updates);
+    if (saved.length === 1) {
+      activityLogApi.recordActivity({
+        entityType: "customer",
+        entityId: saved[0].id,
+        entityLabel: saved[0].name,
+        action: "edit",
+        summary: `Updated beat for ${saved[0].name}${saved[0].route ? ` → ${saved[0].route}` : " (unassigned)"}`,
+        after: { name: saved[0].name, beatId: saved[0].beatId || "", route: saved[0].route || "" },
+      });
+    } else if (saved.length > 1) {
+      activityLogApi.recordActivity({
+        entityType: "customer",
+        entityId: "batch",
+        entityLabel: `${saved.length} customers`,
+        action: "edit",
+        summary: `Updated beat mapping for ${saved.length} customers`,
+        after: { count: saved.length },
+      });
+    }
+    return saved;
+  };
+
   const deleteCustomerAudited: LedgerContextType["deleteCustomer"] = (id, reason, opts) => {
     const before = customerPayments.customers.find((c) => c.id === id);
     customerPayments.deleteCustomer(id, reason, opts);
@@ -1973,6 +1997,7 @@ export const LedgerProvider: React.FC<{ children: React.ReactNode }> = ({
         setCustomers: customerPayments.setCustomers,
         addCustomer: customerPayments.addCustomer,
         updateCustomer: updateCustomerAudited,
+        upsertCustomersBatch: upsertCustomersBatchAudited,
         customerNameClash: customerPayments.customerNameClash,
         findBillingCustomer: customerPayments.findBillingCustomer,
         deleteCustomer: deleteCustomerAudited,

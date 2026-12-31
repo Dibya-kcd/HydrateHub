@@ -58,6 +58,7 @@ import {
   saveOrders,
   savePayments,
 } from "../../utils/storage";
+import { sameCustomerList } from "../../utils/customerDedupe";
 import {
   computeCustomerLedger,
   computeExistingCustomers,
@@ -345,8 +346,12 @@ export function useCustomerAndPaymentActions({
     return withoutDeletedCustomers(Array.from(map.values()));
   });
 
+  const lastSavedCustomersRef = useRef<Customer[] | null>(null);
+
   useEffect(() => {
     if (customers && customersHydratedRef.current) {
+      if (customers === lastSavedCustomersRef.current) return;
+      lastSavedCustomersRef.current = customers;
       saveCustomers(customers).catch(() => {});
     }
   }, [customers]);
@@ -439,8 +444,17 @@ export function useCustomerAndPaymentActions({
           ? remote
           : mergeCustomersNewestWins(customersRef.current, remote);
         const deduped = dedupeSameShopCustomers(withoutDeletedCustomers(base));
-        customersRef.current = deduped.customers;
-        setCustomers(deduped.customers);
+        const matchesRemote = sameCustomerList(deduped.customers, remote);
+        const matchesLocal = sameCustomerList(customersRef.current, deduped.customers);
+        if (!matchesLocal) {
+          if (matchesRemote) {
+            lastSavedCustomersRef.current = deduped.customers;
+          }
+          customersRef.current = deduped.customers;
+          setCustomers(deduped.customers);
+        } else if (matchesRemote) {
+          lastSavedCustomersRef.current = customersRef.current;
+        }
         if (deduped.retiredToWinner.size > 0) {
           const ps = paymentsRef.current;
           let changed = false;
@@ -460,10 +474,24 @@ export function useCustomerAndPaymentActions({
           }
         }
         if (
+          !matchesRemote &&
           deduped.customers.length < remote.length &&
           (!isServerProxyMode() || currentUser?.role !== "salesman")
         ) {
           saveCustomers(deduped.customers).catch(() => {});
+        }
+      } else if (
+        remote &&
+        Array.isArray(remote) &&
+        remote.length === 0 &&
+        (!isServerProxyMode() || currentUser?.role !== "salesman")
+      ) {
+        const aliveLocal = withoutDeletedCustomers(customersRef.current);
+        const hasRealOrBeatAssigned =
+          !customersFromSyntheticInitRef.current ||
+          aliveLocal.some((c) => Boolean(c.beatId || c.route));
+        if (aliveLocal.length > 0 && hasRealOrBeatAssigned) {
+          saveCustomers(aliveLocal).catch(() => {});
         }
       }
     })().catch(() => {});
@@ -1604,6 +1632,7 @@ export function useCustomerAndPaymentActions({
     customersHydratedRef.current = true;
     customersFromSyntheticInitRef.current = false;
     customersRef.current = plan.customers;
+    lastSavedCustomersRef.current = plan.customers;
     setCustomers(plan.customers);
     saveCustomers(plan.customers).catch(() => {});
 
@@ -1679,6 +1708,90 @@ export function useCustomerAndPaymentActions({
     }
 
     return plan.savedCustomer;
+  }
+
+  /** Apply multiple customer updates or bill-only promotions in a single state update and single save request. */
+  function upsertCustomersBatch(
+    updates: Array<Omit<Customer, "id" | "createdAt"> & { id?: string; createdAt?: string }>,
+  ): Customer[] {
+    if (!updates.length) return [];
+    const now = new Date().toISOString();
+    const current = customersRef.current;
+    const nextById = new Map<string, Customer>();
+    for (const c of current) nextById.set(c.id, c);
+
+    const saved: Customer[] = [];
+    const createdOrder: Customer[] = [];
+    let seq = 0;
+
+    for (const item of updates) {
+      const cleanName = (item.name || "").trim();
+      if (!cleanName) continue;
+      const cleanPhone = (item.phone || "").trim();
+      const rawId = (item.id || "").trim();
+      const existing = rawId ? nextById.get(rawId) : undefined;
+      if (existing) {
+        const updatedCust: Customer = {
+          ...existing,
+          ...item,
+          id: existing.id,
+          name: cleanName,
+          phone: cleanPhone,
+          createdAt: existing.createdAt || item.createdAt || now,
+          updatedAt: now,
+        };
+        nextById.set(existing.id, updatedCust);
+        saved.push(updatedCust);
+      } else {
+        let newId =
+          rawId && !rawId.startsWith("__billonly__:")
+            ? rawId
+            : `cust_${Date.now()}_${seq++}_${Math.random().toString(36).slice(2, 6)}`;
+        while (nextById.has(newId)) {
+          newId = `cust_${Date.now()}_${seq++}_${Math.random().toString(36).slice(2, 6)}`;
+        }
+        const newCust: Customer = {
+          ...item,
+          id: newId,
+          name: cleanName,
+          phone: cleanPhone,
+          createdAt: item.createdAt || now,
+          updatedAt: now,
+        };
+        nextById.set(newId, newCust);
+        createdOrder.push(newCust);
+        saved.push(newCust);
+      }
+    }
+
+    if (saved.length === 0) return [];
+
+    const existingUpdated = current.map((c) => nextById.get(c.id) ?? c);
+    const nextCustomers =
+      createdOrder.length > 0 ? [...createdOrder, ...existingUpdated] : existingUpdated;
+
+    customersHydratedRef.current = true;
+    customersFromSyntheticInitRef.current = false;
+    customersRef.current = nextCustomers;
+    lastSavedCustomersRef.current = nextCustomers;
+    setCustomers(nextCustomers);
+    saveCustomers(nextCustomers).catch(() => {});
+
+    const hiddenNext = new Set(hiddenCustNamesRef.current);
+    let hiddenChanged = false;
+    for (const s of saved) {
+      const k = normCustName(s.name);
+      if (k && hiddenNext.has(k)) {
+        hiddenNext.delete(k);
+        hiddenChanged = true;
+      }
+    }
+    if (hiddenChanged) {
+      writeHiddenCustomerNames(hiddenNext);
+      setHiddenCustNames(hiddenNext);
+    }
+
+    return saved;
   }
 
   function customerNameClash(
@@ -1758,7 +1871,15 @@ export function useCustomerAndPaymentActions({
       .catch(() => {});
   }
 
-  function startBillForCustomer(customerName: string, customerPhone?: string) {
+  function startBillForCustomer(
+    customerName: string,
+    customerPhone?: string,
+    options?: {
+      replacementForBillId?: number;
+      replacementCreditNoteNo?: string;
+      replacementAmount?: number;
+    },
+  ) {
     const trimmed = customerName.trim();
     if (!trimmed) return;
     setCart((prev) => ({
@@ -1767,12 +1888,24 @@ export function useCustomerAndPaymentActions({
       phone: customerPhone || "",
       date: todayISO(),
     }));
+    const detail = {
+      customerName: trimmed,
+      customerPhone: customerPhone || "",
+      ...(options?.replacementForBillId != null
+        ? {
+            replacementForBillId: options.replacementForBillId,
+            replacementCreditNoteNo: options.replacementCreditNoteNo,
+            replacementAmount: options.replacementAmount,
+          }
+        : {}),
+    };
+    try {
+      sessionStorage.setItem("mrwater_pending_new_bill", JSON.stringify(detail));
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
     setTab("billing");
-    window.dispatchEvent(
-      new CustomEvent("app-new-bill", {
-        detail: { customerName: trimmed, customerPhone: customerPhone || "" },
-      }),
-    );
+    window.dispatchEvent(new CustomEvent("app-new-bill", { detail }));
   }
 
   return {
@@ -1800,6 +1933,7 @@ export function useCustomerAndPaymentActions({
     updatePayment,
     addCustomer,
     updateCustomer,
+    upsertCustomersBatch,
     customerNameClash,
     deleteCustomer,
     existingCustomers,

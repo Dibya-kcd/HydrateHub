@@ -666,13 +666,24 @@ export interface LedgerContextType {
     syncLinkedBillsAndPayments?: boolean,
     previousIdentity?: { name: string; phone?: string },
   ) => Customer;
+  upsertCustomersBatch: (
+    updates: Array<Omit<Customer, "id" | "createdAt"> & { id?: string; createdAt?: string }>,
+  ) => Customer[];
   deleteCustomer: (
     customerId: string,
     rectificationReason?: string,
     opts?: { removePayments?: boolean },
   ) => void;
   existingCustomers: ExistingCustomer[];
-  startBillForCustomer: (customerName: string, customerPhone?: string) => void;
+  startBillForCustomer: (
+    customerName: string,
+    customerPhone?: string,
+    options?: {
+      replacementForBillId?: number;
+      replacementCreditNoteNo?: string;
+      replacementAmount?: number;
+    },
+  ) => void;
   customerAdjustments: CustomerAdjustment[];
   addCustomerAdjustment: (
     adj: Omit<CustomerAdjustment, "id" | "createdAt" | "updatedAt" | "recordedBy">,

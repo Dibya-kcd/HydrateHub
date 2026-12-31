@@ -1,6 +1,7 @@
 import React from "react";
 import { ChevronDown, ChevronLeft, Edit2, X } from "lucide-react";
 import { BeatRoute } from "../../../constants/beats";
+import { normBeat } from "../../../utils/beats";
 import { Customer, ExistingCustomer } from "../../../types";
 import { BodyPortal, ConfirmModal } from "../../ui";
 import { INDIAN_STATES, type SupplierMaster } from "./supplierStore";
@@ -278,7 +279,7 @@ export const PartyFormView: React.FC<PartyFormViewProps> = ({
                         {b.name}
                       </option>
                     ))}
-                    {customerForm.beat && !activeBeats.some((b) => b.name === customerForm.beat) && (
+                    {customerForm.beat && !activeBeats.some((b) => normBeat(b.name) === normBeat(customerForm.beat)) && (
                       <option value={customerForm.beat}>{customerForm.beat}</option>
                     )}
                   </select>
@@ -752,7 +753,7 @@ export const PartyFormView: React.FC<PartyFormViewProps> = ({
                       {b.name}
                     </option>
                   ))}
-                  {customerForm.beat && !activeBeats.some((b) => b.name === customerForm.beat) && (
+                  {customerForm.beat && !activeBeats.some((b) => normBeat(b.name) === normBeat(customerForm.beat)) && (
                     <option value={customerForm.beat}>{customerForm.beat}</option>
                   )}
                 </select>

@@ -97,7 +97,7 @@ export const ExpiryReturnsTracker: React.FC<Props> = ({ onRecordCn }) => {
       const list = decorated.filter(f);
       return {
         n: list.length,
-        qty: list.reduce((s, x) => s + (Number(x.d.quantity) || 0), 0),
+        qty: Math.round(list.reduce((s, x) => s + (Number(x.d.quantity) || 0), 0) * 10000) / 10000,
         value: list.reduce((s, x) => s + (Number(x.d.costValue) || 0), 0),
       };
     };
@@ -113,7 +113,7 @@ export const ExpiryReturnsTracker: React.FC<Props> = ({ onRecordCn }) => {
   const totals = useMemo(
     () => ({
       n: decorated.length,
-      qty: decorated.reduce((s, x) => s + (Number(x.d.quantity) || 0), 0),
+      qty: Math.round(decorated.reduce((s, x) => s + (Number(x.d.quantity) || 0), 0) * 10000) / 10000,
       value: decorated.reduce((s, x) => s + (Number(x.d.costValue) || 0), 0),
     }),
     [decorated],
@@ -522,7 +522,7 @@ export const ExpiryReturnsTracker: React.FC<Props> = ({ onRecordCn }) => {
                       </span>
                       <SizeChip volume={prod?.volume} pack={prod?.pack} name={d.productName} />
                       <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-bold tabular-nums">
-                        {d.quantity} cs
+                        {Math.round((Number(d.quantity) || 0) * 10000) / 10000} cs
                       </span>
                     </div>
                     <div className="text-xs text-slate-600 leading-snug break-words">

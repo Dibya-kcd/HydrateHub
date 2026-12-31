@@ -433,8 +433,8 @@ export const PhoneDownloadBar: React.FC<{
 
   return (
     <>
-      <div className="h-32" aria-hidden="true" />
-      <div className="hh-phone-dlbar fixed inset-x-0 z-40 bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] px-3 py-2.5 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]">
+      <div className="md:hidden h-32" aria-hidden="true" />
+      <div className="hh-phone-dlbar md:hidden fixed inset-x-0 z-40 bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] px-3 py-2.5 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]">
         {err && <div className="text-xs text-rose-700 text-center pb-1">{err}</div>}
         <div className="flex gap-2">
           {hasColumnPicker && (

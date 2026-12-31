@@ -368,8 +368,16 @@ export type ScrapAction = 'company' | 'discard' | 'undecided';
 export interface SalesReturnLine {
   productId: number;
   productName: string;
+  /** Crate-equivalent restock quantity (e.g. 2 for 2 full crates, 0.4 for 12/30 bottles, 1.4 for 1 cs + 12 btl). */
   restockQty: number;
+  /** Crate-equivalent scrap quantity. */
   scrapQty: number;
+  /** Optional snapshot of bottles per crate when loose bottles were returned. */
+  unitsPerCrate?: number;
+  /** Optional loose bottle count (0..unitsPerCrate-1) included in restockQty. */
+  restockUnits?: number;
+  /** Optional loose bottle count (0..unitsPerCrate-1) included in scrapQty. */
+  scrapUnits?: number;
   /** Where the scrapped crates go: send back to the company (claim), throw out, or decide later. */
   scrapAction?: ScrapAction;
   /** Godown for restocked crates that cannot be traced to a batch (older bills). Batch-traced crates go back to their own batch's godown. */

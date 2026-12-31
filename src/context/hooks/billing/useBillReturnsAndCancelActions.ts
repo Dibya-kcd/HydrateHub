@@ -14,6 +14,8 @@ import { todayISO } from "../../../utils/dateLocal";
 import { stampChangedPayments } from "../../../utils/paymentStamp";
 import {
   buildSalesReturn,
+  formatReturnQty,
+  roundQty,
   type SalesReturnInputLine,
   type SalesReturnResult,
 } from "../../../utils/salesReturns";
@@ -259,7 +261,7 @@ export function createBillReturnsAndCancelActions(
             compensationStatus:
               action === "company" ? "pending" : "not_applicable",
             reason: retValue.reason,
-            notes: `Customer return ${retValue.creditNoteNo} · ${target.retailer || "Walk-in"} · invoice #${billId}`,
+            notes: `Customer return ${retValue.creditNoteNo}${line.unitsPerCrate && line.scrapUnits ? ` (${formatReturnQty(ch.qty, line.unitsPerCrate)} of ${line.unitsPerCrate}/cs)` : ""} · ${target.retailer || "Walk-in"} · invoice #${billId}`,
             referenceDocNo: retValue.creditNoteNo,
             eventDate: today,
             createdBy: currentUser?.name || "Admin",
@@ -316,6 +318,9 @@ export function createBillReturnsAndCancelActions(
     const batchWarehouse = Object.fromEntries(
       inventoryBatches.map((b) => [b.id, b.warehouseId]),
     );
+    const unitsPerCrateByProduct = Object.fromEntries(
+      products.map((p) => [p.id, p.unitsPerCrate]),
+    );
     const draft = buildSalesReturn(target, resolved, {
       id: "",
       creditNoteNo: "",
@@ -323,6 +328,7 @@ export function createBillReturnsAndCancelActions(
       reason,
       createdBy: currentUser?.name || "Admin",
       batchWarehouse,
+      unitsPerCrateByProduct,
     });
     if (!draft.ok) return draft;
 
@@ -334,6 +340,7 @@ export function createBillReturnsAndCancelActions(
       reason,
       createdBy: currentUser?.name || "Admin",
       batchWarehouse,
+      unitsPerCrateByProduct,
     });
     if (!result.ok) return result;
 
@@ -352,7 +359,7 @@ export function createBillReturnsAndCancelActions(
             `Credit ₹${(Number(result.value.totalCredit) || 0).toLocaleString("en-IN")}`,
             ...result.value.lines.map(
               (l) =>
-                `${l.productName}: ${l.restockQty} restocked / ${l.scrapQty} scrapped`,
+                `${l.productName}: ${formatReturnQty(l.restockQty, l.unitsPerCrate)} restocked / ${formatReturnQty(l.scrapQty, l.unitsPerCrate)} scrapped`,
             ),
           ],
           stockChanged: true,
@@ -533,6 +540,9 @@ export function createBillReturnsAndCancelActions(
     const batchWarehouse = Object.fromEntries(
       inventoryBatches.map((b) => [b.id, b.warehouseId]),
     );
+    const unitsPerCrateByProduct = Object.fromEntries(
+      products.map((p) => [p.id, p.unitsPerCrate]),
+    );
     const built = buildSalesReturn(without, resolved, {
       id: old.id,
       creditNoteNo: old.creditNoteNo,
@@ -540,11 +550,12 @@ export function createBillReturnsAndCancelActions(
       reason,
       createdBy: old.createdBy,
       batchWarehouse,
+      unitsPerCrateByProduct,
     });
     if (!built.ok) return built;
 
     const keep: Record<number, number> = {};
-    for (const l of built.value.lines) keep[l.productId] = l.restockQty;
+    for (const l of built.value.lines) keep[l.productId] = roundQty(l.restockQty);
     const shelf = restockStillOnShelf(old, keep);
     if (shelf) return { ok: false, error: shelf };
 

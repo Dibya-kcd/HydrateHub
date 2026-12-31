@@ -9,6 +9,7 @@ import {
 } from "../../types";
 import { billBalance } from "../../utils/salesReturns";
 import { useBeats } from "../../hooks/useBeats";
+import { normBeat } from "../../utils/beats";
 import { ConfirmModal } from "../ui";
 import { findDuplicateCustomer, normCustName } from "../../context/ledgerHelpers";
 import { last10Of } from "../../context/ledgerCustomerCalculations";
@@ -380,7 +381,18 @@ export const CustomersView: React.FC = () => {
       address: full?.address || ec.address || "",
       pan: parsedNotes.pan,
       fssai: parsedNotes.fssai,
-      beat: customerBeat(full)?.name || full?.route || full?.city || ec.city || "",
+      beat: (() => {
+        const direct = customerBeat(full);
+        if (direct) return direct.name;
+        const raw = full?.route || full?.city || ec.city || "";
+        const rk = normBeat(raw);
+        if (!rk) return "";
+        return (
+          activeBeats.find((b) => normBeat(b.name) === rk)?.name ||
+          beats.find((b) => normBeat(b.name) === rk)?.name ||
+          raw
+        );
+      })(),
       visitOrder: parsedNotes.visitOrder,
       creditLimit: String(full?.creditLimit ?? ec.creditLimit ?? 0),
       creditDays: parsedNotes.creditDays,
@@ -409,16 +421,19 @@ export const CustomersView: React.FC = () => {
       setFormError(gstinErr);
       return;
     }
-    const beatMatch =
-      activeBeats.find((b) => b.name === customerForm.beat.trim()) ||
-      beats.find((b) => b.name === customerForm.beat.trim());
+    const beatText = customerForm.beat.trim();
+    const beatKey = normBeat(beatText);
+    const beatMatch = beatKey
+      ? activeBeats.find((b) => normBeat(b.name) === beatKey) ||
+        beats.find((b) => normBeat(b.name) === beatKey)
+      : undefined;
     const payload = {
       name,
       nameOr: customerForm.nameOr.trim() || undefined,
       phone: customerForm.phone.trim(),
       address: customerForm.address.trim() || undefined,
-      city: customerForm.beat.trim() || undefined,
-      route: customerForm.beat.trim() || undefined,
+      city: beatText || undefined,
+      route: beatMatch ? beatMatch.name : beatText || undefined,
       // linked by id so renaming the beat never loses this customer
       beatId: beatMatch?.id,
       gstin: customerForm.gstRegistered

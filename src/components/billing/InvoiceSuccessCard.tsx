@@ -23,10 +23,17 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
   onCreateNextBill,
   onOpenHistory,
 }) => {
-  const { orgProfile, billingSettings, getCustomerLedger } = useLedger();
+  const {
+    orgProfile,
+    billingSettings,
+    getCustomerLedger,
+    getCustomerCreditSummary,
+    applyAdvanceToInvoices,
+  } = useLedger();
   const isPhone = useIsMobile(1023);
   const { t } = useLanguage();
   useEffect(() => { preloadInvoicePdf().catch(() => {}); }, []);
+  const [appliedCreditAmt, setAppliedCreditAmt] = useState<number>(0);
 
   // Document format toggle (GST B2B Tax Invoice vs Non-GST B2C Retail Bill)
   const [selectedFormat, setSelectedFormat] = useState<'gst' | 'non_gst'>(() => {
@@ -35,9 +42,11 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
     return bill.supplyType === 'B2B' && Boolean(bill.customerGstin) ? 'gst' : 'non_gst';
   });
 
-  const balanceDue = Math.max(0, bill.total - (bill.amountPaid || 0));
+  const effectivePaid = (bill.amountPaid || 0) + appliedCreditAmt;
+  const balanceDue = Math.max(0, Math.round((bill.total - effectivePaid) * 100) / 100);
   const isWalkIn = !bill.retailer || bill.retailer === 'Apt / Walk-in sale';
   let totalDueNow = balanceDue;
+  let creditSummary: { advance: number; overpaid: number; unpaidDue: number; refundable: number; canApply: boolean } | null = null;
   if (!isWalkIn && getCustomerLedger) {
     try {
       const ledgerBal = Number(getCustomerLedger(bill.retailer, bill.phone)?.rawBalance) || 0;
@@ -46,6 +55,23 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
       totalDueNow = balanceDue;
     }
   }
+  if (!isWalkIn && getCustomerCreditSummary && balanceDue > 0.004 && appliedCreditAmt <= 0.004) {
+    try {
+      creditSummary = getCustomerCreditSummary(bill.retailer);
+    } catch {
+      creditSummary = null;
+    }
+  }
+  const availableCredit = creditSummary ? Math.round((creditSummary.advance + creditSummary.overpaid) * 100) / 100 : 0;
+  const canApplyCreditHere = Boolean(creditSummary?.canApply && availableCredit > 0.004 && balanceDue > 0.004);
+  const handleApplyCredit = () => {
+    if (!applyAdvanceToInvoices || !bill.retailer) return;
+    const applied = applyAdvanceToInvoices(bill.retailer, bill.id);
+    if (applied > 0.004) {
+      setAppliedCreditAmt(applied);
+      notify(`₹${money(applied)} credit applied to Bill #${bill.id}. Collection / Received unchanged.`, 'success');
+    }
+  };
   const billDocNo = formatBillNumber(bill, billingSettings, selectedFormat);
 
   const handleDownloadPdf = () => {
@@ -99,7 +125,7 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
             <span className="text-[var(--text-2)] font-semibold">
               {t('sell.receivedMode', { mode: modeLabel })}
             </span>
-            <b className="text-[var(--paid)] tabular-nums">₹{money(bill.amountPaid || 0)}</b>
+            <b className="text-[var(--paid)] tabular-nums">₹{money(effectivePaid)}</b>
           </div>
           <div className="rt-ln">
             <span className="text-[var(--text-2)] font-semibold">{t('sell.totalDueNow')}</span>
@@ -108,6 +134,27 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
             </b>
           </div>
         </div>
+
+        {canApplyCreditHere && (
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 space-y-2 text-xs text-sky-950">
+            <div>
+              <strong>Return / advance credit available: ₹{money(availableCredit)}.</strong>{' '}
+              Settle this bill internally without affecting Collection / Received.
+            </div>
+            <button
+              type="button"
+              onClick={handleApplyCredit}
+              className="w-full min-h-[42px] rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs cursor-pointer"
+            >
+              Apply credit to this bill (₹{money(Math.min(availableCredit, balanceDue))})
+            </button>
+          </div>
+        )}
+        {appliedCreditAmt > 0.004 && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
+            ₹{money(appliedCreditAmt)} credit applied — Collection / Received unchanged.
+          </div>
+        )}
 
         <button
           type="button"
@@ -248,7 +295,7 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
         </div>
         <div className="px-3.5 py-2.5 border-l border-slate-200">
           <div className="text-xs font-extrabold tracking-wide text-slate-500">PAID</div>
-          <div className="font-black text-base sm:text-lg text-emerald-700">₹{money(bill.amountPaid || 0)}</div>
+          <div className="font-black text-base sm:text-lg text-emerald-700">₹{money(effectivePaid)}</div>
         </div>
         <div className={`px-3.5 py-2.5 border-l border-slate-200 ${balanceDue > 0 ? 'bg-rose-50' : 'bg-emerald-50'}`}>
           <div className={`text-xs font-extrabold tracking-wide ${balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
@@ -259,6 +306,26 @@ export const InvoiceSuccessCard: React.FC<InvoiceSuccessCardProps> = ({
           </div>
         </div>
       </div>
+
+      {canApplyCreditHere && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-sky-950">
+          <span>
+            <strong>Credit available: ₹{money(availableCredit)}.</strong> Apply it to settle this bill internally without affecting Collection / Received.
+          </span>
+          <button
+            type="button"
+            onClick={handleApplyCredit}
+            className="shrink-0 px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold cursor-pointer"
+          >
+            Apply credit (₹{money(Math.min(availableCredit, balanceDue))})
+          </button>
+        </div>
+      )}
+      {appliedCreditAmt > 0.004 && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900">
+          ₹{money(appliedCreditAmt)} credit applied — Collection / Received unchanged.
+        </div>
+      )}
 
       {/* 3. Items sold — shown immediately */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">

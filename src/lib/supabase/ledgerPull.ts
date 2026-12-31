@@ -27,6 +27,7 @@ import type {
   BillingSettings,
   CashBookEntry,
   CategoryKey,
+  Customer,
   GRN,
   InventoryBatch,
   OrganizationProfile,
@@ -61,6 +62,7 @@ export async function pullLedgerFromSupabase(): Promise<{
   orgProfile?: OrganizationProfile;
   billingSettings?: BillingSettings;
   salesmen?: Salesman[];
+  customers?: Customer[];
   auditSessions?: AuditSession[];
   reconciliationTransactions?: ReconciliationTransaction[];
   stockLedgerEntries?: StockLedgerEntry[];
@@ -114,6 +116,8 @@ export async function pullLedgerFromSupabase(): Promise<{
       cashEntriesColRes,
       stockTransfersTableRes,
       stockTransfersColRes,
+      customersColRes,
+      customersTableRes,
       deletionLog,
     ] = await Promise.all([
       client.from("warehouses").select("*").order("name", { ascending: true }),
@@ -157,6 +161,8 @@ export async function pullLedgerFromSupabase(): Promise<{
       fetchRowIfChanged(client, "app_collections", "key", "cash_entries").catch(() => ({ data: null, error: true })),
       fetchTableDelta(client, { table: "stock_transfers", idCol: "id", cursorCol: "created_at", orderCol: "created_at", ascending: false }).catch(() => ({ data: null, error: true })),
       fetchRowIfChanged(client, "app_collections", "key", "stock_transfers").catch(() => ({ data: null, error: true })),
+      fetchRowIfChanged(client, "app_collections", "key", "customers").catch(() => ({ data: null, error: true })),
+      Promise.resolve(client.from("customers").select("*")).catch(() => ({ data: null, error: true })),
       pullDeletionLogFromSupabase().catch(() => [] as DeletionRecord[]),
     ]);
 
@@ -886,6 +892,35 @@ export async function pullLedgerFromSupabase(): Promise<{
       result.stockTransfers = Array.from(stMap.values()).sort((a, b) =>
         String(b.date || "").localeCompare(String(a.date || "")),
       );
+    }
+
+    const custColData = !(customersColRes as any)?.error
+      ? (customersColRes as any)?.data?.data
+      : null;
+    if (Array.isArray(custColData) && custColData.length > 0) {
+      result.customers = custColData;
+    } else if (
+      !(customersTableRes as any)?.error &&
+      Array.isArray((customersTableRes as any)?.data) &&
+      (customersTableRes as any).data.length > 0
+    ) {
+      result.customers = (customersTableRes as any).data
+        .filter((r: any) => r?.id)
+        .map((r: any) => ({
+          id: String(r.id),
+          name: String(r.name || ""),
+          phone: String(r.phone || ""),
+          ...(r.city ? { city: String(r.city) } : {}),
+          ...(r.route ? { route: String(r.route) } : {}),
+          ...(r.beat_id || r.beatId ? { beatId: String(r.beat_id || r.beatId) } : {}),
+          openingBalance: Number(r.opening_balance ?? r.openingBalance ?? 0),
+          ...(Number(r.credit_limit ?? r.creditLimit ?? 0) > 0
+            ? { creditLimit: Number(r.credit_limit ?? r.creditLimit) }
+            : {}),
+          ...(r.notes ? { notes: String(r.notes) } : {}),
+          createdAt: r.created_at || r.createdAt || new Date().toISOString(),
+          ...(r.updated_at || r.updatedAt ? { updatedAt: String(r.updated_at || r.updatedAt) } : {}),
+        }));
     }
 
     return Object.keys(result).length > 0 ? result : null;

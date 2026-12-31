@@ -10,7 +10,9 @@ import {
 import {
   flushDiskCollectionsNow,
   getCollectionData,
+  inMemoryCollections,
   isSupabaseAvailable,
+  persistDiskCollections,
   readListFresh,
   setCollectionData,
   supabase,
@@ -359,9 +361,181 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
   });
 
   // 2B. CUSTOMER MASTER ROUTES
+  const mapCustomerToDbRow = (c: any) => {
+    const createdAt = c?.createdAt || new Date().toISOString();
+    const updatedAt = c?.updatedAt || createdAt;
+    return {
+      id: String(c.id),
+      name: String(c.name || ""),
+      phone: String(c.phone || ""),
+      city: String(c.city || ""),
+      route: String(c.route || ""),
+      beat_id: String(c.beatId || ""),
+      opening_balance: Number(c.openingBalance) || 0,
+      credit_limit: Number(c.creditLimit) || 0,
+      notes: String(c.notes || ""),
+      created_at: createdAt,
+      updated_at: updatedAt,
+    };
+  };
+
+  const mapDbRowToCustomer = (r: any) => {
+    const createdAt = r?.created_at || r?.createdAt || new Date().toISOString();
+    const updatedAt = r?.updated_at || r?.updatedAt;
+    const creditLimit = Number(r?.credit_limit ?? r?.creditLimit ?? 0);
+    const beatId = r?.beat_id ?? r?.beatId;
+    return {
+      id: String(r.id),
+      name: String(r.name || ""),
+      phone: String(r.phone || ""),
+      ...(r.city ? { city: String(r.city) } : {}),
+      ...(r.route ? { route: String(r.route) } : {}),
+      ...(beatId ? { beatId: String(beatId) } : {}),
+      openingBalance: Number(r?.opening_balance ?? r?.openingBalance ?? 0),
+      ...(creditLimit > 0 ? { creditLimit } : {}),
+      ...(r.notes ? { notes: String(r.notes) } : {}),
+      createdAt,
+      ...(updatedAt ? { updatedAt: String(updatedAt) } : {}),
+    };
+  };
+
+  const loadCustomersFreshFromStore = async (): Promise<any[]> => {
+    const local = inMemoryCollections["customers"];
+    if (Array.isArray(local) && local.length > 0) {
+      return local;
+    }
+
+    if (!isSupabaseAvailable()) {
+      return Array.isArray(local) ? local : [];
+    }
+
+    try {
+      const { data, error } = (await withSupabaseTimeout(
+        supabase
+          .from("app_collections")
+          .select("data")
+          .eq("key", "customers")
+          .maybeSingle(),
+        4000,
+      )) as any;
+      if (!error && Array.isArray(data?.data) && data.data.length > 0) {
+        inMemoryCollections["customers"] = data.data;
+        persistDiskCollections();
+        return data.data;
+      }
+    } catch {
+      // fall through
+    }
+
+    try {
+      const { data, error } = (await withSupabaseTimeout(
+        supabase
+          .from("billing_settings")
+          .select("data")
+          .eq("id", "collection_customers")
+          .maybeSingle(),
+        4000,
+      )) as any;
+      const val = data?.data?.items !== undefined ? data.data.items : data?.data;
+      if (!error && Array.isArray(val) && val.length > 0) {
+        inMemoryCollections["customers"] = val;
+        persistDiskCollections();
+        return val;
+      }
+    } catch {
+      // fall through
+    }
+
+    try {
+      const { data, error } = (await withSupabaseTimeout(
+        supabase.from("customers").select("*"),
+        4000,
+      )) as any;
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const mapped = data.filter((r: any) => r?.id).map(mapDbRowToCustomer);
+        inMemoryCollections["customers"] = mapped;
+        persistDiskCollections();
+        return mapped;
+      }
+    } catch {
+      // ignore if public.customers table is absent
+    }
+
+    return Array.isArray(local) ? local : [];
+  };
+
+  const persistCustomersCollectionAndTable = async (
+    customers: any[],
+  ): Promise<boolean> => {
+    inMemoryCollections["customers"] = customers;
+    flushDiskCollectionsNow();
+
+    if (!isSupabaseAvailable()) {
+      return true;
+    }
+
+    const now = new Date().toISOString();
+    let cloudSaved = false;
+
+    const appColRes = (await withSupabaseTimeout(
+      supabase.from("app_collections").upsert(
+        {
+          key: "customers",
+          data: customers,
+          updated_at: now,
+        },
+        { onConflict: "key" },
+      ),
+      6000,
+      { error: { message: "timeout" }, data: null, skipped: true } as any,
+    )) as any;
+
+    if (!appColRes?.error && !appColRes?.skipped) {
+      cloudSaved = true;
+    } else {
+      const bsRes = (await withSupabaseTimeout(
+        supabase.from("billing_settings").upsert(
+          {
+            id: "collection_customers",
+            data: { items: customers },
+            updated_at: now,
+          },
+          { onConflict: "id" },
+        ),
+        6000,
+        { error: { message: "timeout" }, data: null, skipped: true } as any,
+      )) as any;
+      if (!bsRes?.error && !bsRes?.skipped) {
+        cloudSaved = true;
+      } else {
+        console.warn(
+          "[Supabase] Could not save collection 'customers':",
+          appColRes?.error?.message || bsRes?.error?.message || "unknown error",
+        );
+      }
+    }
+
+    // Best-effort sync to normalized public.customers table (ignore if table does not exist yet)
+    const dbRows = customers.filter((c) => c?.id !== undefined).map(mapCustomerToDbRow);
+    for (let i = 0; i < dbRows.length; i += 500) {
+      try {
+        await withSupabaseTimeout(
+          supabase
+            .from("customers")
+            .upsert(dbRows.slice(i, i + 500), { onConflict: "id" }),
+          5000,
+        );
+      } catch {
+        // ignore if normalized table is missing or unavailable
+      }
+    }
+
+    return cloudSaved;
+  };
+
   app.get("/api/customers", async (_req, res) => {
     try {
-      const data = await getCollectionData("customers");
+      const data = await loadCustomersFreshFromStore();
       const dead = await readDeletedRecordIds("customer");
       const list = Array.isArray(data)
         ? dedupeSameShopCustomers(
@@ -392,8 +566,7 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
         updatedAt: new Date().toISOString(),
       };
 
-      const existing = await getCollectionData("customers");
-      const list = Array.isArray(existing) ? existing : [];
+      const list = await loadCustomersFreshFromStore();
       const storedCust = list.find((c: any) => c.id === id);
       const stampOf = (c: any) =>
         Date.parse(c?.updatedAt || c?.createdAt || "") || 0;
@@ -417,10 +590,10 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
         ...list.filter((c: any) => c.id !== id),
         { ...newCustomer, ...keepOwner },
       ];
-      await setCollectionData("customers", updated);
+      const cloudSynced = await persistCustomersCollectionAndTable(updated);
       emitSyncEvent({ topic: "customers" });
 
-      return res.status(201).json({ success: true, data: newCustomer });
+      return res.status(201).json({ success: true, cloudSynced, data: { ...newCustomer, ...keepOwner } });
     } catch (err: any) {
       console.error("Error in POST /api/customers:", err);
       return res
@@ -433,7 +606,7 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
     try {
       const payload = req.body?.customers || req.body?.data || req.body;
       if (Array.isArray(payload)) {
-        const stored = await getCollectionData("customers");
+        const stored = await loadCustomersFreshFromStore();
         const dead = await readDeletedRecordIds("customer");
         const when = (c: any) =>
           Date.parse(c?.updatedAt || c?.createdAt || "") || 0;
@@ -457,25 +630,23 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
         const merged = dedupeSameShopCustomers(
           Array.from(byId.values()),
         ).customers;
-        await setCollectionData("customers", merged);
+        const cloudSynced = await persistCustomersCollectionAndTable(merged);
         emitSyncEvent({ topic: "customers" });
-        return res.json({ success: true, count: merged.length });
+        return res.json({ success: true, cloudSynced, count: merged.length });
       }
 
       if (payload && payload.id) {
-        const existing = await getCollectionData("customers");
-        const list = Array.isArray(existing) ? existing : [];
+        const list = await loadCustomersFreshFromStore();
+        const savedRecord = { ...payload, updatedAt: new Date().toISOString() };
         const updated = list.map((c: any) =>
-          c.id === payload.id
-            ? { ...payload, updatedAt: new Date().toISOString() }
-            : c,
+          c.id === payload.id ? savedRecord : c,
         );
         if (!list.some((c: any) => c.id === payload.id)) {
-          updated.push({ ...payload, updatedAt: new Date().toISOString() });
+          updated.push(savedRecord);
         }
-        await setCollectionData("customers", updated);
+        const cloudSynced = await persistCustomersCollectionAndTable(updated);
         emitSyncEvent({ topic: "customers" });
-        return res.json({ success: true, data: payload });
+        return res.json({ success: true, cloudSynced, data: savedRecord });
       }
 
       return res.status(400).json({ error: "Invalid payload for customers" });
@@ -490,13 +661,23 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
   app.delete("/api/customers/:id", async (req, res) => {
     try {
       const { id } = req.params;
-      const existing = await getCollectionData("customers");
+      const existing = await loadCustomersFreshFromStore();
       const target = Array.isArray(existing)
         ? existing.find((c: any) => c.id === id)
         : undefined;
       if (Array.isArray(existing)) {
         const filtered = existing.filter((c: any) => c.id !== id);
-        await setCollectionData("customers", filtered);
+        await persistCustomersCollectionAndTable(filtered);
+      }
+      if (isSupabaseAvailable()) {
+        try {
+          await withSupabaseTimeout(
+            supabase.from("customers").delete().eq("id", String(id)),
+            4000,
+          );
+        } catch {
+          // ignore if public.customers table is missing
+        }
       }
       const delEntry = {
         kind: "customer",
@@ -518,7 +699,7 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
         );
       }
       if (isSupabaseAvailable()) {
-        withSupabaseTimeout(
+        await withSupabaseTimeout(
           supabase.from("app_collections").upsert(
             {
               key: `deleted:customer:${id}`,
@@ -527,7 +708,7 @@ export function registerCustomersSchemesPaymentsRoutes(app: Express) {
             },
             { onConflict: "key" },
           ),
-          2500,
+          4000,
         ).catch(() => {});
       }
       flushDiskCollectionsNow();

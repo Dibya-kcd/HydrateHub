@@ -350,3 +350,37 @@ export function findCustomerNameClash(
 
   return others[0];
 }
+
+/** Order-independent field equality check for customer lists (prevents SSE/pull echo loops). */
+export function sameCustomerList(a: Customer[], b: Customer[]): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  const byId = new Map<string, Customer>();
+  for (const c of a) byId.set(String(c.id), c);
+  for (const c of b) {
+    const prev = byId.get(String(c.id));
+    if (!prev) return false;
+    if (
+      (prev.name || "") !== (c.name || "") ||
+      (prev.nameOr || "") !== (c.nameOr || "") ||
+      (prev.phone || "") !== (c.phone || "") ||
+      (prev.altPhone || "") !== (c.altPhone || "") ||
+      (prev.email || "") !== (c.email || "") ||
+      (prev.beatId || "") !== (c.beatId || "") ||
+      (prev.route || "") !== (c.route || "") ||
+      (prev.city || "") !== (c.city || "") ||
+      (prev.address || "") !== (c.address || "") ||
+      (prev.gstin || "") !== (c.gstin || "") ||
+      (prev.notes || "") !== (c.notes || "") ||
+      (prev.updatedAt || "") !== (c.updatedAt || "") ||
+      (prev.createdAt || "") !== (c.createdAt || "") ||
+      (prev.createdBySalesmanId || "") !== (c.createdBySalesmanId || "") ||
+      (Number(prev.openingBalance) || 0) !== (Number(c.openingBalance) || 0) ||
+      (Number(prev.creditLimit) || 0) !== (Number(c.creditLimit) || 0) ||
+      (prev.aliases || []).join("\0") !== (c.aliases || []).join("\0")
+    ) {
+      return false;
+    }
+  }
+  return true;
+}

@@ -12,6 +12,11 @@ import {
 } from '../utils/beats';
 import { normCustomerName, realLast10Phone } from '../utils/customerDedupe';
 
+export const BILL_ONLY_PREFIX = '__billonly__:';
+
+export const isBillOnlyBeatCustomer = (id?: string): boolean =>
+  typeof id === 'string' && id.startsWith(BILL_ONLY_PREFIX);
+
 /**
  * Beats / delivery areas. The owner's list lives in orgProfile.beats (synced with the profile) and is edited in
  * Settings → Beats (owner only). Until the owner saves one, the built-in default list is used.
@@ -20,7 +25,15 @@ import { normCustomerName, realLast10Phone } from '../utils/customerDedupe';
  * Every change that touches customers (rename, move, delete, assign) is done here so the two never drift apart.
  */
 export function useBeats() {
-  const { orgProfile, updateOrgProfile, customers, trips, updateCustomer, currentUser } = useLedger();
+  const {
+    orgProfile,
+    updateOrgProfile,
+    customers,
+    existingCustomers,
+    trips,
+    upsertCustomersBatch,
+    currentUser,
+  } = useLedger();
 
   const configured = Array.isArray(orgProfile?.beats);
   const beats: BeatRoute[] = useMemo(
@@ -34,6 +47,37 @@ export function useBeats() {
     () => (currentUser?.role === 'salesman' ? beatsForSalesman(beats, currentUser.id) : []),
     [beats, currentUser]
   );
+
+  // Customers discovered from invoices that do not have a saved master record yet.
+  // Assigning them to a beat promotes them into a real master record in the same batched save.
+  const billOnlyCustomers: Customer[] = useMemo(() => {
+    const masterIdSet = new Set((customers || []).map((c) => c.id));
+    const seenKeys = new Set<string>();
+    const out: Customer[] = [];
+    for (const ec of existingCustomers || []) {
+      if (ec.id && masterIdSet.has(ec.id)) continue;
+      const nk = normCustomerName(ec.name);
+      if (!nk) continue;
+      const p10 = realLast10Phone(ec.phone);
+      const dedupeKey = `${nk}::${p10}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      out.push({
+        id: `${BILL_ONLY_PREFIX}${dedupeKey}`,
+        name: ec.name,
+        nameOr: (ec as { nameOr?: string }).nameOr,
+        phone: ec.phone || '',
+        altPhone: ec.altPhone,
+        address: ec.address,
+        city: ec.city,
+        gstin: ec.gstin,
+        creditLimit: ec.creditLimit,
+        openingBalance: ec.openingBalance || 0,
+        createdAt: ec.lastBillDate || '',
+      });
+    }
+    return out;
+  }, [customers, existingCustomers]);
 
   const save = useCallback((next: BeatRoute[]) => updateOrgProfile({ beats: next }), [updateOrgProfile]);
 
@@ -58,36 +102,74 @@ export function useBeats() {
   const stamp = (c: Customer, beat: BeatRoute | null): Customer =>
     beat ? { ...c, beatId: beat.id, route: beat.name } : { ...c, beatId: undefined, route: undefined };
 
-  /** Put customers in a beat (or take them out with null). Returns how many changed. */
-  const assignCustomers = useCallback(
-    (customerIds: string[], beatId: string | null): number => {
-      const beat = beatId ? beats.find((b) => b.id === beatId) || null : null;
-      if (beatId && !beat) return 0;
-      let n = 0;
-      const want = new Set(customerIds);
+  /** Assign multiple customers (potentially across different beats, including bill-only customers) in one save. */
+  const assignCustomersBatch = useCallback(
+    (assignments: Array<{ customerId: string; beatId: string | null }>): number => {
+      if (!assignments.length) return 0;
       const list = customers || [];
-      // Also include any legacy same-shop duplicate record (same normalized name, compatible phone)
+      const masterById = new Map(list.map((c) => [c.id, c]));
+      const billOnlyById = new Map(billOnlyCustomers.map((c) => [c.id, c]));
+      const beatById = new Map(beats.map((b) => [b.id, b]));
+
+      const targetBeatById = new Map<string, BeatRoute | null>();
+      for (const a of assignments) {
+        if (a.beatId !== null && !beatById.has(a.beatId)) continue;
+        targetBeatById.set(a.customerId, a.beatId ? beatById.get(a.beatId)! : null);
+      }
+      if (targetBeatById.size === 0) return 0;
+
+      // Also include any legacy same-shop duplicate master record (same normalized name, compatible phone)
       // so bulk beat assignment never leaves a duplicate copy unmapped.
-      const selected = list.filter((c) => want.has(c.id));
-      for (const s of selected) {
+      for (const [cid, desiredBeat] of Array.from(targetBeatById.entries())) {
+        if (isBillOnlyBeatCustomer(cid)) continue;
+        const s = masterById.get(cid);
+        if (!s) continue;
         const sk = normCustomerName(s.name);
         if (!sk) continue;
         const sp = realLast10Phone(s.phone);
         for (const other of list) {
-          if (want.has(other.id) || normCustomerName(other.name) !== sk) continue;
+          if (targetBeatById.has(other.id) || normCustomerName(other.name) !== sk) continue;
           const op = realLast10Phone(other.phone);
-          if (!sp || !op || sp === op) want.add(other.id);
+          if (!sp || !op || sp === op) targetBeatById.set(other.id, desiredBeat);
         }
       }
-      for (const c of list) {
-        if (!want.has(c.id)) continue;
-        if ((beat ? c.beatId === beat.id && c.route === beat.name : !c.beatId && !c.route)) continue;
-        updateCustomer(stamp(c, beat), false);
-        n++;
+
+      const toUpsert: Array<Omit<Customer, 'id' | 'createdAt'> & { id?: string; createdAt?: string }> = [];
+      for (const [cid, beat] of targetBeatById) {
+        if (isBillOnlyBeatCustomer(cid)) {
+          if (!beat) continue;
+          const virtual = billOnlyById.get(cid);
+          if (!virtual) continue;
+          const { id: _virtualId, ...rest } = virtual;
+          toUpsert.push({
+            ...rest,
+            beatId: beat.id,
+            route: beat.name,
+            createdAt: virtual.createdAt || new Date().toISOString(),
+          });
+          continue;
+        }
+        const existing = masterById.get(cid);
+        if (!existing) continue;
+        const unchanged = beat
+          ? existing.beatId === beat.id && existing.route === beat.name
+          : !existing.beatId && !existing.route;
+        if (unchanged) continue;
+        toUpsert.push(stamp(existing, beat));
       }
-      return n;
+
+      if (toUpsert.length === 0) return 0;
+      const saved = upsertCustomersBatch(toUpsert);
+      return saved.length;
     },
-    [beats, customers, updateCustomer]
+    [beats, customers, billOnlyCustomers, upsertCustomersBatch]
+  );
+
+  /** Put customers in a beat (or take them out with null). Returns how many changed. */
+  const assignCustomers = useCallback(
+    (customerIds: string[], beatId: string | null): number =>
+      assignCustomersBatch(customerIds.map((customerId) => ({ customerId, beatId }))),
+    [assignCustomersBatch]
   );
 
   const buildBeatRecord = (clean: string, existing: BeatRoute[], opts?: { hub?: string }): BeatRoute => {
@@ -148,10 +230,12 @@ export function useBeats() {
       if (clean === cur.name && !patch) return { ok: true };
       const members = clean !== cur.name ? customersIn(id) : [];
       void save(beats.map((b) => (b.id === id ? { ...b, ...patch, name: clean, label: clean } : b)));
-      for (const c of members) updateCustomer({ ...c, beatId: id, route: clean }, false);
+      if (members.length > 0) {
+        upsertCustomersBatch(members.map((c) => ({ ...c, beatId: id, route: clean })));
+      }
       return { ok: true };
     },
-    [beats, customersIn, save, updateCustomer]
+    [beats, customersIn, save, upsertCustomersBatch]
   );
 
   const updateBeat = useCallback(
@@ -183,11 +267,13 @@ export function useBeats() {
     activeBeats,
     myBeats,
     configured,
+    billOnlyCustomers,
     saveBeats: save,
     beatUsage: usage,
     customerBeat,
     customersIn,
     assignCustomers,
+    assignCustomersBatch,
     addBeat,
     addBeats,
     renameBeat,

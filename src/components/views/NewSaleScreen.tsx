@@ -82,6 +82,8 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     setCustomProductPrice,
     currentUser,
     payments,
+    applyAdvanceToInvoices,
+    getCustomerCreditSummary,
   } = useLedger();
 
   // Active Trips Filtered by Role: strictly active trips (status === 'out').
@@ -285,15 +287,89 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
   // Success message after save
   const [savedBill, setSavedBill] = useState<Bill | null>(null);
   const [phoneReviewStage, setPhoneReviewStage] = useState<'cart' | 'checkout'>('cart');
+  const [replacementContext, setReplacementContext] = useState<{
+    sourceBillId: number;
+    creditNoteNo?: string;
+    amount?: number;
+  } | null>(null);
+  const [desktopCreditPrompt, setDesktopCreditPrompt] = useState<{
+    billId: number;
+    customerName: string;
+    customerPhone?: string;
+    available: number;
+    due: number;
+  } | null>(null);
+
+  const applyPendingNewBillDetail = useCallback(
+    (detail?: {
+      customerName?: string;
+      customerPhone?: string;
+      replacementForBillId?: number;
+      replacementCreditNoteNo?: string;
+      replacementAmount?: number;
+    }) => {
+      if (!detail || !detail.customerName) return;
+      const wantedName = detail.customerName.trim().toLowerCase();
+      const wantedPhone = (detail.customerPhone || '').replace(/\D/g, '').slice(-10);
+      const matched =
+        (customers || []).find(
+          (c) =>
+            c.name.trim().toLowerCase() === wantedName &&
+            (!wantedPhone || (c.phone || '').replace(/\D/g, '').slice(-10) === wantedPhone),
+        ) ||
+        (customers || []).find((c) => c.name.trim().toLowerCase() === wantedName);
+      const matchedExisting = (existingCustomers || []).find(
+        (c) => c.name.trim().toLowerCase() === wantedName,
+      );
+      setSelectedCustomerId(matched?.id || matchedExisting?.id || `cust_${detail.customerName.trim()}`);
+      setCustomerName(matched?.name || detail.customerName.trim());
+      setCustomerPhone(matched?.phone || detail.customerPhone || matchedExisting?.phone || '');
+      setCustomerGstin(matched?.gstin || matchedExisting?.gstin || '');
+
+      if (detail.replacementForBillId != null) {
+        setReplacementContext({
+          sourceBillId: detail.replacementForBillId,
+          creditNoteNo: detail.replacementCreditNoteNo,
+          amount: detail.replacementAmount,
+        });
+        setPayChoice('credit');
+        setPaymentMode('credit');
+        setPaymentAmount('0');
+        setPaymentNote(
+          `Replacement for #${detail.replacementForBillId}${detail.replacementCreditNoteNo ? ` (${detail.replacementCreditNoteNo})` : ''}`,
+        );
+      }
+    },
+    [customers, existingCustomers],
+  );
 
   useEffect(() => {
-    const onNewBill = () => {
+    try {
+      const raw = sessionStorage.getItem('mrwater_pending_new_bill');
+      if (raw) {
+        sessionStorage.removeItem('mrwater_pending_new_bill');
+        applyPendingNewBillDetail(JSON.parse(raw));
+      }
+    } catch {
+      // ignore malformed or unavailable sessionStorage
+    }
+    const onNewBill = (ev: Event) => {
       setSavedBill(null);
       setPhoneReviewStage('cart');
+      setDesktopCreditPrompt(null);
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail?.customerName) {
+        try {
+          sessionStorage.removeItem('mrwater_pending_new_bill');
+        } catch {
+          // ignore
+        }
+        applyPendingNewBillDetail(detail);
+      }
     };
     window.addEventListener('app-new-bill', onNewBill);
     return () => window.removeEventListener('app-new-bill', onNewBill);
-  }, []);
+  }, [applyPendingNewBillDetail]);
 
   // Cancel & Reset flow: completely clears all cart items, discounts, customer selections and closes modals
   const handleResetSale = useCallback(() => {
@@ -309,6 +385,8 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
     setPaymentMode('cash');
     setPaymentNote('');
     setPayChoice('credit');
+    setReplacementContext(null);
+    setDesktopCreditPrompt(null);
     const resetIsTrip = stockSource.startsWith('trip_');
     const resetTripId = resetIsTrip ? parseInt(stockSource.replace('trip_', ''), 10) : undefined;
     const resetTrip = resetTripId != null ? trips.find((t) => Number(t.id) === resetTripId) : undefined;
@@ -842,6 +920,7 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
             );
           }
           setSavedBill(first);
+          setReplacementContext(null);
           resetCheckoutUi();
           if (!isPhone) {
             onOpenInvoiceModal(first, firstIsGst && first.isGstInvoice ? 'gst' : 'non_gst');
@@ -909,9 +988,29 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
         status: 'active',
       };
 
+      const wasReplacement = Boolean(replacementContext);
       setSavedBill(newlyCreated);
+      setReplacementContext(null);
       resetCheckoutUi();
       if (!isPhone) {
+        const due = Math.max(0, Math.round((newlyCreated.total - (newlyCreated.amountPaid || 0)) * 100) / 100);
+        if (wasReplacement && due > 0.004 && newlyCreated.retailer && getCustomerCreditSummary) {
+          try {
+            const cs = getCustomerCreditSummary(newlyCreated.retailer);
+            const avail = Math.round((cs.advance + cs.overpaid) * 100) / 100;
+            if (cs.canApply && avail > 0.004) {
+              setDesktopCreditPrompt({
+                billId: newlyCreated.id,
+                customerName: newlyCreated.retailer,
+                customerPhone: newlyCreated.phone,
+                available: avail,
+                due,
+              });
+            }
+          } catch {
+            // ignore
+          }
+        }
         onOpenInvoiceModal(newlyCreated, isGst ? 'gst' : 'non_gst');
       }
     }
@@ -1279,6 +1378,61 @@ export const NewSaleScreen: React.FC<NewSaleScreenProps> = ({
           </div>
         </div>
       ) : null}
+
+      {replacementContext && (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 flex items-start justify-between gap-2 text-xs text-sky-950">
+          <div className="min-w-0 leading-snug">
+            <strong>
+              Replacement bill for #{replacementContext.sourceBillId}
+              {replacementContext.creditNoteNo ? ` (${replacementContext.creditNoteNo})` : ''}
+              {replacementContext.amount ? ` · ₹${money(replacementContext.amount)} credit` : ''}
+            </strong>
+            <div className="text-sky-900/90 mt-0.5">
+              Keep payment on <strong>Credit (₹0 paid)</strong> so Collection / Received is not double-counted. After saving, tap <strong>Apply credit</strong> to settle this bill internally.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReplacementContext(null)}
+            className="shrink-0 p-1 rounded-lg text-sky-700 hover:bg-sky-100 cursor-pointer"
+            aria-label="Dismiss replacement notice"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {desktopCreditPrompt && (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-sky-950">
+          <span>
+            <strong>Step 3 — Settle replacement bill #{desktopCreditPrompt.billId}:</strong>{' '}
+            ₹{money(desktopCreditPrompt.available)} credit available (bill due ₹{money(desktopCreditPrompt.due)}).
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (!applyAdvanceToInvoices) return;
+                const applied = applyAdvanceToInvoices(desktopCreditPrompt.customerName, desktopCreditPrompt.billId);
+                if (applied > 0.004) {
+                  notify(`₹${money(applied)} credit applied to Bill #${desktopCreditPrompt.billId}. Collection / Received unchanged.`);
+                }
+                setDesktopCreditPrompt(null);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold cursor-pointer"
+            >
+              Apply return credit (₹{money(Math.min(desktopCreditPrompt.available, desktopCreditPrompt.due))})
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopCreditPrompt(null)}
+              className="px-2 py-1.5 rounded-lg border border-sky-300 bg-white text-sky-900 font-semibold cursor-pointer"
+            >
+              Later
+            </button>
+          </div>
+        </div>
+      )}
 
       <NewSaleSetupPanel
         isPhone={isPhone}

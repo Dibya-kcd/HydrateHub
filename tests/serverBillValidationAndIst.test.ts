@@ -187,6 +187,128 @@ test("validateBillAgainstLedger rejects oversold godown stock and allows within-
   assert.equal(editOk.ok, true);
 });
 
+test("validateBillAgainstLedger allows sales returns and unrelated edits when another product on the bill has 0 stock", () => {
+  const campa = {
+    id: 202,
+    name: "CAMPA LEMON BOOST 150ML PET",
+    sku: "CLB-150",
+    mrp: 120,
+    price: 100,
+    stock: 0,
+    category: "Beverage",
+    gstRate: 12,
+  };
+  const bill367 = {
+    id: 367,
+    docNo: "INV-367",
+    retailer: "Ananta Store, New Bus Stand,Kuchinda",
+    date: "2026-12-20",
+    warehouseId: "wh-main",
+    tripId: 12,
+    total: 700,
+    amountPaid: 700,
+    items: [
+      { key: "101", productId: 101, productName: "Spring Water 1L", qty: 4, price: 150 },
+      { key: "202", productId: 202, productName: "CAMPA LEMON BOOST 150ML PET", qty: 1, price: 100 },
+    ],
+    returns: [],
+  };
+  const state = {
+    bills: [bill367],
+    products: [SAMPLE_PRODUCT as any, campa as any],
+    customers: [SAMPLE_CUSTOMER as any],
+    payments: [],
+    trips: [],
+    warehouses: [
+      SAMPLE_WAREHOUSE as any,
+      { id: "wh-other", name: "Second Godown", type: "warehouse" as const, isDefault: false },
+    ],
+    inventoryBatches: [
+      SAMPLE_BATCH as any, // product 101 has 10 total, 4 sold on #367 -> 6 available
+      {
+        id: "batch-202",
+        productId: 202,
+        warehouseId: "wh-main",
+        batchNumber: "B-202",
+        quantity: 1, // product 202 has 1 total, 1 sold on #367 -> 0 available elsewhere
+        receivedDate: "2026-11-01",
+      },
+    ],
+    stockLedgerEntries: [],
+    inventoryDispositions: [],
+    audits: [],
+  };
+
+  // Returning product 101 must succeed even if warehouseId/tripId differed from the legacy stored row
+  // and product 202 (CAMPA LEMON BOOST) has 0 available stock in wh-other.
+  const returnRes = validateBillAgainstLedger(
+    {
+      ...bill367,
+      warehouseId: "wh-other",
+      tripId: undefined,
+      returns: [
+        {
+          id: "sr_1",
+          creditNoteNo: "SR-2026-001",
+          date: "2026-12-26",
+          reason: "Damaged",
+          totalCredit: 150,
+          cgst: 0,
+          sgst: 0,
+          lines: [
+            {
+              productId: 101,
+              productName: "Spring Water 1L",
+              restockQty: 1,
+              scrapQty: 0,
+              credit: 150,
+              cgst: 0,
+              sgst: 0,
+            },
+          ],
+        },
+      ],
+    },
+    { ...state, existingBill: bill367 },
+  );
+  assert.equal(returnRes.ok, true);
+
+  // Increasing product 101 (4 -> 5, within stock) on the same bill must NOT fail due to untouched product 202.
+  const editOtherLineRes = validateBillAgainstLedger(
+    {
+      ...bill367,
+      total: 850,
+      amountPaid: 700,
+      items: [
+        { key: "101", productId: 101, productName: "Spring Water 1L", qty: 5, price: 150 },
+        { key: "202", productId: 202, productName: "CAMPA LEMON BOOST 150ML PET", qty: 1, price: 100 },
+      ],
+    },
+    { ...state, existingBill: bill367 },
+  );
+  assert.equal(editOtherLineRes.ok, true);
+
+  // A brand-new bill asking for product 202 (0 available) must still be rejected.
+  const newOverSell = validateBillAgainstLedger(
+    {
+      id: 368,
+      retailer: "Other Shop",
+      date: "2026-12-26",
+      warehouseId: "wh-main",
+      total: 100,
+      amountPaid: 100,
+      items: [
+        { key: "202", productId: 202, productName: "CAMPA LEMON BOOST 150ML PET", qty: 1, price: 100 },
+      ],
+    },
+    state,
+  );
+  assert.equal(newOverSell.ok, false);
+  if (!newOverSell.ok) {
+    assert.equal(newOverSell.code, "INSUFFICIENT_STOCK");
+  }
+});
+
 test("validateBillAgainstLedger enforces customer creditLimit considering existing unpaid balance", () => {
   const state = {
     bills: [
@@ -371,6 +493,172 @@ test("POST /api/bills and PUT /api/bills enforce stock and credit limit with 409
     assert.equal(putJson.billId, 1004);
     assert.ok(String(putJson.error).includes("#1004"), `Expected #1004 in error: ${putJson.error}`);
     assert.equal((await store.getCollectionData("orders")).length, 1);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("PUT /api/bills hydrates already-issued historical Bill #367 into empty orders cache while rejecting new oversold bills", async () => {
+  resetCollections();
+  await store.setCollectionData("products", [
+    { id: 3, name: "CAMPA LEMON BOOST 150ML PET", sku: "CLB-150", opening: 0, retail: 240, gstRate: 0.4 },
+  ]);
+  await store.setCollectionData("warehouses", [SAMPLE_WAREHOUSE]);
+  await store.setCollectionData("inventory_batches", [
+    { id: "batch-3", productId: 3, warehouseId: "wh-main", batchNumber: "LOT-3", quantity: 0 },
+  ]);
+  await store.setCollectionData("customers", []);
+  await store.setCollectionData("orders", []);
+  await store.setCollectionData("payments", [
+    {
+      id: "pay_bill_367_sync",
+      billId: 367,
+      customerName: "Ananta Store, New Bus Stand,Kuchinda",
+      paymentDate: "2026-09-19",
+      amount: 720,
+      mode: "cash",
+      entryKind: "receipt",
+    },
+  ]);
+  await store.setCollectionData("trips", []);
+  await store.setCollectionData("doc_counters", { bill: 716 });
+
+  const { server, baseUrl } = await startServer();
+  try {
+    const token = await loginAdmin(baseUrl);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+
+    // Hydrating historical Bill #367 (0 stock now, already has payment row & id <= 716) must succeed.
+    const hydrateRes = await fetch(`${baseUrl}/api/bills`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        bills: [
+          {
+            id: 367,
+            docNo: "INV-367",
+            retailer: "Ananta Store, New Bus Stand,Kuchinda",
+            date: "2026-09-19",
+            warehouseId: "wh-main",
+            total: 240,
+            amountPaid: 0,
+            items: [
+              { key: "3", productId: 3, productName: "CAMPA LEMON BOOST 150ML PET", qty: 1, price: 240 },
+            ],
+          },
+        ],
+      }),
+    });
+    assert.equal(hydrateRes.status, 200);
+    assert.equal((await store.getCollectionData("orders")).length, 1);
+
+    // A brand-new bill #717 (> 716, no prior payment) asking for 1 crate of 0-stock product 3 must still fail.
+    const newBillFail = await fetch(`${baseUrl}/api/bills`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        id: 717,
+        docNo: "INV-717",
+        retailer: "Walk-in Shop",
+        date: todayISO(),
+        warehouseId: "wh-main",
+        total: 240,
+        amountPaid: 240,
+        items: [
+          { key: "3", productId: 3, productName: "CAMPA LEMON BOOST 150ML PET", qty: 1, price: 240 },
+        ],
+      }),
+    });
+    assert.equal(newBillFail.status, 409);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("PUT /api/bills hydrates historical unpaid Free Sampling Bill #247 when doc_counters.bill is stale but payments/trips reach 717", async () => {
+  resetCollections();
+  await store.setCollectionData("products", [
+    { id: 3, name: "CAMPA LEMON BOOST 150ML PET", sku: "CLB-150", opening: 0, retail: 240, gstRate: 0.4 },
+    { id: 4, name: "CAMPA ORANGE BOOST 150ML PET", sku: "COB-150", opening: 0, retail: 240, gstRate: 0.4 },
+    { id: 10, name: "SOSYO JOOS APPLE 150ML PET", sku: "SJA-150", opening: 1, retail: 240, gstRate: 0.4 },
+  ]);
+  await store.setCollectionData("warehouses", [SAMPLE_WAREHOUSE]);
+  await store.setCollectionData("inventory_batches", [
+    { id: "b3", productId: 3, warehouseId: "wh-main", batchNumber: "L3", quantity: 0 },
+    { id: "b4", productId: 4, warehouseId: "wh-main", batchNumber: "L4", quantity: 0 },
+    { id: "b10", productId: 10, warehouseId: "wh-main", batchNumber: "L10", quantity: 1 },
+  ]);
+  await store.setCollectionData("customers", []);
+  await store.setCollectionData("orders", []);
+  // Stale doc_counters.bill = 201, while server payments/trips already record issued bills up to 717
+  await store.setCollectionData("doc_counters", { bill: 201 });
+  await store.setCollectionData("payments", [
+    { id: "p_246", billId: 246, customerName: "Shop A", paymentDate: "2026-09-26", amount: 960, mode: "cash" },
+    { id: "p_bad", billId: null, customerName: "Unlinked", paymentDate: "2026-09-26", amount: 100, mode: "cash" },
+  ]);
+  await store.setCollectionData("trips", [
+    { id: 99, status: "closed", billIds: [715, 716, 717] },
+  ]);
+
+  const { server, baseUrl } = await startServer();
+  try {
+    const token = await loginAdmin(baseUrl);
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+
+    const hydrateRes = await fetch(`${baseUrl}/api/bills`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        bills: [
+          {
+            id: 247,
+            docNo: "NG-247",
+            retailer: "Free Sampling",
+            date: "2026-09-26",
+            warehouseId: "wh-main",
+            subtotal: 0,
+            total: 0,
+            discount: 4560,
+            amountPaid: 0,
+            items: [
+              { key: "3", productId: 3, productName: "CAMPA LEMON BOOST 150ML PET", qty: 6, price: 240 },
+              { key: "4", productId: 4, productName: "CAMPA ORANGE BOOST 150ML PET", qty: 6, price: 240 },
+              { key: "10", productId: 10, productName: "SOSYO JOOS APPLE 150ML PET", qty: 4, price: 240 },
+            ],
+          },
+        ],
+      }),
+    });
+    assert.equal(hydrateRes.status, 200);
+    const savedOrders = await store.getCollectionData("orders");
+    assert.equal(savedOrders.length, 1);
+    assert.equal(Number(savedOrders[0].id), 247);
+    assert.equal(Number((await store.getCollectionData("doc_counters")).bill), 247);
+
+    // Brand-new bill #718 (> 717, no payment/trip) must still fail with 409 on 0 stock.
+    const newBillFail = await fetch(`${baseUrl}/api/bills`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        id: 718,
+        docNo: "INV-718",
+        retailer: "Walk-in Shop",
+        date: todayISO(),
+        warehouseId: "wh-main",
+        total: 240,
+        amountPaid: 240,
+        items: [
+          { key: "3", productId: 3, productName: "CAMPA LEMON BOOST 150ML PET", qty: 1, price: 240 },
+        ],
+      }),
+    });
+    assert.equal(newBillFail.status, 409);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

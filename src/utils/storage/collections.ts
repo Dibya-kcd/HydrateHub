@@ -222,16 +222,24 @@ export function loadCachedCustomers(): Customer[] {
 }
 
 export async function loadCustomers(): Promise<Customer[]> {
-  return loadList<Customer>("/api/customers", STORAGE_KEYS.customers, {
-    tombstoneKind: "customer",
-    seenKind: "customers",
-  });
+  const local = readLocalCache<Customer[]>(STORAGE_KEYS.customers, []);
+  const raw = await fetchFromServer<Customer[]>("/api/customers");
+  if (raw !== null && Array.isArray(raw)) {
+    const serverData = await dropDeletedFromList("customer", raw);
+    if (serverData.length === 0 && local.length > 0) {
+      return await dropDeletedFromList("customer", local);
+    }
+    writeLocalCache(STORAGE_KEYS.customers, serverData);
+    recordSeen("customers", serverData);
+    return serverData;
+  }
+  return local;
 }
 
 export async function saveCustomers(customers: Customer[]): Promise<void> {
   writeLocalCache(STORAGE_KEYS.customers, customers);
   const safe = await dropDeletedFromList("customer", customers).catch(() => customers);
-  postOrPutServer("/api/customers", "PUT", { customers: safe });
+  await postOrPutServer("/api/customers", "PUT", { customers: safe });
 }
 
 /* =========================================================================

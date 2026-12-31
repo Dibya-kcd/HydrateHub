@@ -118,7 +118,8 @@ export const ReportDownloadButtons: React.FC<{
         ) : (
           <Share2 size={14} className="text-slate-600" />
         )}
-        <span>Share</span>
+        <span>Download / Share</span>
+        <ChevronDown size={13} className="text-slate-400" />
       </button>
 
       {/* Popover Menu */}

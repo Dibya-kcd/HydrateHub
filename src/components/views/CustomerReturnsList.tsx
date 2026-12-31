@@ -8,6 +8,7 @@ import { SalesReturnModal } from '../common/SalesReturnModal';
 import { trackedStage } from './ExpiryReturnsTracker';
 import { formatBillNumber, formatBillRef } from '../../utils/invoiceCommon';
 import { BodyPortal } from '../ui/BodyPortal';
+import { formatReturnQty, roundQty } from '../../utils/salesReturns';
 
 /**
  * Every customer return (credit note), newest first: good crates that went back to stock AND
@@ -45,6 +46,7 @@ export const CustomerReturnsList: React.FC = () => {
   const all = useMemo(() => {
     const out: {
       key: string;
+      rowKey: string;
       creditNoteNo: string;
       date: string;
       customer: string;
@@ -57,13 +59,18 @@ export const CustomerReturnsList: React.FC = () => {
       restock: number;
       scrap: number;
       lockedByCompany: boolean;
-      lines: { productId: number; name: string; restock: number; scrap: number }[];
+      lines: { productId: number; name: string; restock: number; scrap: number; unitsPerCrate?: number }[];
     }[] = [];
+    const seen = new Map<string, number>();
     for (const b of bills) {
       for (const r of b.returns || []) {
         const key = `${b.id}_${r.id}`;
+        const n = seen.get(key) ?? 0;
+        seen.set(key, n + 1);
+        const rowKey = n === 0 ? key : `${key}_${n}`;
         out.push({
           key,
+          rowKey,
           creditNoteNo: r.creditNoteNo,
           date: r.date,
           customer: b.retailer || 'Walk-in',
@@ -73,14 +80,15 @@ export const CustomerReturnsList: React.FC = () => {
           revised: r.revisedAt ? `corrected ${r.revisedAt.slice(0, 10)}${r.revisionNote ? ': ' + r.revisionNote : ''}` : undefined,
           reason: r.reason,
           credit: Number(r.totalCredit) || 0,
-          restock: r.lines.reduce((s, l) => s + (Number(l.restockQty) || 0), 0),
-          scrap: r.lines.reduce((s, l) => s + (Number(l.scrapQty) || 0), 0),
+          restock: roundQty(r.lines.reduce((s, l) => s + (Number(l.restockQty) || 0), 0)),
+          scrap: roundQty(r.lines.reduce((s, l) => s + (Number(l.scrapQty) || 0), 0)),
           lockedByCompany: lockedReturnKeys.has(key),
           lines: r.lines.map((l) => ({
             productId: l.productId,
             name: l.productName,
             restock: Number(l.restockQty) || 0,
             scrap: Number(l.scrapQty) || 0,
+            unitsPerCrate: l.unitsPerCrate,
           })),
         });
       }
@@ -91,9 +99,14 @@ export const CustomerReturnsList: React.FC = () => {
   const cancelledList = useMemo(() => {
     const out: { key: string; billId: number; customer: string; ret: CancelledSalesReturn }[] = [];
     for (const b of bills) {
-      for (const r of b.cancelledReturns || []) {
-        out.push({ key: `${b.id}_${r.id}`, billId: b.id, customer: b.retailer || 'Walk-in', ret: r });
-      }
+      (b.cancelledReturns || []).forEach((r, idx) => {
+        out.push({
+          key: `${b.id}_${r.id}_${r.cancelledAt || idx}_${idx}`,
+          billId: b.id,
+          customer: b.retailer || 'Walk-in',
+          ret: r,
+        });
+      });
     }
     return out.sort((a, b) => (b.ret.cancelledAt || '').localeCompare(a.ret.cancelledAt || ''));
   }, [bills]);
@@ -114,8 +127,8 @@ export const CustomerReturnsList: React.FC = () => {
     () => ({
       n: filtered.length,
       credit: filtered.reduce((s, r) => s + r.credit, 0),
-      restock: filtered.reduce((s, r) => s + r.restock, 0),
-      scrap: filtered.reduce((s, r) => s + r.scrap, 0),
+      restock: roundQty(filtered.reduce((s, r) => s + r.restock, 0)),
+      scrap: roundQty(filtered.reduce((s, r) => s + r.scrap, 0)),
     }),
     [filtered],
   );
@@ -198,7 +211,7 @@ export const CustomerReturnsList: React.FC = () => {
             <ul className="space-y-2">
               {shown.map((r) => (
                 <li
-                  key={r.key}
+                  key={r.rowKey}
                   data-card-tone={r.scrap > 0 && r.restock === 0 ? 'warning' : 'sales'}
                   className="rounded-2xl border shadow-xs p-3.5 space-y-2"
                 >
@@ -216,6 +229,7 @@ export const CustomerReturnsList: React.FC = () => {
                   <ul className="space-y-1 text-xs text-slate-700">
                     {r.lines.map((l, i) => {
                       const prod = products.find((p) => p.id === l.productId);
+                      const upc = l.unitsPerCrate || prod?.unitsPerCrate;
                       return (
                         <li key={i} className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-slate-900">{l.name}</span>
@@ -223,12 +237,12 @@ export const CustomerReturnsList: React.FC = () => {
                           <span className="text-slate-400">:</span>
                           {l.restock > 0 && (
                             <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
-                              {l.restock} cs to stock
+                              {formatReturnQty(l.restock, upc)} to stock
                             </span>
                           )}
                           {l.scrap > 0 && (
                             <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                              {l.scrap} cs scrapped
+                              {formatReturnQty(l.scrap, upc)} scrapped
                             </span>
                           )}
                         </li>

@@ -689,12 +689,12 @@ export const CustomerDetailPhoneSection: React.FC<CustomerDetailPhoneSectionProp
           </div>
         )}
 
-        {(creditSummary.canApply || creditSummary.advance > 0.004) && (
+        {(creditSummary.canApply || creditSummary.advance > 0.004 || creditSummary.overpaid > 0.004) && (
           <div className="rt-noti flex-col items-stretch gap-2">
             <span>
-              {t("parties.advanceOnAccount", {
-                amt: `₹${money(creditSummary.advance)}`,
-              })}
+              {creditSummary.advance > 0.004
+                ? t("parties.advanceOnAccount", { amt: `₹${money(creditSummary.advance)}` })
+                : `Credit from returns: ₹${money(creditSummary.overpaid)}`}
             </span>
             <div className="flex gap-2">
               {creditSummary.canApply && (

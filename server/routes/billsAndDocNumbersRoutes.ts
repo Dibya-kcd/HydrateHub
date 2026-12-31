@@ -33,6 +33,131 @@ import {
 import { calcFindTripOfBill } from "../../src/context/ledgerStockCalculations";
 import { emitSyncEvent } from "../syncEvents";
 
+function mapRawDbBillRow(b: any) {
+  return applyBillExtra(
+    {
+      ...b,
+      id: Number(b.id),
+      amountPaid:
+        b.amountPaid !== undefined
+          ? Number(b.amountPaid) || 0
+          : Number(b.amount_paid) || 0,
+      cancelledReturns: Array.isArray(b.cancelledReturns)
+        ? b.cancelledReturns
+        : Array.isArray(b.cancelled_returns)
+          ? b.cancelled_returns
+          : [],
+      editHistory: Array.isArray(b.editHistory)
+        ? b.editHistory
+        : Array.isArray(b.edit_history)
+          ? b.edit_history
+          : [],
+      returns: Array.isArray(b.returns) ? b.returns : [],
+      items: Array.isArray(b.items) ? b.items : [],
+      warehouseId: b.warehouseId ?? b.warehouse_id ?? "",
+      salesmanId: b.salesmanId ?? b.salesman_id ?? undefined,
+      customerGstin: b.customerGstin ?? b.customer_gstin ?? undefined,
+      supplyType: b.supplyType ?? b.supply_type ?? undefined,
+      isRetrospective: b.isRetrospective ?? b.is_retrospective ?? false,
+      updatedAt: b.updatedAt ?? b.updated_at ?? undefined,
+    },
+    b.extra,
+  );
+}
+
+async function fetchExistingBillsFromSupabaseByIds(ids: number[]): Promise<any[]> {
+  const uniqueIds = Array.from(new Set(ids.filter((n) => Number.isFinite(n) && n > 0)));
+  if (!isSupabaseAvailable() || uniqueIds.length === 0) return [];
+  const out: any[] = [];
+  const CHUNK_SIZE = 100;
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    try {
+      const res: any = await withSupabaseTimeout(
+        supabase.from("bills").select("*").in("id", chunk),
+        3000,
+      );
+      if (!res?.error && Array.isArray(res?.data) && res.data.length > 0) {
+        out.push(...res.data.map(mapRawDbBillRow));
+      }
+    } catch {
+      // Fall back gracefully to local orders cache / server-evidence check
+    }
+  }
+  return out;
+}
+
+/**
+ * Computes the server's highest known issued bill ID strictly from server-stored evidence:
+ * `doc_counters.bill`, linked `payments[].billId`, and `trips[].billIds[]`.
+ * Prevents a stale/reset `doc_counters.bill` (e.g. 201 while payments/trips reach 717) from
+ * causing already-issued unpaid or godown-only historical bills (such as Free Sampling #247)
+ * to be misclassified as brand-new sales when the `orders` cache is empty.
+ */
+function computeServerHighWaterBillId(
+  payments: any[],
+  trips: any[],
+  docCounterBill: number,
+): number {
+  let maxId = Number.isFinite(docCounterBill) && docCounterBill > 0 ? docCounterBill : 0;
+  if (Array.isArray(payments)) {
+    for (const p of payments) {
+      const n = Number(p?.billId);
+      if (Number.isFinite(n) && n > maxId) maxId = n;
+    }
+  }
+  if (Array.isArray(trips)) {
+    for (const t of trips) {
+      if (!Array.isArray(t?.billIds)) continue;
+      for (const rawId of t.billIds) {
+        const n = Number(rawId);
+        if (Number.isFinite(n) && n > maxId) maxId = n;
+      }
+    }
+  }
+  return maxId;
+}
+
+/**
+ * Identifies an already-issued historical bill when the server's `orders` cache is cold/empty
+ * (e.g. local preview or container restart without Supabase), strictly using server-stored evidence:
+ * a linked payment row, a trip referencing the bill ID, or (only when `orders` is completely empty)
+ * an ID at or below the server's high-water mark from `doc_counters.bill`, `payments`, and `trips`.
+ */
+function isServerKnownExistingBill(
+  billId: number,
+  payments: any[],
+  trips: any[],
+  opts: { baseOrdersEmpty: boolean; docCounterBill: number; serverHighWaterBillId?: number },
+): boolean {
+  if (!Number.isFinite(billId) || billId <= 0) return false;
+  if (Array.isArray(payments) && payments.some((p: any) => Number(p?.billId) === billId)) {
+    return true;
+  }
+  if (
+    Array.isArray(trips) &&
+    trips.some((t: any) => Array.isArray(t?.billIds) && t.billIds.map(Number).includes(billId))
+  ) {
+    return true;
+  }
+  const highWater =
+    opts.serverHighWaterBillId !== undefined
+      ? opts.serverHighWaterBillId
+      : computeServerHighWaterBillId(payments, trips, opts.docCounterBill);
+  if (opts.baseOrdersEmpty && highWater > 0 && billId <= highWater) {
+    return true;
+  }
+  return false;
+}
+
+function hasReturnEntries(b: any): boolean {
+  return (
+    (Array.isArray(b?.returns) && b.returns.length > 0) ||
+    (Array.isArray(b?.cancelledReturns) && b.cancelledReturns.length > 0) ||
+    (Array.isArray(b?.cancelled_returns) && b.cancelled_returns.length > 0)
+  );
+}
+
 export function registerBillsAndDocNumbersRoutes(app: Express) {
   // 1. BILLS & ORDERS ROUTES (Supabase public.bills and inventory adjustments)
   app.get(["/api/bills", "/api/orders"], async (_req, res) => {
@@ -182,13 +307,22 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
         }
 
         const existing = await getCollectionData("orders");
-        const list = Array.isArray(existing) ? existing : [];
+        const list = Array.isArray(existing) ? [...existing] : [];
 
         // If an invoice already exists at this numeric ID: check identity first!
         // Same logical bill -> update normally (stale guard). Different offline bill -> preserve BOTH.
-        const storedBill = list.find(
+        let storedBill = list.find(
           (o: any) => Number(o.id) === billPayload.id,
         );
+        // Hydrate from Supabase if local cache missed this bill ID (e.g. cold boot or cache lag),
+        // so returning/editing an existing invoice is never validated as a brand-new sale.
+        if (!storedBill && isSupabaseAvailable()) {
+          const [dbBill] = await fetchExistingBillsFromSupabaseByIds([billPayload.id]);
+          if (dbBill) {
+            storedBill = dbBill;
+            list.push(dbBill);
+          }
+        }
         let workingBody = body;
         let workingPayload = billPayload;
         let reassignedFromId: number | undefined;
@@ -258,7 +392,22 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
         // Enforce stock availability, customer credit limit, and server-recomputed new-bill totals.
         const validationCtx = await loadServerValidationContext();
         const billingSettings = await getCollectionData("billing_settings").catch(() => null);
-        if (!sameIdentity) {
+        const docCountersRaw = await getCollectionData("doc_counters").catch(() => null);
+        const docCounterBill = Number((docCountersRaw as any)?.bill) || 0;
+        const serverHighWaterBillId = computeServerHighWaterBillId(
+          validationCtx.payments,
+          validationCtx.trips,
+          docCounterBill,
+        );
+        const knownHistoricalPost =
+          !sameIdentity &&
+          !storedBill &&
+          isServerKnownExistingBill(billPayload.id, validationCtx.payments, validationCtx.trips, {
+            baseOrdersEmpty: list.length === 0,
+            docCounterBill,
+            serverHighWaterBillId,
+          });
+        if (!sameIdentity && !knownHistoricalPost) {
           workingBody = recomputeNewBillTotals(
             workingBody,
             validationCtx.products,
@@ -283,7 +432,8 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
           validationCtx.trips,
         );
         const isClosedTripUpdate =
-          sameIdentity && tripOfWorkingBill?.status === "closed";
+          (sameIdentity || knownHistoricalPost) && tripOfWorkingBill?.status === "closed";
+        const skipHistoricalReturnChecks = knownHistoricalPost && hasReturnEntries(workingBody);
         const validation = validateBillAgainstLedger(
           workingBody,
           {
@@ -291,7 +441,10 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
             bills: list,
             existingBill: sameIdentity ? storedBill : null,
           },
-          { skipStockCheck: isClosedTripUpdate },
+          {
+            skipStockCheck: isClosedTripUpdate || skipHistoricalReturnChecks,
+            skipCreditCheck: skipHistoricalReturnChecks,
+          },
         );
         if (!validation.ok) {
           return res.status(validation.status).json({
@@ -698,17 +851,43 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
       if (mergeResult.accepted.size > 0) {
         const validationCtx = await loadServerValidationContext();
         const billingSettings = await getCollectionData("billing_settings").catch(() => null);
+        const docCountersRaw = await getCollectionData("doc_counters").catch(() => null);
+        const docCounterBill = Number((docCountersRaw as any)?.bill) || 0;
+        const serverHighWaterBillId = computeServerHighWaterBillId(
+          validationCtx.payments,
+          validationCtx.trips,
+          docCounterBill,
+        );
+        const baseOrdersEmpty = baseOrders.length === 0;
         const sanitizedAccepted = new Set<any>();
         const replacedById = new Map<number, any>();
         let runningOrders = [...baseOrders];
+        if (isSupabaseAvailable()) {
+          const knownIds = new Set(runningOrders.map((o: any) => Number(o?.id)));
+          const missingIds = Array.from(mergeResult.accepted)
+            .map((b: any) => Number(b?.id))
+            .filter((id) => Number.isFinite(id) && id > 0 && !knownIds.has(id));
+          if (missingIds.length > 0) {
+            const hydrated = await fetchExistingBillsFromSupabaseByIds(missingIds);
+            if (hydrated.length > 0) runningOrders.push(...hydrated);
+          }
+        }
         for (const rawAccepted of Array.from(mergeResult.accepted)) {
+          const acceptedId = Number((rawAccepted as any)?.id);
           const prevMatch = runningOrders.find(
             (o: any) =>
-              Number(o?.id) === Number((rawAccepted as any)?.id) &&
+              Number(o?.id) === acceptedId &&
               areSameBillIdentity(o, rawAccepted),
           );
+          const knownHistorical =
+            !prevMatch &&
+            isServerKnownExistingBill(acceptedId, validationCtx.payments, validationCtx.trips, {
+              baseOrdersEmpty,
+              docCounterBill,
+              serverHighWaterBillId,
+            });
           let acceptedBill = rawAccepted;
-          if (!prevMatch) {
+          if (!prevMatch && !knownHistorical) {
             acceptedBill = recomputeNewBillTotals(
               rawAccepted,
               validationCtx.products,
@@ -726,8 +905,8 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
               ...(rawAccepted.amount_paid !== undefined ? { amount_paid: clampedPaid } : {}),
             };
           }
-          // Bills on a closed trip are history being re-synced (e.g. the server cache was
-          // empty), not new sales. A closed trip reports 0 van stock, so skip the stock check.
+          // Bills on a closed trip or already-issued historical bills being hydrated into a cold
+          // cache are not new sales, so skip re-checking stock/credit against today's inventory.
           const tripOfBill = calcFindTripOfBill(
             normalizeBillForValidation(acceptedBill),
             validationCtx.trips,
@@ -740,7 +919,10 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
               bills: runningOrders,
               existingBill: prevMatch || null,
             },
-            { skipStockCheck: isClosedTripBill },
+            {
+              skipStockCheck: isClosedTripBill || knownHistorical,
+              skipCreditCheck: knownHistorical,
+            },
           );
           if (!check.ok) {
             return res.status(check.status).json({
@@ -777,6 +959,30 @@ export function registerBillsAndDocNumbersRoutes(app: Express) {
         );
       }
       await setCollectionData("orders", mergeResult.merged);
+      try {
+        const maxMergedBillId = mergeResult.merged.reduce(
+          (max: number, o: any) => {
+            const n = Number(o?.id);
+            return Number.isFinite(n) && n > max ? n : max;
+          },
+          0,
+        );
+        if (maxMergedBillId > 0) {
+          const counters =
+            inMemoryCollections["doc_counters"] ||
+            (await getCollectionData("doc_counters")) ||
+            {};
+          const baseCounters =
+            typeof counters === "object" && !Array.isArray(counters)
+              ? counters
+              : {};
+          if (maxMergedBillId > (Number(baseCounters.bill) || 0)) {
+            const nextCounters = { ...baseCounters, bill: maxMergedBillId };
+            inMemoryCollections["doc_counters"] = nextCounters;
+            await persistDocState("doc_counters", nextCounters);
+          }
+        }
+      } catch {}
 
       const payloads = Array.from(mergeResult.accepted).map(formatBillForSupabase);
       if (isSupabaseAvailable() && payloads.length > 0) {
